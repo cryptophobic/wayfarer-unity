@@ -1,0 +1,136 @@
+using UnityEngine;
+using UnityEngine.InputSystem;
+using UnityEngine.InputSystem.EnhancedTouch;
+using Wayfarer.World;
+using ETouch = UnityEngine.InputSystem.EnhancedTouch.Touch;
+
+namespace Wayfarer.View
+{
+    /// Perspective camera orbiting a point on the ground.
+    /// Touch: one finger pans, two fingers pinch-zoom, pan and twist.
+    /// Mouse/keyboard (editor): left drag pans, right drag rotates, wheel zooms, WASD pans, Q/E rotate.
+    [RequireComponent(typeof(Camera))]
+    public sealed class MapCamera : MonoBehaviour
+    {
+        [SerializeField] WorldView world;
+        [SerializeField] float distance = 30f;
+        [SerializeField] Vector2 distanceRange = new(6f, 160f);
+        [SerializeField, Range(20f, 89f)] float pitch = 55f;
+        [SerializeField] Vector2 pitchRange = new(30f, 85f);
+        [SerializeField] float yaw;
+        [SerializeField] float keyPanSpeed = 1.2f;    // fraction of distance per second
+        [SerializeField] float rotateSpeed = 0.25f;   // degrees per pixel
+
+        Vector3 target;
+        Rect bounds = new(0, 0, 1000, 1000);
+        Camera cam;
+
+        void Awake() => cam = GetComponent<Camera>();
+
+        void OnEnable()
+        {
+            EnhancedTouchSupport.Enable();
+            if (world != null)
+            {
+                world.Built += OnWorldBuilt;
+                if (world.World != null) OnWorldBuilt(world.World);
+            }
+        }
+
+        void OnDisable()
+        {
+            if (world != null) world.Built -= OnWorldBuilt;
+            EnhancedTouchSupport.Disable();
+        }
+
+        void OnWorldBuilt(WorldData w)
+        {
+            bounds = new Rect(0, 0, w.Width, w.Height);
+            Focus(w.TileCenter(w.Spawn.x, w.Spawn.y));
+        }
+
+        public void Focus(Vector3 point)
+        {
+            target = point;
+            Apply();
+        }
+
+        void LateUpdate()
+        {
+            var touches = ETouch.activeTouches;
+            if (touches.Count >= 2) TwoFingers(touches[0], touches[1]);
+            else if (touches.Count == 1) Pan(touches[0].screenPosition - touches[0].delta, touches[0].screenPosition);
+            else MouseAndKeyboard();
+            Apply();
+        }
+
+        void TwoFingers(ETouch a, ETouch b)
+        {
+            Vector2 a1 = a.screenPosition, b1 = b.screenPosition;
+            Vector2 a0 = a1 - a.delta, b0 = b1 - b.delta;
+            float d0 = Vector2.Distance(a0, b0), d1 = Vector2.Distance(a1, b1);
+            if (d0 > 1f && d1 > 1f) Zoom(d0 / d1);
+            Pan((a0 + b0) * 0.5f, (a1 + b1) * 0.5f);
+            yaw += Vector2.SignedAngle(b1 - a1, b0 - a0);
+        }
+
+        void MouseAndKeyboard()
+        {
+            var mouse = Mouse.current;
+            if (mouse != null)
+            {
+                Vector2 pos = mouse.position.ReadValue(), delta = mouse.delta.ReadValue();
+                if (mouse.leftButton.isPressed) Pan(pos - delta, pos);
+                if (mouse.rightButton.isPressed)
+                {
+                    yaw += delta.x * rotateSpeed;
+                    pitch = Mathf.Clamp(pitch - delta.y * rotateSpeed, pitchRange.x, pitchRange.y);
+                }
+                float scroll = mouse.scroll.ReadValue().y;
+                if (scroll != 0f) Zoom(scroll > 0f ? 0.9f : 1.1f);
+            }
+
+            var kb = Keyboard.current;
+            if (kb == null) return;
+            Vector2 move = Vector2.zero;
+            if (kb.wKey.isPressed) move.y += 1;
+            if (kb.sKey.isPressed) move.y -= 1;
+            if (kb.dKey.isPressed) move.x += 1;
+            if (kb.aKey.isPressed) move.x -= 1;
+            if (move != Vector2.zero)
+            {
+                var rot = Quaternion.Euler(0f, yaw, 0f);
+                target += rot * new Vector3(move.x, 0f, move.y) * (keyPanSpeed * distance * Time.unscaledDeltaTime);
+            }
+            if (kb.qKey.isPressed) yaw -= 90f * Time.unscaledDeltaTime;
+            if (kb.eKey.isPressed) yaw += 90f * Time.unscaledDeltaTime;
+        }
+
+        void Zoom(float factor) =>
+            distance = Mathf.Clamp(distance * factor, distanceRange.x, distanceRange.y);
+
+        /// Drag the ground: the point under `from` ends up under `to`.
+        void Pan(Vector2 from, Vector2 to)
+        {
+            var ground = new Plane(Vector3.up, new Vector3(0f, target.y, 0f));
+            if (Hit(ground, from, out var p0) && Hit(ground, to, out var p1))
+                target += p0 - p1;
+        }
+
+        bool Hit(Plane plane, Vector2 screen, out Vector3 point)
+        {
+            var ray = cam.ScreenPointToRay(screen);
+            bool ok = plane.Raycast(ray, out float t);
+            point = ok ? ray.GetPoint(t) : default;
+            return ok;
+        }
+
+        void Apply()
+        {
+            target.x = Mathf.Clamp(target.x, bounds.xMin, bounds.xMax);
+            target.z = Mathf.Clamp(target.z, bounds.yMin, bounds.yMax);
+            var rot = Quaternion.Euler(pitch, yaw, 0f);
+            transform.SetPositionAndRotation(target - rot * Vector3.forward * distance, rot);
+        }
+    }
+}
