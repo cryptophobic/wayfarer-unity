@@ -1,18 +1,23 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using UnityEngine;
 using Wayfarer.World;
 
 namespace Wayfarer.View
 {
-    /// Loads a world JSON and builds it in 3D: chunked terrain meshes plus simple markers for
+    /// Loads a world (manifest + documents) and builds it in 3D: chunked terrain meshes plus simple markers for
     /// doors, items, NPCs, spawn and goal. Placeholder art on purpose: the point is to prove the
     /// data path (JSON -> WorldData -> scene) and the coordinate mapping.
     public sealed class WorldView : MonoBehaviour
     {
         public enum Coloring { Materials, Regions }
 
-        [SerializeField] TextAsset worldJson;
+        [Tooltip("The world's manifest.json.")]
+        [SerializeField] TextAsset manifest;
+        [Tooltip("Documents the manifest names, matched by file name. Filled from the manifest's folder in the Editor.")]
+        [SerializeField] List<TextAsset> documents = new();
         [Tooltip("URP Lit (or compatible) material; its base map is replaced by the colour atlas.")]
         [SerializeField] Material baseMaterial;
         [SerializeField] Coloring coloring = Coloring.Materials;
@@ -37,13 +42,41 @@ namespace Wayfarer.View
 
         void Start()
         {
-            if (worldJson != null) Load(worldJson.text);
+            if (manifest != null) Load(manifest.text, ReadDocument);
+        }
+
+        string ReadDocument(string path)
+        {
+            var name = Path.GetFileNameWithoutExtension(path);
+            var doc = documents.Find(d => d != null && d.name == name);
+            return doc != null ? doc.text : null;
         }
 
         void OnValidate()
         {
+#if UNITY_EDITOR
+            CollectDocuments();
+#endif
             if (Application.isPlaying && World != null) dirty = true;   // rebuild on the next Update
         }
+
+#if UNITY_EDITOR
+        /// Every JSON next to the manifest, so a re-export with new documents needs no wiring.
+        void CollectDocuments()
+        {
+            if (manifest == null) return;
+            static string Dir(string assetPath) => Path.GetDirectoryName(assetPath)?.Replace('\\', '/');
+            var folder = Dir(UnityEditor.AssetDatabase.GetAssetPath(manifest));
+            var found = new List<TextAsset>();
+            foreach (var guid in UnityEditor.AssetDatabase.FindAssets("t:TextAsset", new[] { folder }))
+            {
+                var path = UnityEditor.AssetDatabase.GUIDToAssetPath(guid);
+                if (Dir(path) != folder || path.EndsWith("/manifest.json")) continue;
+                found.Add(UnityEditor.AssetDatabase.LoadAssetAtPath<TextAsset>(path));
+            }
+            if (!found.SequenceEqual(documents)) documents = found;
+        }
+#endif
 
         void Update()
         {
@@ -56,9 +89,9 @@ namespace Wayfarer.View
 
         void OnDestroy() => Clear();
 
-        public void Load(string json)
+        public void Load(string manifestJson, Func<string, string> read)
         {
-            World = WorldLoader.Parse(json);
+            World = WorldLoader.Load(manifestJson, read);
             if (demoElevation) FillDemoElevation(World, demoElevationAmplitude);
             Rebuild();
         }

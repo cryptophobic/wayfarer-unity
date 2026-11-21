@@ -1,3 +1,5 @@
+using System;
+using System.Collections.Generic;
 using System.IO;
 using NUnit.Framework;
 using UnityEngine;
@@ -10,12 +12,26 @@ namespace Wayfarer.Tests
     // what Unity reads, so a format drift or a coordinate mistake shows up here first.
     public class WorldLoaderTests
     {
-        const string WorldPath = "Assets/Wayfarer/Worlds/world_42.json";
-        static string json;
+        const string Folder = "Assets/Wayfarer/Worlds/world_42";
+        static Dictionary<string, string> docs;   // file name -> text
         WorldData w;
 
-        [OneTimeSetUp] public void ReadFile() => json = File.ReadAllText(WorldPath);
-        [SetUp] public void Parse() => w = WorldLoader.Parse(json);
+        [OneTimeSetUp]
+        public void ReadFiles()
+        {
+            docs = new Dictionary<string, string>();
+            foreach (var f in Directory.GetFiles(Folder, "*.json"))
+                docs[Path.GetFileName(f)] = File.ReadAllText(f);
+        }
+
+        [SetUp] public void Load() => w = WorldLoader.LoadFolder(Folder);
+
+        /// Load with one document's text changed.
+        static WorldData LoadWith(string file, Func<string, string> change)
+        {
+            string Read(string name) => !docs.TryGetValue(name, out var t) ? null : name == file ? change(t) : t;
+            return WorldLoader.Load(Read("manifest.json"), Read);
+        }
 
         [Test]
         public void ReadsHeaderAndCounts()
@@ -104,17 +120,50 @@ namespace Wayfarer.Tests
         [Test]
         public void RejectsUnknownVersion()
         {
-            var e = Assert.Throws<WorldFormatException>(() => WorldLoader.Parse(json.Replace("\"version\": 1", "\"version\": 99")));
-            StringAssert.Contains("version 99", e.Message);
+            var e = Assert.Throws<WorldFormatException>(() =>
+                LoadWith("geometry.json", t => t.Replace("\"version\": 1", "\"version\": 99")));
+            StringAssert.Contains("geometry: version 99", e.Message);
         }
 
         [Test]
         public void ReportsEveryProblemAtOnce()
         {
-            var bad = json.Replace("\"format\": \"wayfarer-world\"", "\"format\": \"other\"")
-                          .Replace("\"tileWidth\": 180", "\"tileWidth\": 181");
-            var e = Assert.Throws<WorldFormatException>(() => WorldLoader.Parse(bad));
+            var e = Assert.Throws<WorldFormatException>(() => LoadWith("entities.json",
+                t => t.Replace("\"format\": \"wayfarer-entities\"", "\"format\": \"other\"").Replace("\"seed\": 42", "\"seed\": 7")));
             Assert.GreaterOrEqual(e.Problems.Count, 2, e.Message);
+            StringAssert.Contains("entities: seed 7, but the manifest says 42", e.Message);
+        }
+
+        [Test]
+        public void ReportsAMissingDocument()
+        {
+            var e = Assert.Throws<WorldFormatException>(() =>
+                LoadWith("manifest.json", t => t.Replace("entities.json", "nowhere.json")));
+            StringAssert.Contains("entities: 'nowhere.json' not found", e.Message);
+        }
+
+        [Test]
+        public void ChecksEntitiesAgainstGeometry()
+        {
+            var e = Assert.Throws<WorldFormatException>(() =>
+                LoadWith("entities.json", t => t.Replace("\"startRegion\": 14", "\"startRegion\": 99")));
+            StringAssert.Contains("entities: startRegion 99", e.Message);
+        }
+
+        [Test]
+        public void IgnoresDocumentKindsItDoesNotKnow()
+        {
+            var world = LoadWith("manifest.json", t => t.Replace("\"files\": [",
+                "\"files\": [\n  {\"kind\":\"units\",\"path\":\"units.json\"},"));
+            Assert.AreEqual(26, world.Regions.Count);
+        }
+
+        [Test]
+        public void KeepsDocumentPathsInsideTheWorldFolder()
+        {
+            var e = Assert.Throws<WorldFormatException>(() =>
+                LoadWith("manifest.json", t => t.Replace("\"geometry.json\"", "\"../geometry.json\"")));
+            StringAssert.Contains("must stay inside the world folder", e.Message);
         }
 
         [Test]
@@ -132,7 +181,7 @@ namespace Wayfarer.Tests
                 var b = mesh.bounds;
                 Assert.GreaterOrEqual(b.min.x, rect.xMin - 1e-4f);
                 Assert.LessOrEqual(b.max.x, rect.xMax + 1e-4f);
-                Object.DestroyImmediate(mesh);
+                UnityEngine.Object.DestroyImmediate(mesh);
             }
             Assert.AreEqual(w.Width * w.Height, area);
         }

@@ -6,11 +6,11 @@ using Wayfarer.View;
 
 namespace Wayfarer.Editor
 {
-    /// Wayfarer > Create World Scene: a scene with light, a MapCamera and a WorldView fed world_42.json.
+    /// Wayfarer > Create World Scene: a scene with light, a MapCamera and a WorldView fed Worlds/world_42/.
     public static class WorldSceneSetup
     {
         const string ScenePath = "Assets/Scenes/World.unity";
-        const string WorldPath = "Assets/Wayfarer/Worlds/world_42.json";
+        const string ManifestPath = "Assets/Wayfarer/Worlds/world_42/manifest.json";
         const string MaterialPath = "Assets/Wayfarer/Materials/WorldLit.mat";
 
         [MenuItem("Wayfarer/Create World Scene")]
@@ -18,8 +18,8 @@ namespace Wayfarer.Editor
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
 
-            var json = AssetDatabase.LoadAssetAtPath<TextAsset>(WorldPath);
-            if (json == null) { Debug.LogError($"[Wayfarer] {WorldPath} not found"); return; }
+            var manifest = AssetDatabase.LoadAssetAtPath<TextAsset>(ManifestPath);
+            if (manifest == null) { Debug.LogError($"[Wayfarer] {ManifestPath} not found"); return; }
 
             var scene = EditorSceneManager.NewScene(NewSceneSetup.DefaultGameObjects, NewSceneMode.Single);
 
@@ -35,7 +35,7 @@ namespace Wayfarer.Editor
             var worldGo = new GameObject("World");
             var view = worldGo.AddComponent<WorldView>();
             var so = new SerializedObject(view);
-            so.FindProperty("worldJson").objectReferenceValue = json;
+            so.FindProperty("manifest").objectReferenceValue = manifest;   // OnValidate collects the documents
             so.FindProperty("baseMaterial").objectReferenceValue = LitMaterial();
             so.ApplyModifiedPropertiesWithoutUndo();
 

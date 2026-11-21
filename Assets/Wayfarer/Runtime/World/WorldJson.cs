@@ -2,24 +2,47 @@ using System;
 
 namespace Wayfarer.World
 {
-    // A 1:1 mirror of the JSON written by Wayfarer/tools/export.py (format "wayfarer-world").
-    // Only the loader touches these classes; the rest of the game uses WorldData, so when the
-    // export format changes (heights, separate files for units...) only this file and
-    // WorldLoader need to follow.
+    // 1:1 mirrors of the documents written by Wayfarer/tools/export.py (its docstring is the spec).
+    // A world is a folder: manifest.json names the other documents. Only WorldLoader touches
+    // these classes; the game uses WorldData, so a format change stays in this file and the loader.
 
+    /// Every document starts with these. JsonUtility serializes inherited public fields.
     [Serializable]
-    public class WorldJson
+    public class DocumentJson
     {
         public string format;
         public int version;
         public int seed;
+    }
+
+    [Serializable]
+    public class ManifestJson : DocumentJson
+    {
+        public FileRefJson[] files;
+    }
+
+    [Serializable]
+    public class FileRefJson
+    {
+        public string kind;   // "geometry", "entities"; unknown kinds are ignored
+        public string path;   // relative to the manifest
+    }
+
+    [Serializable]
+    public class GeometryJson : DocumentJson
+    {
         public int tileWidth, tileHeight, cellSize, cellWidth, cellHeight;
         public MaterialJson[] materials;
         public int[] tiles;
         public int[] cellRegion;
+        public RegionJson[] regions;
+    }
+
+    [Serializable]
+    public class EntitiesJson : DocumentJson
+    {
         public int startRegion, finishRegion;
         public PointJson spawn, goal;
-        public RegionJson[] regions;
         public DoorJson[] doors;
         public ItemJson[] items;
         public NpcJson[] npcs;

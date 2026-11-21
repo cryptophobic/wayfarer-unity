@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using UnityEngine;
 
@@ -9,105 +10,191 @@ namespace Wayfarer.World
     {
         public readonly IReadOnlyList<string> Problems;
         public WorldFormatException(IReadOnlyList<string> problems)
-            : base("Invalid world JSON:\n  " + string.Join("\n  ", problems)) { Problems = problems; }
+            : base("Invalid world:\n  " + string.Join("\n  ", problems)) { Problems = problems; }
     }
 
-    /// Reads "wayfarer-world" JSON into WorldData and checks it. All problems are reported at once.
+    /// Reads a world (manifest + the documents it names) into WorldData and checks it,
+    /// each document alone and against the others. All problems are reported at once.
+    ///
+    /// Where the documents come from is the caller's business: `read(path)` returns a
+    /// document's text, or null if there is none (files on disk, TextAssets, a download...).
     public static class WorldLoader
     {
-        public const string Format = "wayfarer-world";
-        public static readonly int[] SupportedVersions = { 1 };
+        public const string Manifest = "manifest", Geometry = "geometry", Entities = "entities";
 
-        public static WorldData Parse(string json)
+        static readonly Dictionary<string, int[]> SupportedVersions = new()
         {
-            WorldJson j;
-            try { j = JsonUtility.FromJson<WorldJson>(json); }
-            catch (Exception e) { throw new WorldFormatException(new[] { "not JSON: " + e.Message }); }
-            if (j == null) throw new WorldFormatException(new[] { "empty document" });
+            [Manifest] = new[] { 1 },
+            [Geometry] = new[] { 1 },
+            [Entities] = new[] { 1 },
+        };
 
-            var problems = Validate(j);
-            if (problems.Count > 0) throw new WorldFormatException(problems);
-            return Build(j);
+        public static WorldData LoadFolder(string folder)
+        {
+            string Read(string path)
+            {
+                var full = Path.Combine(folder, path);
+                return File.Exists(full) ? File.ReadAllText(full) : null;
+            }
+            var manifest = Read("manifest.json")
+                ?? throw new WorldFormatException(new[] { $"no manifest.json in {folder}" });
+            return Load(manifest, Read);
         }
 
-        static List<string> Validate(WorldJson j)
+        public static WorldData Load(string manifestJson, Func<string, string> read)
         {
             var p = new List<string>();
-            if (j.format != Format) p.Add($"format is '{j.format}', expected '{Format}'");
-            if (!SupportedVersions.Contains(j.version)) p.Add($"version {j.version} is not supported");
-            if (j.tileWidth <= 0 || j.tileHeight <= 0 || j.cellSize <= 0) p.Add("bad dimensions");
-            if (j.cellWidth * j.cellSize != j.tileWidth || j.cellHeight * j.cellSize != j.tileHeight)
-                p.Add("cell grid does not match tile grid");
-            if (j.materials == null || j.materials.Length == 0) p.Add("no materials");
-            if (j.tiles == null || j.tiles.Length != j.tileWidth * j.tileHeight)
-                p.Add($"tiles: {j.tiles?.Length ?? 0}, expected {j.tileWidth * j.tileHeight}");
-            if (j.cellRegion == null || j.cellRegion.Length != j.cellWidth * j.cellHeight)
-                p.Add($"cellRegion: {j.cellRegion?.Length ?? 0}, expected {j.cellWidth * j.cellHeight}");
-            if (j.regions == null || j.regions.Length == 0) p.Add("no regions");
-            if (p.Count > 0) return p;   // the checks below index into these arrays
 
-            for (int i = 0; i < j.materials.Length; i++)
-                if (j.materials[i].id != i) p.Add($"materials[{i}].id = {j.materials[i].id}");
-            for (int i = 0; i < j.regions.Length; i++)
-                if (j.regions[i].id != i) p.Add($"regions[{i}].id = {j.regions[i].id}");
+            var manifest = Parse<ManifestJson>(Manifest, manifestJson, p);
+            if (manifest == null) throw new WorldFormatException(p);
+            CheckHeader(Manifest, manifest, manifest.seed, p);
+            var paths = ResolveFiles(manifest, p);
+            if (p.Count > 0) throw new WorldFormatException(p);
 
-            int badTiles = j.tiles.Count(t => t < 0 || t >= j.materials.Length);
-            if (badTiles > 0) p.Add($"{badTiles} tiles have an unknown material");
-            int badCells = j.cellRegion.Count(r => r < WorldData.Wall || r >= j.regions.Length);
-            if (badCells > 0) p.Add($"{badCells} cells have an unknown region");
-
-            bool Region(int r) => r >= 0 && r < j.regions.Length;
-            bool Tile(int x, int y, int size = 1) =>
-                x >= 0 && y >= 0 && x + size <= j.tileWidth && y + size <= j.tileHeight;
-
-            if (!Region(j.startRegion)) p.Add($"startRegion {j.startRegion}");
-            if (!Region(j.finishRegion)) p.Add($"finishRegion {j.finishRegion}");
-            if (j.spawn == null || !Tile(j.spawn.x, j.spawn.y)) p.Add("spawn out of bounds");
-            if (j.goal == null || !Tile(j.goal.x, j.goal.y)) p.Add("goal out of bounds");
-            foreach (var d in j.doors ?? Array.Empty<DoorJson>())
+            T Doc<T>(string kind) where T : DocumentJson
             {
-                if (!Region(d.a) || !Region(d.b)) p.Add($"door {d.id}: regions {d.a}/{d.b}");
-                if (!Tile(d.x, d.y, 2)) p.Add($"door {d.id} out of bounds");
-                if (d.opensFrom != -1 && d.opensFrom != d.a && d.opensFrom != d.b)
-                    p.Add($"door {d.id}: opensFrom {d.opensFrom} is neither side");
+                var text = read(paths[kind]);
+                if (text == null) { p.Add($"{kind}: '{paths[kind]}' not found"); return null; }
+                var doc = Parse<T>(kind, text, p);
+                if (doc != null) CheckHeader(kind, doc, manifest.seed, p);
+                return doc;
             }
-            foreach (var it in j.items ?? Array.Empty<ItemJson>())
-                if (!Region(it.region) || !Tile(it.x, it.y, 2)) p.Add($"item '{it.name}' misplaced");
-            foreach (var n in j.npcs ?? Array.Empty<NpcJson>())
-                if (!Region(n.region) || !Tile(n.x, n.y, 2)) p.Add($"npc '{n.name}' misplaced");
-            return p;
+            var geometry = Doc<GeometryJson>(Geometry);
+            var entities = Doc<EntitiesJson>(Entities);
+            if (p.Count > 0) throw new WorldFormatException(p);
+
+            ValidateGeometry(geometry, p);
+            if (p.Count > 0) throw new WorldFormatException(p);   // entities are checked against it
+            ValidateEntities(entities, geometry, p);
+            if (p.Count > 0) throw new WorldFormatException(p);
+
+            return Build(manifest.seed, geometry, entities);
         }
 
-        static WorldData Build(WorldJson j)
+        // ---------- manifest and headers ----------
+
+        static T Parse<T>(string kind, string json, List<string> p) where T : class
+        {
+            try
+            {
+                var doc = JsonUtility.FromJson<T>(json);
+                if (doc == null) p.Add($"{kind}: empty document");
+                return doc;
+            }
+            catch (Exception e)
+            {
+                p.Add($"{kind}: not JSON ({e.Message})");
+                return null;
+            }
+        }
+
+        static void CheckHeader(string kind, DocumentJson d, int seed, List<string> p)
+        {
+            if (d.format != "wayfarer-" + kind) p.Add($"{kind}: format is '{d.format}', expected 'wayfarer-{kind}'");
+            if (!SupportedVersions[kind].Contains(d.version)) p.Add($"{kind}: version {d.version} is not supported");
+            if (d.seed != seed) p.Add($"{kind}: seed {d.seed}, but the manifest says {seed}");
+        }
+
+        static Dictionary<string, string> ResolveFiles(ManifestJson m, List<string> p)
+        {
+            var paths = new Dictionary<string, string>();
+            foreach (var f in m.files ?? Array.Empty<FileRefJson>())
+            {
+                if (string.IsNullOrEmpty(f.kind) || string.IsNullOrEmpty(f.path)) { p.Add("manifest: a file without kind or path"); continue; }
+                if (Path.IsPathRooted(f.path) || f.path.Split('/', '\\').Contains(".."))
+                {
+                    p.Add($"manifest: path '{f.path}' must stay inside the world folder");
+                    continue;
+                }
+                if (!SupportedVersions.ContainsKey(f.kind) || f.kind == Manifest) continue;   // a newer kind: not ours to read
+                if (paths.ContainsKey(f.kind)) p.Add($"manifest: '{f.kind}' is listed twice");
+                else paths[f.kind] = f.path;
+            }
+            foreach (var kind in new[] { Geometry, Entities })
+                if (!paths.ContainsKey(kind)) p.Add($"manifest: no '{kind}' document");
+            return paths;
+        }
+
+        // ---------- documents ----------
+
+        static void ValidateGeometry(GeometryJson g, List<string> p)
+        {
+            const string k = Geometry;
+            if (g.tileWidth <= 0 || g.tileHeight <= 0 || g.cellSize <= 0) { p.Add($"{k}: bad dimensions"); return; }
+            if (g.cellWidth * g.cellSize != g.tileWidth || g.cellHeight * g.cellSize != g.tileHeight)
+                p.Add($"{k}: cell grid does not match tile grid");
+            if (g.materials == null || g.materials.Length == 0) p.Add($"{k}: no materials");
+            if (g.regions == null || g.regions.Length == 0) p.Add($"{k}: no regions");
+            if (g.tiles == null || g.tiles.Length != g.tileWidth * g.tileHeight)
+                p.Add($"{k}: {g.tiles?.Length ?? 0} tiles, expected {g.tileWidth * g.tileHeight}");
+            if (g.cellRegion == null || g.cellRegion.Length != g.cellWidth * g.cellHeight)
+                p.Add($"{k}: {g.cellRegion?.Length ?? 0} cells, expected {g.cellWidth * g.cellHeight}");
+            if (p.Count > 0) return;   // the checks below index into these arrays
+
+            for (int i = 0; i < g.materials.Length; i++)
+                if (g.materials[i].id != i) p.Add($"{k}: materials[{i}].id = {g.materials[i].id}");
+            for (int i = 0; i < g.regions.Length; i++)
+                if (g.regions[i].id != i) p.Add($"{k}: regions[{i}].id = {g.regions[i].id}");
+            int badTiles = g.tiles.Count(t => t < 0 || t >= g.materials.Length);
+            if (badTiles > 0) p.Add($"{k}: {badTiles} tiles have an unknown material");
+            int badCells = g.cellRegion.Count(r => r < WorldData.Wall || r >= g.regions.Length);
+            if (badCells > 0) p.Add($"{k}: {badCells} cells have an unknown region");
+        }
+
+        static void ValidateEntities(EntitiesJson e, GeometryJson g, List<string> p)
+        {
+            const string k = Entities;
+            bool Region(int r) => r >= 0 && r < g.regions.Length;
+            bool Tile(int x, int y, int size = 1) =>
+                x >= 0 && y >= 0 && x + size <= g.tileWidth && y + size <= g.tileHeight;
+
+            if (!Region(e.startRegion)) p.Add($"{k}: startRegion {e.startRegion}");
+            if (!Region(e.finishRegion)) p.Add($"{k}: finishRegion {e.finishRegion}");
+            if (e.spawn == null || !Tile(e.spawn.x, e.spawn.y)) p.Add($"{k}: spawn out of bounds");
+            if (e.goal == null || !Tile(e.goal.x, e.goal.y)) p.Add($"{k}: goal out of bounds");
+            foreach (var d in e.doors ?? Array.Empty<DoorJson>())
+            {
+                if (!Region(d.a) || !Region(d.b)) p.Add($"{k}: door {d.id} joins regions {d.a}/{d.b}");
+                if (!Tile(d.x, d.y, 2)) p.Add($"{k}: door {d.id} out of bounds");
+                if (d.opensFrom != -1 && d.opensFrom != d.a && d.opensFrom != d.b)
+                    p.Add($"{k}: door {d.id} opens from {d.opensFrom}, which is neither side");
+            }
+            foreach (var it in e.items ?? Array.Empty<ItemJson>())
+                if (!Region(it.region) || !Tile(it.x, it.y, 2)) p.Add($"{k}: item '{it.name}' misplaced");
+            foreach (var n in e.npcs ?? Array.Empty<NpcJson>())
+                if (!Region(n.region) || !Tile(n.x, n.y, 2)) p.Add($"{k}: npc '{n.name}' misplaced");
+        }
+
+        static WorldData Build(int seed, GeometryJson g, EntitiesJson e)
         {
             var w = new WorldData
             {
-                Seed = j.seed,
-                Width = j.tileWidth, Height = j.tileHeight,
-                CellSize = j.cellSize, CellWidth = j.cellWidth, CellHeight = j.cellHeight,
-                Materials = j.materials.Select(m => new TileMaterial(m.id, m.name, m.walkable)).ToArray(),
-                Tiles = j.tiles,
-                CellRegion = j.cellRegion,
-                Elevation = new float[j.tiles.Length],
-                StartRegion = j.startRegion, FinishRegion = j.finishRegion,
-                Spawn = new Vector2Int(j.spawn.x, j.spawn.y),
-                Goal = new Vector2Int(j.goal.x, j.goal.y),
+                Seed = seed,
+                Width = g.tileWidth, Height = g.tileHeight,
+                CellSize = g.cellSize, CellWidth = g.cellWidth, CellHeight = g.cellHeight,
+                Materials = g.materials.Select(m => new TileMaterial(m.id, m.name, m.walkable)).ToArray(),
+                Tiles = g.tiles,
+                CellRegion = g.cellRegion,
+                Elevation = new float[g.tiles.Length],
+                StartRegion = e.startRegion, FinishRegion = e.finishRegion,
+                Spawn = new Vector2Int(e.spawn.x, e.spawn.y),
+                Goal = new Vector2Int(e.goal.x, e.goal.y),
             };
-            foreach (var r in j.regions)
+            foreach (var r in g.regions)
                 w.Regions.Add(new Region
                 {
                     Id = r.id, Biome = r.biome, NameEn = r.nameEn, NameUk = r.nameUk, Cells = r.cells,
                     Center = new Vector2Int(r.centerX, r.centerY),
                 });
-            foreach (var d in j.doors ?? Array.Empty<DoorJson>())
+            foreach (var d in e.doors ?? Array.Empty<DoorJson>())
                 w.Doors.Add(new Door
                 {
                     Id = d.id, A = d.a, B = d.b, Kind = d.kind, Tile = new Vector2Int(d.x, d.y),
                     Obstacle = d.obstacle ?? "", ObstacleUk = d.obstacleUk ?? "", OpensFrom = d.opensFrom,
                 });
-            foreach (var it in j.items ?? Array.Empty<ItemJson>())
+            foreach (var it in e.items ?? Array.Empty<ItemJson>())
                 w.Items.Add(new Item { Name = it.name, NameUk = it.nameUk, Region = it.region, Tile = new Vector2Int(it.x, it.y) });
-            foreach (var n in j.npcs ?? Array.Empty<NpcJson>())
+            foreach (var n in e.npcs ?? Array.Empty<NpcJson>())
                 w.Npcs.Add(new Npc { Name = n.name, NameUk = n.nameUk, Kind = n.kind, Region = n.region, Tile = new Vector2Int(n.x, n.y) });
             return w;
         }
