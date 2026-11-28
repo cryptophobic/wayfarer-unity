@@ -112,8 +112,13 @@ namespace Wayfarer.View
         [Range(0f, 15f)] [SerializeField] float ridgeMax = 6f;
         [Tooltip("Неровность вершин: 0 — гряда ровная, больше — одни пики выше, другие ниже.")]
         [Range(0f, 1f)] [SerializeField] float ridgeJag = 0.5f;
-        [Tooltip("Какая часть валунов остаётся на самих горах (остальное — голая скала). Края гряд всегда в валунах.")]
-        [Range(0f, 1f)] [SerializeField] float mountainBoulders = 0.4f;
+        [Tooltip("Какая часть валунов остаётся на самих горах (0 — голая скала). Подножие гряд всегда в валунах.")]
+        [Range(0f, 1f)] [SerializeField] float summitBoulders = 0f;
+        // a new name on purpose: the scene still holds 3.8 under the old one, and snow is off for now
+        [Tooltip("Высота, выше которой на каменных горах лежит снег (16 — снега нет). Включим, когда горы станут выше.")]
+        [Range(0f, 16f)] [SerializeField] float snowAbove = 16f;
+        [Tooltip("Цвет снега.")]
+        [SerializeField] Color snowColor = new(0.93f, 0.95f, 0.98f);
 
         [Header("Руины")]
         [Tooltip("Каменные стены в руинах — обрушенные, разной высоты. Выключи — будут целые.")]
@@ -152,6 +157,8 @@ namespace Wayfarer.View
         public WorldData World { get; private set; }
         /// Ground heights at tile corners after the relief (null while flat); see Relief.Corners.
         float[] corners;
+        /// How much each tile was raised by the rock mountains (boulders lie only where it is low).
+        float[] ridge;
         public event Action<WorldData> Built;
 
         static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
@@ -222,6 +229,8 @@ namespace Wayfarer.View
         void FillElevation()
         {
             int water = World.MaterialId("water");
+            if (ridge == null || ridge.Length != World.Tiles.Length) ridge = new float[World.Tiles.Length];
+            Array.Clear(ridge, 0, ridge.Length);
             if (demoElevation) FillDemoElevation(World, demoElevationAmplitude);
             else if (relief)
                 Relief.Fill(World, new ReliefSettings
@@ -229,7 +238,7 @@ namespace Wayfarer.View
                     MountainHeight = mountainHeight, SlopeWidth = slopeWidth, SlopeShape = slopeShape,
                     Roughness = slopeRoughness, PlateauBumps = plateauBumps, GroundNoise = groundNoise,
                     ValleyWidth = valleyWidth, RidgeStep = ridgeStep, RidgeMax = ridgeMax, RidgeJag = ridgeJag,
-                }, water, World.MaterialId("rock"));
+                }, water, World.MaterialId("rock"), ridge);
             else Array.Clear(World.Elevation, 0, World.Elevation.Length);
             corners = demoElevation || relief ? Relief.Corners(World, water) : null;
         }
@@ -332,7 +341,11 @@ namespace Wayfarer.View
                 };
                 if (rim[w.Index(x, y)]) c = floor;
                 if (coloring == Coloring.Materials && !(waterModel && m == water))
-                    c = SlopeColor(c, x, y, model[m] is PropKind.Rock or PropKind.Rubble);
+                {
+                    bool rocky = model[m] is PropKind.Rock or PropKind.Rubble;
+                    c = SlopeColor(c, x, y, rocky);
+                    if (rocky) c = SnowColor(c, x, y);
+                }
                 if (variation) c *= 0.95f + 0.1f * Mathf.Floor(Hash01(y, x) * 4f) / 3f;   // 4 shades
                 c.a = 1f;
                 return c;
@@ -424,8 +437,15 @@ namespace Wayfarer.View
                             for (int dy = -1; dy <= 1; dy++)
                             for (int dx = -1; dx <= 1; dx++)
                                 if ((dx != 0 || dy != 0) && KindAt(x + dx, y + dy) == PropKind.Rock) links++;
-                            // inside a mass (on a mountain) only some boulders; the rest is bare rock
-                            if (links == 8 && relief && ridgeStep > 0f && Hash01(x * 5 + 1, y * 7 + 4) > mountainBoulders) continue;
+                            // boulders lie at the foot of a mountain: neither the tile nor its neighbours have risen
+                            // much (else a small mountain gets a crown of them just below its top); higher up only
+                            // `summitBoulders` of them
+                            float rise = 0f;
+                            for (int dy = -1; dy <= 1; dy++)
+                            for (int dx = -1; dx <= 1; dx++)
+                                if (w.InBounds(x + dx, y + dy)) rise = Mathf.Max(rise, ridge[w.Index(x + dx, y + dy)]);
+                            bool foot = rise < 1.2f;
+                            if (!foot && Hash01(x * 5 + 1, y * 7 + 4) >= summitBoulders) continue;
                         }
                     }
                     float tx = x + 0.5f + jx, ty = y + 0.5f + jy;
@@ -485,6 +505,23 @@ namespace Wayfarer.View
                 return Color.Lerp(c, Color.Lerp(rockColor, rockGround, 0.5f) * 0.92f, k);
             bool clay = k >= 1f && Mathf.PerlinNoise(x * 0.17f + 3.1f, y * 0.17f + 8.7f) > 1f - clayAmount * 0.6f;
             return Color.Lerp(c, clay ? clayColor : slopeGrass, k);
+        }
+
+        /// Snow on the mountains above the snow line: the edge wanders (noise), and the steepest
+        /// faces hold less of it, so the rock shows through on the cliffs.
+        Color SnowColor(Color c, int x, int y)
+        {
+            if (corners == null || snowAbove >= 15f) return c;
+            if (ridge[World.Index(x, y)] < 0.5f) return c;   // only on the rock mountains themselves, never the plateau's rocks
+            float a = Surface(x, y), b = Surface(x + 0.999f, y), d = Surface(x, y + 0.999f), e = Surface(x + 0.999f, y + 0.999f);
+            float mean = (a + b + d + e) / 4f;
+            float drop = Mathf.Max(Mathf.Max(a, b), Mathf.Max(d, e)) - Mathf.Min(Mathf.Min(a, b), Mathf.Min(d, e));
+            float h = mean + (Mathf.PerlinNoise(x * 0.3f + 9.1f, y * 0.3f + 2.3f) - 0.5f) * 1.2f;
+            float k = Mathf.SmoothStep(0f, 1f, (h - snowAbove + 0.3f) / 0.6f);
+            k *= 1f - 0.45f * Mathf.Clamp01((drop - 1f) / 1.5f);
+            if (k <= 0.05f) return c;
+            k = Mathf.Ceil(k * 3f) / 3f;   // a few steps, for the colour atlas
+            return Color.Lerp(c, snowColor, k);
         }
 
         // ---------- the fortress wall ----------

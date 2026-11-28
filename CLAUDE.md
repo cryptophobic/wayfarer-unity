@@ -61,6 +61,12 @@ low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не
   `Assets/Wayfarer/Animation/UnitModels.asset` (строится `UnitModelsSetup.cs`).
 - Новые ассеты класть в `Assets/ThirdParty/<Автор>/<Пак>/` вместе с файлом лицензии.
   Бинарники (fbx, png, ...) идут в Git LFS автоматически (`.gitattributes`).
+- Значение по умолчанию у **уже существующего** `[SerializeField]` в коде не доходит до
+  объектов в сцене: Unity хранит старое. Чтобы новое значение применилось, переименуй поле
+  (или попроси её поправить его в Inspector) — иначе «исправление» молча не сработает.
+- Проверять код без Unity можно компилятором Unity: `Editor/Data/DotNetSdk/dotnet.exe` +
+  `.../Roslyn/bincore/csc.dll` с response-файлом из `Library/Bee/artifacts/*/Wayfarer.Runtime.rsp`
+  (заменив в нём список исходников и `-out:`).
 - Когда Unity открыт, batch-режим (`Unity.exe -batchmode`) для этого проекта не запустится.
   Ошибки компиляции смотри в `%LOCALAPPDATA%\Unity\Editor\Editor.log` после того, как она
   переключится в окно Unity.

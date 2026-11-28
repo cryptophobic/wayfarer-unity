@@ -27,8 +27,10 @@ namespace Wayfarer.View
     /// mountain; every body of water lies flat at the lowest point of its shore.
     public static class Relief
     {
-        public static void Fill(WorldData w, ReliefSettings s, int waterId, int rockId = -1)
+        /// ridge: if given (one per tile), gets how much each tile was raised by the rock mountains.
+        public static void Fill(WorldData w, ReliefSettings s, int waterId, int rockId = -1, float[] ridge = null)
         {
+            if (ridge != null) Array.Clear(ridge, 0, ridge.Length);
             Array.Clear(w.Elevation, 0, w.Elevation.Length);
             float ox = w.Seed * 0.731f % 100f, oy = w.Seed * 0.377f % 100f;   // noise offset per world
 
@@ -38,7 +40,7 @@ namespace Wayfarer.View
                     w.Elevation[w.Index(x, y)] = s.GroundNoise * Mathf.PerlinNoise(ox + x * 0.05f, oy + y * 0.05f);
 
             Mountain(w, s, ox, oy);
-            Ridges(w, s, rockId, ox, oy);
+            Ridges(w, s, rockId, ox, oy, ridge);
             Valleys(w, waterId, s.ValleyWidth, Plateau(w, 2));
             FlattenWater(w, waterId);
         }
@@ -46,13 +48,14 @@ namespace Wayfarer.View
         /// Masses of rock become mountains: the ground under them rises with the distance in from
         /// the mass's edge, so a broad mass is a ridge with peaks along its middle and a thin one a
         /// low bank; noise makes some peaks higher than others.
-        static void Ridges(WorldData w, ReliefSettings s, int rockId, float ox, float oy)
+        static void Ridges(WorldData w, ReliefSettings s, int rockId, float ox, float oy, float[] ridge)
         {
             if (rockId < 0 || s.RidgeStep <= 0f) return;
             var depth = new int[w.Tiles.Length];
             var queue = new Queue<Vector2Int>();
             var dirs = new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down };
-            bool Rock(int x, int y) => w.InBounds(x, y) && w.Tiles[w.Index(x, y)] == rockId;
+            var mass = MassWithPockets(w, rockId, 16);
+            bool Rock(int x, int y) => w.InBounds(x, y) && mass[w.Index(x, y)];
             for (int y = 0; y < w.Height; y++)
             for (int x = 0; x < w.Width; x++)
             {
@@ -80,7 +83,47 @@ namespace Wayfarer.View
                 float jag = 1f + s.RidgeJag * (Mathf.PerlinNoise(ox + 70f + x * 0.21f, oy + 70f + y * 0.21f) * 2f - 1f);
                 float h = Mathf.Min(s.RidgeMax, s.RidgeStep * Mathf.Pow(d - 0.4f, 0.9f) * jag);
                 w.Elevation[w.Index(x, y)] += Mathf.Max(0f, h);
+                if (ridge != null) ridge[w.Index(x, y)] = Mathf.Max(0f, h);
             }
+        }
+
+        /// Rock tiles plus the small pockets of other ground they enclose (up to `pocket` tiles, not
+        /// touching the map's edge): a pocket is part of the mountain, not a crater in it.
+        static bool[] MassWithPockets(WorldData w, int rockId, int pocket)
+        {
+            var mass = new bool[w.Tiles.Length];
+            for (int i = 0; i < mass.Length; i++) mass[i] = w.Tiles[i] == rockId;
+            var seen = new bool[mass.Length];
+            var group = new List<int>();
+            var queue = new Queue<Vector2Int>();
+            var dirs = new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down };
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                int start = w.Index(x, y);
+                if (mass[start] || seen[start]) continue;
+                group.Clear();
+                bool enclosed = true;
+                seen[start] = true;
+                queue.Enqueue(new(x, y));
+                while (queue.Count > 0)
+                {
+                    var p = queue.Dequeue();
+                    group.Add(w.Index(p.x, p.y));
+                    foreach (var d in dirs)
+                    {
+                        var n = p + d;
+                        if (!w.InBounds(n.x, n.y)) { enclosed = false; continue; }
+                        int j = w.Index(n.x, n.y);
+                        if (mass[j] || seen[j]) continue;
+                        seen[j] = true;
+                        queue.Enqueue(n);
+                    }
+                }
+                if (enclosed && group.Count <= pocket)
+                    foreach (int i in group) mass[i] = true;
+            }
+            return mass;
         }
 
         /// The tower's plateau and the belt of `margin` tiles around it (where the fortress wall stands).
