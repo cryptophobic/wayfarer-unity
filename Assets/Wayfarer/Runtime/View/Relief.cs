@@ -16,6 +16,9 @@ namespace Wayfarer.View
         public float PlateauBumps;     // small hills on the plateau
         public float GroundNoise;      // gentle rolling of all the land
         public float ValleyWidth;      // tiles over which the land sinks to the water's level
+        public float RidgeStep;        // rock masses rise this much per tile in from their edge
+        public float RidgeMax;         // the highest a rock mountain gets
+        public float RidgeJag;         // 0..1: uneven peaks along a ridge
     }
 
     /// Heights for the world, made up in Unity from the regions' biomes: the generator does not
@@ -24,7 +27,7 @@ namespace Wayfarer.View
     /// mountain; every body of water lies flat at the lowest point of its shore.
     public static class Relief
     {
-        public static void Fill(WorldData w, ReliefSettings s, int waterId)
+        public static void Fill(WorldData w, ReliefSettings s, int waterId, int rockId = -1)
         {
             Array.Clear(w.Elevation, 0, w.Elevation.Length);
             float ox = w.Seed * 0.731f % 100f, oy = w.Seed * 0.377f % 100f;   // noise offset per world
@@ -35,8 +38,49 @@ namespace Wayfarer.View
                     w.Elevation[w.Index(x, y)] = s.GroundNoise * Mathf.PerlinNoise(ox + x * 0.05f, oy + y * 0.05f);
 
             Mountain(w, s, ox, oy);
+            Ridges(w, s, rockId, ox, oy);
             Valleys(w, waterId, s.ValleyWidth, Plateau(w, 2));
             FlattenWater(w, waterId);
+        }
+
+        /// Masses of rock become mountains: the ground under them rises with the distance in from
+        /// the mass's edge, so a broad mass is a ridge with peaks along its middle and a thin one a
+        /// low bank; noise makes some peaks higher than others.
+        static void Ridges(WorldData w, ReliefSettings s, int rockId, float ox, float oy)
+        {
+            if (rockId < 0 || s.RidgeStep <= 0f) return;
+            var depth = new int[w.Tiles.Length];
+            var queue = new Queue<Vector2Int>();
+            var dirs = new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down };
+            bool Rock(int x, int y) => w.InBounds(x, y) && w.Tiles[w.Index(x, y)] == rockId;
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                if (!Rock(x, y)) continue;
+                foreach (var d in dirs)
+                    if (!Rock(x + d.x, y + d.y)) { depth[w.Index(x, y)] = 1; queue.Enqueue(new(x, y)); break; }
+            }
+            while (queue.Count > 0)
+            {
+                var p = queue.Dequeue();
+                int next = depth[w.Index(p.x, p.y)] + 1;
+                foreach (var d in dirs)
+                {
+                    var n = p + d;
+                    if (!Rock(n.x, n.y) || depth[w.Index(n.x, n.y)] != 0) continue;
+                    depth[w.Index(n.x, n.y)] = next;
+                    queue.Enqueue(n);
+                }
+            }
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                int d = depth[w.Index(x, y)];
+                if (d == 0) continue;
+                float jag = 1f + s.RidgeJag * (Mathf.PerlinNoise(ox + 70f + x * 0.21f, oy + 70f + y * 0.21f) * 2f - 1f);
+                float h = Mathf.Min(s.RidgeMax, s.RidgeStep * Mathf.Pow(d - 0.4f, 0.9f) * jag);
+                w.Elevation[w.Index(x, y)] += Mathf.Max(0f, h);
+            }
         }
 
         /// The tower's plateau and the belt of `margin` tiles around it (where the fortress wall stands).

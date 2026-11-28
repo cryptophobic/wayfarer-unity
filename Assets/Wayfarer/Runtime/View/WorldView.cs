@@ -106,6 +106,14 @@ namespace Wayfarer.View
         [Range(0f, 3f)] [SerializeField] float groundNoise = 0f;
         [Tooltip("Долины у воды: на сколько клеток земля плавно опускается к озеру или реке.")]
         [Range(0f, 12f)] [SerializeField] float valleyWidth = 5f;
+        [Tooltip("Горы из каменных гряд: на сколько поднимается земля с каждой клеткой вглубь гряды (0 — плоские камни).")]
+        [Range(0f, 3f)] [SerializeField] float ridgeStep = 1.1f;
+        [Tooltip("Наибольшая высота каменных гор.")]
+        [Range(0f, 15f)] [SerializeField] float ridgeMax = 6f;
+        [Tooltip("Неровность вершин: 0 — гряда ровная, больше — одни пики выше, другие ниже.")]
+        [Range(0f, 1f)] [SerializeField] float ridgeJag = 0.5f;
+        [Tooltip("Какая часть валунов остаётся на самих горах (остальное — голая скала). Края гряд всегда в валунах.")]
+        [Range(0f, 1f)] [SerializeField] float mountainBoulders = 0.4f;
 
         [Header("Руины")]
         [Tooltip("Каменные стены в руинах — обрушенные, разной высоты. Выключи — будут целые.")]
@@ -220,8 +228,8 @@ namespace Wayfarer.View
                 {
                     MountainHeight = mountainHeight, SlopeWidth = slopeWidth, SlopeShape = slopeShape,
                     Roughness = slopeRoughness, PlateauBumps = plateauBumps, GroundNoise = groundNoise,
-                    ValleyWidth = valleyWidth,
-                }, water);
+                    ValleyWidth = valleyWidth, RidgeStep = ridgeStep, RidgeMax = ridgeMax, RidgeJag = ridgeJag,
+                }, water, World.MaterialId("rock"));
             else Array.Clear(World.Elevation, 0, World.Elevation.Length);
             corners = demoElevation || relief ? Relief.Corners(World, water) : null;
         }
@@ -323,7 +331,8 @@ namespace Wayfarer.View
                     _ => forestFloor,
                 };
                 if (rim[w.Index(x, y)]) c = floor;
-                if (coloring == Coloring.Materials && !(waterModel && m == water)) c = SlopeColor(c, x, y);
+                if (coloring == Coloring.Materials && !(waterModel && m == water))
+                    c = SlopeColor(c, x, y, model[m] is PropKind.Rock or PropKind.Rubble);
                 if (variation) c *= 0.95f + 0.1f * Mathf.Floor(Hash01(y, x) * 4f) / 3f;   // 4 shades
                 c.a = 1f;
                 return c;
@@ -411,9 +420,13 @@ namespace Wayfarer.View
                         jx = (Hash01(x, y) - 0.5f) * 0.4f;
                         jy = (Hash01(y + 7, x + 3) - 0.5f) * 0.4f;
                         if (kind == PropKind.Rock)
+                        {
                             for (int dy = -1; dy <= 1; dy++)
                             for (int dx = -1; dx <= 1; dx++)
                                 if ((dx != 0 || dy != 0) && KindAt(x + dx, y + dy) == PropKind.Rock) links++;
+                            // inside a mass (on a mountain) only some boulders; the rest is bare rock
+                            if (links == 8 && relief && ridgeStep > 0f && Hash01(x * 5 + 1, y * 7 + 4) > mountainBoulders) continue;
+                        }
                     }
                     float tx = x + 0.5f + jx, ty = y + 0.5f + jy;
                     // walls and fences stand on the tile's lowest corner, plants and stones sink a little into a slope
@@ -460,7 +473,7 @@ namespace Wayfarer.View
 
         /// Steep ground is overgrown with grass, the steepest with clay showing in ravines (as on the
         /// banks under an old fortress); gentle ground keeps its own colour.
-        Color SlopeColor(Color c, int x, int y)
+        Color SlopeColor(Color c, int x, int y, bool rocky = false)
         {
             if (corners == null) return c;
             float a = Surface(x, y), b = Surface(x + 0.999f, y), d = Surface(x, y + 0.999f), e = Surface(x + 0.999f, y + 0.999f);
@@ -468,6 +481,8 @@ namespace Wayfarer.View
             float k = Mathf.Clamp01((drop - steepFrom) / Mathf.Max(0.01f, steepTo - steepFrom));
             if (k <= 0f) return c;
             k = Mathf.Ceil(k * 4f) / 4f;   // a few steps, so the colour atlas does not fill up
+            if (rocky)   // a mountain's steep face is bare rock, a little darker and greyer than its foot
+                return Color.Lerp(c, Color.Lerp(rockColor, rockGround, 0.5f) * 0.92f, k);
             bool clay = k >= 1f && Mathf.PerlinNoise(x * 0.17f + 3.1f, y * 0.17f + 8.7f) > 1f - clayAmount * 0.6f;
             return Color.Lerp(c, clay ? clayColor : slopeGrass, k);
         }
