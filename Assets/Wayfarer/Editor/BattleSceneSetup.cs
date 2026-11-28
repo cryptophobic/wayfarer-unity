@@ -8,7 +8,8 @@ using Wayfarer.View;
 namespace Wayfarer.Editor
 {
     /// Wayfarer > Create Battle Scene: light, a MapCamera and a BattleView fed every battle in
-    /// Assets/Wayfarer/Battles (written by tools/export_battle.py). Run it again after adding battles.
+    /// Assets/Wayfarer/Battles (written by tools/export_battle.py) and the unit models (built by
+    /// Wayfarer > Build Unit Models if missing). Run it again after adding battles.
     public static class BattleSceneSetup
     {
         const string ScenePath = "Assets/Scenes/Battle.unity";
@@ -53,6 +54,8 @@ namespace Wayfarer.Editor
             for (int i = 0; i < battles.Length; i++) list.GetArrayElementAtIndex(i).objectReferenceValue = battles[i];
             so.FindProperty("baseMaterial").objectReferenceValue = WorldSceneSetup.LitMaterial();
             so.FindProperty("mapCamera").objectReferenceValue = mapCam;
+            var models = AssetDatabase.LoadAssetAtPath<UnitModels>(UnitModelsSetup.AssetPath);
+            so.FindProperty("models").objectReferenceValue = models != null ? models : UnitModelsSetup.Build();
             so.ApplyModifiedPropertiesWithoutUndo();
 
             EditorSceneManager.SaveScene(scene, ScenePath);

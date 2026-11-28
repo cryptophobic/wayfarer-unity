@@ -20,11 +20,13 @@ namespace Wayfarer.Battle
         [SerializeField] List<TextAsset> battles = new();
         [SerializeField] int index;
         [SerializeField] Material baseMaterial;
+        [SerializeField] UnitModels models;           // kinds without a model are drawn as primitives
         [SerializeField] MapCamera mapCamera;
         [SerializeField] bool autoplay = true;
         [SerializeField] float gap = 0.25f;           // seconds between steps at speed 1
 
         static readonly float[] Speeds = { 0.5f, 1f, 2f, 4f };
+        const float AnimRate = 1.6f;                  // model animations run this much faster than authored
         int speedIndex = 1;
         float Speed => Speeds[speedIndex];
 
@@ -127,6 +129,7 @@ namespace Wayfarer.Battle
         public void CycleSpeed()
         {
             speedIndex = (speedIndex + 1) % Speeds.Length;
+            foreach (var v in views.Values) v.SetSpeed(Speed * AnimRate);
             hud.Refresh();
         }
 
@@ -209,19 +212,22 @@ namespace Wayfarer.Battle
             {
                 var look = UnitLook.Of(info.kind);
                 var body = Own(MakeMaterial(look.Color));
-                views[info.id] = new UnitView(info, look, root, body, sideMats[Mathf.Clamp(info.side, 0, 1)],
-                                              shieldMat, bladeMat, areaMat);
+                var view = new UnitView(info, look, models != null ? models.For(info.kind) : null, root, body,
+                                        sideMats[Mathf.Clamp(info.side, 0, 1)], shieldMat, bladeMat, areaMat);
+                view.SetSpeed(Speed * AnimRate);
+                views[info.id] = view;
             }
         }
 
         // ---------- showing a frame ----------
 
-        void Show(int frame)
+        /// walking: a unit that walks on in the next step and keeps its walk animation.
+        void Show(int frame, int walking = -1)
         {
             StopAnim();
             CurrentFrame = frame;
             var s = Record.Frame(frame);
-            foreach (var u in s.units) views[u.id].Snap(u, Record);
+            foreach (var u in s.units) views[u.id].Snap(u, Record, settle: u.id != walking);
             PlaceActive(s);
             RebuildLog(frame);
             hud.Refresh();
@@ -265,6 +271,7 @@ namespace Wayfarer.Battle
             Pending = frame;
             var step = Record.StepInto(frame);
             PlaceActive(Record.Frame(frame - 1));
+            shielded.Clear();
             foreach (var e in step.events)
             {
                 var line = BattleText.Line(Record, e, step);
@@ -272,11 +279,15 @@ namespace Wayfarer.Battle
                 yield return Animate(e);
             }
             anim = null;
-            Show(frame);
+            var next = frame < Record.Frames - 1 ? Record.StepInto(frame + 1) : null;
+            bool walksOn = Playing && next != null && next.actor == step.actor && next.action.kind == "move";
+            Show(frame, walksOn ? step.actor : -1);
             wait = gap / Speed;
         }
 
         float T(float seconds) => seconds / Speed;
+
+        readonly HashSet<int> shielded = new();   // units whose shield took the blow being animated
 
         IEnumerator Animate(EventJson e)
         {
@@ -287,19 +298,36 @@ namespace Wayfarer.Battle
                 case "moved":
                     if (u != null) yield return u.MoveTo(Record.CellCenter(e.x, e.y), T(0.22f));
                     break;
+                case "used":
+                    // a blow or a spell is shown by its "hit" / "cast"; the rest (block, challenge,
+                    // calm, sermon, slip) only by the user's animation
+                    var info = Record.Ability(e.ability);
+                    if (u != null && u.Animated && info != null && info.damage == 0 && !info.delay)
+                    {
+                        if (t != null && t != u) u.LookAt(t.Position);
+                        u.Play(UnitAnims.ForAbility(e.ability));
+                        yield return Wait(T(0.4f));
+                    }
+                    break;
                 case "hit":
                 case "opportunity":
-                    if (u != null && t != null && u != t) yield return u.Lunge(t.Position, T(0.22f));
+                    if (u != null && t != null && u != t)
+                        yield return u.Lunge(t.Position, T(u.Animated ? 0.4f : 0.22f), UnitAnims.ForAbility(e.ability));
                     if (t != null)
                     {
                         t.Hurt((int)e.amount);
                         Floater(t.Position, e.amount > 0 ? $"−{e.amount:0}" : "0",
                                 e.amount > 0 ? new Color(1f, 0.25f, 0.2f) : Color.white);
-                        yield return t.Flash(T(0.18f));
+                        yield return t.Flash(T(t.Animated ? 0.3f : 0.18f), shielded.Remove(t.Id));
                     }
                     break;
                 case "blocked":
-                    if (u != null) { u.Soak((int)e.amount); Floater(u.Position + Vector3.up * 0.4f, $"щит −{e.amount:0}", new Color(0.4f, 0.7f, 1f)); }
+                    if (u != null)
+                    {
+                        shielded.Add(e.unit);
+                        u.Soak((int)e.amount);
+                        Floater(u.Position + Vector3.up * 0.4f, $"щит −{e.amount:0}", new Color(0.4f, 0.7f, 1f));
+                    }
                     yield return Wait(T(0.12f));
                     break;
                 case "broken":
@@ -311,22 +339,39 @@ namespace Wayfarer.Battle
                     yield return Wait(T(0.15f));
                     break;
                 case "turned":
-                case "held":
                     if (u != null && t != null) u.LookAt(t.Position);
                     yield return Wait(T(0.08f));
                     break;
-                case "cast":
-                    u?.ShowCast(Record, e.ability, e.x, e.y);
+                case "held":
+                    if (u != null)
+                    {
+                        if (t != null) u.LookAt(t.Position);
+                        u.SetHeld(true);
+                        u.Play(UnitAnims.Sitting, 0.2f);
+                    }
+                    yield return Wait(T(0.25f));
+                    break;
+                case "woke":
+                    if (u != null) { u.SetHeld(false); u.Play(UnitAnims.StandUp); }
                     yield return Wait(T(0.3f));
                     break;
+                case "cast":
+                    if (u != null)
+                    {
+                        u.LookAt(Record.CellCenter(e.x, e.y));
+                        u.Play(UnitAnims.SpellRaise);
+                        u.ShowCast(Record, e.ability, e.x, e.y);
+                    }
+                    yield return Wait(T(u != null && u.Animated ? 0.5f : 0.3f));
+                    break;
                 case "landed":
-                    if (u != null) yield return u.Land(landMat, T(0.35f));
+                    if (u != null) { u.Play(UnitAnims.SpellShoot); yield return u.Land(landMat, T(0.35f)); }
                     break;
                 case "died":
-                    if (u != null) yield return u.Fall(T(0.4f));
+                    if (u != null) yield return u.Fall(T(u.Animated ? 0.7f : 0.4f));
                     break;
                 case "yielded":
-                    if (u != null) { Floater(u.Position, "здається", Color.white); yield return u.Leave(T(0.45f)); }
+                    if (u != null) { Floater(u.Position, "здається", Color.white); yield return u.Leave(T(0.6f)); }
                     break;
                 case "ended":
                     break;

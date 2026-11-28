@@ -31,8 +31,10 @@ namespace Wayfarer.Battle
         };
     }
 
-    /// One unit on the board: a disc in its side's colour, a body that turns to face, a shield
-    /// (defense) or a blade (attack) for units with stances, a label, and the area of a spell it holds.
+    /// One unit on the board: a disc in its side's colour, a body that turns to face, a label, and
+    /// the area of a spell it holds. The body is a model with an Animator when UnitModels has one
+    /// for the kind (stances and blows are animations then), else primitives: a capsule, with a
+    /// shield (defense) or a blade (attack) for units with stances.
     sealed class UnitView
     {
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
@@ -42,6 +44,7 @@ namespace Wayfarer.Battle
         readonly GameObject go;
         readonly Transform pivot, shieldPlate, blade, labelTr;
         readonly Material bodyMat, areaMat;
+        readonly Animator animator;               // null for primitives
         readonly TextMeshPro label;
         readonly Transform board;
         readonly List<Renderer> areaCells = new();
@@ -50,9 +53,10 @@ namespace Wayfarer.Battle
         int hp, shield;
         float spirit;
         bool held, guarded, winded;
+        string stance = "";
 
-        public UnitView(UnitInfoJson info, UnitLook look, Transform board, Material body, Material side,
-                        Material shieldMat, Material bladeMat, Material areaMat)
+        public UnitView(UnitInfoJson info, UnitLook look, UnitModels.Entry model, Transform board, Material body,
+                        Material side, Material shieldMat, Material bladeMat, Material areaMat)
         {
             this.info = info;
             this.look = look;
@@ -69,7 +73,22 @@ namespace Wayfarer.Battle
 
             float h = look.Height, g = look.Girth;
             Transform b;
-            if (look.FourLegs)
+            if (model != null)
+            {
+                h = model.height;
+                b = Object.Instantiate(model.model, pivot, false).transform;
+                b.name = "Model";
+                b.localScale = Vector3.one * model.scale;
+                foreach (var r in b.GetComponentsInChildren<Renderer>(true))
+                    if (r.transform.parent != null && r.transform.parent.name.StartsWith("handslot")
+                        && System.Array.IndexOf(model.props, r.name) < 0)
+                        r.gameObject.SetActive(false);
+                if (!b.TryGetComponent(out animator)) animator = b.gameObject.AddComponent<Animator>();
+                animator.runtimeAnimatorController = model.controller;
+                animator.applyRootMotion = false;
+                animator.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+            }
+            else if (look.FourLegs)
             {
                 b = BattleView.Primitive(PrimitiveType.Capsule, "Body", pivot, new Vector3(0, h * 0.55f, 0),
                                          new Vector3(0.38f * g, 0.4f * g, 0.38f * g), body);
@@ -86,19 +105,22 @@ namespace Wayfarer.Battle
             }
             foreach (var r in b.GetComponentsInChildren<Renderer>()) r.shadowCastingMode = ShadowCastingMode.On;
 
+            if (animator == null)
+            {
             shieldPlate = BattleView.Primitive(PrimitiveType.Cube, "Shield", pivot, new Vector3(-0.12f, h * 0.5f, 0.34f * g),
                                                new Vector3(0.5f, 0.55f, 0.07f), shieldMat);
             blade = BattleView.Primitive(PrimitiveType.Cube, "Blade", pivot, new Vector3(0.3f * g, h * 0.5f, 0.35f),
                                          new Vector3(0.06f, 0.06f, 0.75f), bladeMat);
             shieldPlate.gameObject.SetActive(false);
             blade.gameObject.SetActive(false);
+            }
 
             labelTr = new GameObject("Label", typeof(RectTransform)).transform;   // TMP needs a RectTransform
             labelTr.SetParent(go.transform, false);
-            labelTr.localPosition = new Vector3(0, h + 0.55f, 0);
+            labelTr.localPosition = new Vector3(0, h + 0.35f, 0);
             label = labelTr.gameObject.AddComponent<TextMeshPro>();
             label.richText = false;
-            label.fontSize = 2.4f;
+            label.fontSize = 1.9f;
             label.alignment = TextAlignmentOptions.Bottom;
             label.rectTransform.sizeDelta = new Vector2(5f, 1.5f);
             label.textWrappingMode = TextWrappingModes.NoWrap;
@@ -108,10 +130,13 @@ namespace Wayfarer.Battle
         }
 
         public Vector3 Position => go.transform.position;
+        public int Id => info.id;
 
         // ---------- state ----------
 
-        public void Snap(UnitStateJson s, BattleRecord r)
+        /// Show the unit as it stands in `s`. settle: go back to the rest animation (not when the
+        /// same unit walks on in the next step, so a walk doesn't stutter between steps).
+        public void Snap(UnitStateJson s, BattleRecord r, bool settle = true)
         {
             StopEffects();
             if (!s.alive)
@@ -126,6 +151,7 @@ namespace Wayfarer.Battle
             hp = s.hp; shield = s.shield; spirit = s.spirit;
             held = s.held; guarded = s.guarded; winded = s.winded;
             SetStance(s.stance);
+            if (settle) Rest();
             if (!string.IsNullOrEmpty(s.casting)) ShowCast(r, s.casting, s.cx, s.cy);
             else HideCast();
             UpdateLabel();
@@ -137,8 +163,51 @@ namespace Wayfarer.Battle
 
         public void SetStance(string stance)
         {
+            this.stance = stance ?? "";
+            if (animator != null) { animator.SetInteger(UnitAnims.RestParam, RestState); return; }
             shieldPlate.gameObject.SetActive(stance == "defense");
             blade.gameObject.SetActive(stance == "attack");
+        }
+
+        public void SetHeld(bool value)
+        {
+            held = value;
+            if (animator != null) animator.SetInteger(UnitAnims.RestParam, RestState);
+            UpdateLabel();
+        }
+
+        // ---------- animator ----------
+
+        public bool Animated => animator != null;
+
+        int RestState => held ? UnitAnims.RestSit : stance == "defense" ? UnitAnims.RestGuard : UnitAnims.RestIdle;
+
+        public void SetSpeed(float speed)
+        {
+            if (animator != null) animator.speed = speed;
+        }
+
+        /// Play a state of UnitAnims; one-shots go back to the rest state on their own.
+        public void Play(string state, float fade = 0.08f)
+        {
+            if (animator == null || string.IsNullOrEmpty(state) || !go.activeInHierarchy) return;
+            animator.SetInteger(UnitAnims.RestParam, RestState);
+            animator.CrossFadeInFixedTime(state, fade);
+        }
+
+        /// Back to the loop the unit rests in (idle, guarding, sitting), unless it is there already.
+        public void Rest()
+        {
+            if (animator == null || !go.activeInHierarchy) return;
+            var state = RestState switch
+            {
+                UnitAnims.RestSit => UnitAnims.Sitting,
+                UnitAnims.RestGuard => UnitAnims.Guarding,
+                _ => UnitAnims.Idle,
+            };
+            animator.SetInteger(UnitAnims.RestParam, RestState);
+            if (animator.GetCurrentAnimatorStateInfo(0).shortNameHash != Animator.StringToHash(state))
+                animator.CrossFadeInFixedTime(state, 0.15f);
         }
 
         public void Hurt(int damage) { hp -= damage; UpdateLabel(); }
@@ -196,20 +265,24 @@ namespace Wayfarer.Battle
             var from = go.transform.position;
             var dir = to - from;
             if (dir.sqrMagnitude > 1e-4f) pivot.rotation = Quaternion.LookRotation(dir);
+            if (animator != null && animator.GetCurrentAnimatorStateInfo(0).shortNameHash != Animator.StringToHash(UnitAnims.Walk))
+                Play(UnitAnims.Walk, 0.1f);
             for (float t = 0; t < seconds; t += Time.deltaTime)
             {
-                go.transform.position = Vector3.Lerp(from, to, Smooth(t / seconds));
+                go.transform.position = Vector3.Lerp(from, to, animator != null ? t / seconds : Smooth(t / seconds));
                 yield return null;
             }
             go.transform.position = to;
         }
 
-        public IEnumerator Lunge(Vector3 target, float seconds)
+        /// A blow toward `target`: the model plays `state` and leans in a little; a primitive lunges.
+        public IEnumerator Lunge(Vector3 target, float seconds, string state = null)
         {
             LookAt(target);
             var dir = target - go.transform.position;
             dir.y = 0;
-            var reach = dir.normalized * Mathf.Min(0.4f, dir.magnitude * 0.4f);
+            var reach = dir.normalized * Mathf.Min(animator != null ? 0.15f : 0.4f, dir.magnitude * 0.4f);
+            Play(state);
             for (float t = 0; t < seconds; t += Time.deltaTime)
             {
                 pivot.localPosition = reach * Mathf.Sin(Mathf.PI * t / seconds);
@@ -225,8 +298,15 @@ namespace Wayfarer.Battle
             if (dir.sqrMagnitude > 1e-4f) pivot.rotation = Quaternion.LookRotation(dir);
         }
 
-        public IEnumerator Flash(float seconds)
+        /// Being struck: a model flinches (or takes it on the shield), a primitive flashes red.
+        public IEnumerator Flash(float seconds, bool onShield = false)
         {
+            if (animator != null)
+            {
+                Play(onShield ? UnitAnims.BlockHit : UnitAnims.Hit);
+                for (float t = 0; t < seconds; t += Time.deltaTime) yield return null;
+                yield break;
+            }
             var hurt = new Color(1f, 0.3f, 0.25f);
             for (float t = 0; t < seconds; t += Time.deltaTime)
             {
@@ -250,6 +330,13 @@ namespace Wayfarer.Battle
 
         public IEnumerator Fall(float seconds)
         {
+            if (animator != null)
+            {
+                Play(UnitAnims.Death);
+                for (float t = 0; t < seconds; t += Time.deltaTime) yield return null;
+                HideCast();
+                yield break;
+            }
             var start = pivot.localRotation;
             var lying = start * Quaternion.Euler(-90f, 0f, 0f);
             for (float t = 0; t < seconds; t += Time.deltaTime)
@@ -264,6 +351,7 @@ namespace Wayfarer.Battle
 
         public IEnumerator Leave(float seconds)
         {
+            Play(UnitAnims.SitDown);
             for (float t = 0; t < seconds; t += Time.deltaTime)
             {
                 pivot.localScale = Vector3.one * (1f - 0.6f * (t / seconds));
@@ -277,7 +365,7 @@ namespace Wayfarer.Battle
         {
             pivot.localPosition = Vector3.zero;
             pivot.localScale = Vector3.one;
-            bodyMat.SetColor(BaseColorId, look.Color);
+            if (animator == null) bodyMat.SetColor(BaseColorId, look.Color);
             foreach (var c in areaCells)
             {
                 if (c == null) continue;
