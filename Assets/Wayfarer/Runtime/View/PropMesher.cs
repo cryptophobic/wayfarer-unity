@@ -37,18 +37,18 @@ namespace Wayfarer.View
             }
         }
 
-        /// A building over a group of tiles: Min/Max are its corners in world X/Z, Ground its floor
-        /// height, Door the direction its door faces (zero: any).
+        /// A building over a group of tiles: Min/Max are its corners in world X/Z, it stands on a
+        /// foundation from Ground up by Lift (zero on flat land), Door the direction its door faces (zero: any).
         public readonly struct Building
         {
             public readonly PropKind Kind;
             public readonly Vector2 Min, Max;
-            public readonly float Ground;
+            public readonly float Ground, Lift;   // lowest ground under it; how much higher the highest is
             public readonly Vector3 Door;
             public readonly int Seed;
-            public Building(PropKind kind, Vector2 min, Vector2 max, float ground, Vector3 door, int seed)
+            public Building(PropKind kind, Vector2 min, Vector2 max, float ground, float lift, Vector3 door, int seed)
             {
-                Kind = kind; Min = min; Max = max; Ground = ground; Door = door; Seed = seed;
+                Kind = kind; Min = min; Max = max; Ground = ground; Lift = lift; Door = door; Seed = seed;
             }
         }
 
@@ -199,8 +199,9 @@ namespace Wayfarer.View
             var rng = new System.Random(h.Seed);
             float R() => (float)rng.NextDouble();
             const float inset = 0.12f, wallH = 1.05f, roofH = 0.75f, over = 0.18f;
-            float x0 = h.Min.x + inset, x1 = h.Max.x - inset, z0 = h.Min.y + inset, z1 = h.Max.y - inset, g = h.Ground;
+            float x0 = h.Min.x + inset, x1 = h.Max.x - inset, z0 = h.Min.y + inset, z1 = h.Max.y - inset, g = h.Ground + h.Lift;
             var center = new Vector3((x0 + x1) / 2f, g, (z0 + z1) / 2f);
+            Foundation(b, h, x0, x1, z0, z1, palette.Wall);
             var wall = Quantize(palette.HouseWall, (R() * 2f - 1f) * palette.Variation * 0.5f);
             var roof = Quantize(palette.Roof, (R() * 2f - 1f) * palette.Variation);
             b.Box(center + Vector3.up * wallH / 2f, new Vector3(x1 - x0, wallH, z1 - z0), Quaternion.identity, wall);
@@ -242,9 +243,10 @@ namespace Wayfarer.View
 
         static void Tower(Builder b, Building h, PropPalette palette)
         {
-            float g = h.Ground;
+            float g = h.Ground + h.Lift;
             var c = new Vector3((h.Min.x + h.Max.x) / 2f, g, (h.Min.y + h.Max.y) / 2f);
             float r = Mathf.Min(h.Max.x - h.Min.x, h.Max.y - h.Min.y) * 0.45f;
+            Foundation(b, h, c.x - r, c.x + r, c.z - r, c.z + r, Quantize(palette.TowerStone, -0.15f));
             const float bodyH = 4.6f, merlonH = 0.35f;
             const int sides = 14;
             var stone = palette.TowerStone;
@@ -278,6 +280,15 @@ namespace Wayfarer.View
                 float rr = Mathf.Lerp(r, r * 0.88f, y / bodyH);
                 b.Box(c + dir * (rr - 0.02f) + Vector3.up * y, new Vector3(0.22f, 0.38f, 0.1f), Quaternion.LookRotation(dir), palette.Opening);
             }
+        }
+
+        /// Stone under a building on a slope, from the lowest ground up to where its floor is.
+        static void Foundation(Builder b, Building h, float x0, float x1, float z0, float z1, Color color)
+        {
+            if (h.Lift < 0.02f) return;
+            float bottom = h.Ground - 0.1f, top = h.Ground + h.Lift + 0.02f;
+            b.Box(new Vector3((x0 + x1) / 2f, (bottom + top) / 2f, (z0 + z1) / 2f),
+                  new Vector3(x1 - x0 + 0.1f, top - bottom, z1 - z0 + 0.1f), Quaternion.identity, color);
         }
 
         /// Lighter/darker in a few steps, so the atlas does not fill up with near-identical colours.

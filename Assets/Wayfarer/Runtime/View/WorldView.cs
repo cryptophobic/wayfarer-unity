@@ -28,6 +28,8 @@ namespace Wayfarer.View
         [SerializeField] bool demoElevation;
         [SerializeField] float demoElevationAmplitude = 3f;
         [SerializeField] List<TileStyle> styles = TileStyle.Defaults();
+        [Tooltip("Подписи регионов (номер, название, биом) в окнах Scene/Game. Видны только в редакторе.")]
+        [SerializeField] bool regionLabels = true;
 
         // Simple models instead of boxes (PropMesher). Changes show at once in Play (not saved after Play).
         [Header("Модели вместо кубиков")]
@@ -86,7 +88,28 @@ namespace Wayfarer.View
         [Tooltip("Окна (тёмные проёмы).")]
         [SerializeField] Color windowColor = new(0.16f, 0.18f, 0.26f);
 
+        // Heights made up in Unity (Relief): the generator exports none and the rules ignore them.
+        [Header("Рельеф")]
+        [Tooltip("Горы и склоны. Выключи — мир станет плоским.")]
+        [SerializeField] bool relief = true;
+        [Tooltip("Высота горы с башней.")]
+        [Range(0f, 15f)] [SerializeField] float mountainHeight = 7f;
+        [Tooltip("Ширина склона: сколько клеток от вершины до подножия.")]
+        [Range(4f, 60f)] [SerializeField] float slopeWidth = 18f;
+        [Tooltip("Форма склона: 1 — ровный, 2 — крутой у вершины и пологий у подножия.")]
+        [Range(0.6f, 3f)] [SerializeField] float slopeShape = 1.8f;
+        [Tooltip("Неровность склона: 0 — гора как конус, больше — где-то склон шире, где-то уже.")]
+        [Range(0f, 0.8f)] [SerializeField] float slopeRoughness = 0.35f;
+        [Tooltip("Бугры на вершине.")]
+        [Range(0f, 2f)] [SerializeField] float plateauBumps = 0.4f;
+        [Tooltip("Лёгкие холмы по всему миру (0 — равнина).")]
+        [Range(0f, 3f)] [SerializeField] float groundNoise = 0f;
+        [Tooltip("Долины у воды: на сколько клеток земля плавно опускается к озеру или реке.")]
+        [Range(0f, 12f)] [SerializeField] float valleyWidth = 5f;
+
         public WorldData World { get; private set; }
+        /// Ground heights at tile corners after the relief (null while flat); see Relief.Corners.
+        float[] corners;
         public event Action<WorldData> Built;
 
         static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
@@ -139,8 +162,7 @@ namespace Wayfarer.View
         {
             if (!dirty) return;
             dirty = false;
-            if (demoElevation) FillDemoElevation(World, demoElevationAmplitude);
-            else Array.Clear(World.Elevation, 0, World.Elevation.Length);
+            FillElevation();
             Rebuild();
         }
 
@@ -149,9 +171,31 @@ namespace Wayfarer.View
         public void Load(string manifestJson, Func<string, string> read)
         {
             World = WorldLoader.Load(manifestJson, read);
-            if (demoElevation) FillDemoElevation(World, demoElevationAmplitude);
+            FillElevation();
             Rebuild();
         }
+
+        void FillElevation()
+        {
+            int water = World.MaterialId("water");
+            if (demoElevation) FillDemoElevation(World, demoElevationAmplitude);
+            else if (relief)
+                Relief.Fill(World, new ReliefSettings
+                {
+                    MountainHeight = mountainHeight, SlopeWidth = slopeWidth, SlopeShape = slopeShape,
+                    Roughness = slopeRoughness, PlateauBumps = plateauBumps, GroundNoise = groundNoise,
+                    ValleyWidth = valleyWidth,
+                }, water);
+            else Array.Clear(World.Elevation, 0, World.Elevation.Length);
+            corners = demoElevation || relief ? Relief.Corners(World, water) : null;
+        }
+
+        /// Ground height at a point in tile coordinates (y down).
+        float Surface(float tx, float ty) => Relief.Surface(World, corners, tx, ty);
+
+        /// The lowest corner of a tile: things with a flat base stand there and do not float on a slope.
+        float TileLow(int x, int y) => Mathf.Min(Mathf.Min(Surface(x, y), Surface(x + 0.999f, y)),
+                                                 Mathf.Min(Surface(x, y + 0.999f), Surface(x + 0.999f, y + 0.999f)));
 
         [ContextMenu("Rebuild")]
         public void Rebuild()
@@ -210,15 +254,15 @@ namespace Wayfarer.View
             var dirt = StyleColor("dirt", rockGround);
             var floor = StyleColor("floor", rockGround);
 
-            float Top(int x, int y)
+            // a tile's height above the ground surface (the surface itself comes from the corners)
+            float Offset(int x, int y)
             {
                 int m = w.Tiles[w.Index(x, y)];
-                if (model[m] != PropKind.None) return w.ElevationAt(x, y);   // the model stands on the ground
-                if (waterModel && m == water)                                  // the bed deepens away from the shore
-                    return w.ElevationAt(x, y) - 0.16f - 0.09f * depth[w.Index(x, y)];
+                if (model[m] != PropKind.None) return 0f;                       // the model stands on the ground
+                if (waterModel && m == water) return -0.16f - 0.09f * depth[w.Index(x, y)];   // deeper away from the shore
                 float h = styleOf[m].height;
                 if (variation && h > 0.3f) h *= 0.85f + 0.3f * Hash01(x, y);
-                return w.ElevationAt(x, y) + h;
+                return h;
             }
 
             Color32 Col(int x, int y)
@@ -247,7 +291,7 @@ namespace Wayfarer.View
             }
 
             var atlas = new ColorAtlas();
-            var chunks = TerrainMesher.Build(w, chunkSize, Top, Col, atlas);
+            var chunks = TerrainMesher.Build(w, chunkSize, corners, Offset, Col, atlas);
             var tex = Own(atlas.ToTexture());
             var mat = Own(MakeMaterial(Color.white));
             mat.SetTexture(BaseMapId, tex);
@@ -320,7 +364,10 @@ namespace Wayfarer.View
                             for (int dx = -1; dx <= 1; dx++)
                                 if ((dx != 0 || dy != 0) && KindAt(x + dx, y + dy) == PropKind.Rock) links++;
                     }
-                    props.Add(new(kind, w.ToWorld(x + 0.5f + jx, y + 0.5f + jy, w.ElevationAt(x, y)), seed, links));
+                    float tx = x + 0.5f + jx, ty = y + 0.5f + jy;
+                    // walls and fences stand on the tile's lowest corner, plants and stones sink a little into a slope
+                    float ground = kind is PropKind.StoneWall or PropKind.Fence ? TileLow(x, y) : Surface(tx, ty) - 0.05f;
+                    props.Add(new(kind, w.ToWorld(tx, ty, ground), seed, links));
                 }
                 here.Clear();
                 foreach (var b in buildings)   // a building goes into the chunk holding its first corner
@@ -361,7 +408,6 @@ namespace Wayfarer.View
                 var kind = model[w.Tiles[w.Index(x, y)]];
                 if (kind is not (PropKind.House or PropKind.Tower) || seen[w.Index(x, y)]) continue;
                 int minX = x, maxX = x, minY = y, maxY = y;
-                float ground = 0f;
                 var door = new Vector2Int(-1, -1);
                 var queue = new Queue<Vector2Int>();
                 queue.Enqueue(new(x, y));
@@ -371,7 +417,6 @@ namespace Wayfarer.View
                     var p = queue.Dequeue();
                     minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x);
                     minY = Mathf.Min(minY, p.y); maxY = Mathf.Max(maxY, p.y);
-                    ground = Mathf.Max(ground, w.ElevationAt(p.x, p.y));
                     foreach (var d in new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down })
                     {
                         var n = p + d;
@@ -383,6 +428,14 @@ namespace Wayfarer.View
                         queue.Enqueue(n);
                     }
                 }
+                // on a slope the building stands on a foundation from its lowest to its highest corner
+                float low = float.MaxValue, high = float.MinValue;
+                for (int ty = minY; ty <= maxY + 1; ty++)
+                for (int tx = minX; tx <= maxX + 1; tx++)
+                {
+                    float g = Surface(tx, ty);
+                    low = Mathf.Min(low, g); high = Mathf.Max(high, g);
+                }
                 var min = w.ToWorld(minX, maxY + 1);   // tile y grows down, world z up
                 var max = w.ToWorld(maxX + 1, minY);
                 var doorDir = Vector3.zero;
@@ -391,7 +444,7 @@ namespace Wayfarer.View
                     doorDir = w.ToWorld(door.x + 0.5f, door.y + 0.5f) - w.ToWorld((minX + maxX + 1) / 2f, (minY + maxY + 1) / 2f);
                     doorDir.y = 0f;
                 }
-                result.Add(new(kind, new Vector2(min.x, min.z), new Vector2(max.x, max.z), ground, doorDir, w.Index(x, y) + w.Seed));
+                result.Add(new(kind, new Vector2(min.x, min.z), new Vector2(max.x, max.z), low, high - low, doorDir, w.Index(x, y) + w.Seed));
             }
             return result;
         }
@@ -507,7 +560,7 @@ namespace Wayfarer.View
             var spawnMat = Own(MakeMaterial(new Color(0.2f, 0.95f, 0.4f)));
             var goalMat = Own(MakeMaterial(new Color(1f, 0.75f, 0.2f)));
 
-            float Ground(Vector2Int t) => w.ElevationAt(t.x, t.y);
+            float Ground(Vector2Int t) => Surface(t.x + 1, t.y + 1);   // centre of a 2x2 object
 
             foreach (var d in w.Doors)
             {
@@ -535,9 +588,9 @@ namespace Wayfarer.View
                 Primitive(PrimitiveType.Capsule, $"NPC {n.Name} ({n.Kind})", markers,
                     w.ToWorld(n.Tile.x + 1, n.Tile.y + 1, Ground(n.Tile) + 1f), new Vector3(0.8f, 1f, 0.8f), npcMat);
             Primitive(PrimitiveType.Cylinder, "Spawn", markers,
-                w.TileCenter(w.Spawn.x, w.Spawn.y) + Vector3.up * 0.05f, new Vector3(1.5f, 0.05f, 1.5f), spawnMat);
+                w.ToWorld(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f, Surface(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), spawnMat);
             Primitive(PrimitiveType.Cylinder, "Goal", markers,
-                w.TileCenter(w.Goal.x, w.Goal.y) + Vector3.up * 0.05f, new Vector3(1.5f, 0.05f, 1.5f), goalMat);
+                w.ToWorld(w.Goal.x + 0.5f, w.Goal.y + 0.5f, Surface(w.Goal.x + 0.5f, w.Goal.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), goalMat);
         }
 
         static Transform Primitive(PrimitiveType type, string name, Transform parent, Vector3 pos, Vector3 scale, Material mat)
@@ -603,7 +656,7 @@ namespace Wayfarer.View
 #if UNITY_EDITOR
         void OnDrawGizmos()
         {
-            if (World == null) return;
+            if (World == null || !regionLabels) return;
             var style = new GUIStyle { normal = { textColor = Color.white }, fontStyle = FontStyle.Bold };
             foreach (var r in World.Regions)
                 UnityEditor.Handles.Label(World.ToWorld(r.Center.x, r.Center.y, 3f), $"{r.Id} {r.NameUk}\n{r.Biome}", style);

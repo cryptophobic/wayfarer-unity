@@ -65,7 +65,7 @@ namespace Wayfarer.Editor
                 EditorUtility.SetDirty(data);
             }
 
-            var volume = Object.FindFirstObjectByType<Volume>();
+            var volume = Object.FindAnyObjectByType<Volume>();
             if (volume == null) volume = new GameObject("Look (post-processing)").AddComponent<Volume>();
             volume.isGlobal = true;
             volume.sharedProfile = Profile();

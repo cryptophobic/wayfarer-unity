@@ -40,75 +40,95 @@ namespace Wayfarer.View
         }
     }
 
-    /// Builds the tile map as chunked meshes: one top quad per tile, plus side walls wherever a
-    /// tile stands higher than its neighbour. Heights come from a callback, so the same code
-    /// draws flat ground, blockers as boxes, and (later) real terrain elevation.
+    /// Builds the tile map as chunked meshes. The ground is a surface through heights at the tile
+    /// corners (smooth slopes, flat-shaded); on top of it every tile can stand higher or lower by an
+    /// offset (blockers as boxes, a sunk water bed), with side walls wherever a tile stands higher
+    /// than its neighbour. Without corner heights the ground is flat at 0, as it was before relief.
     public static class TerrainMesher
     {
         public const float SideShade = 0.8f;
         const float EdgeBase = -1f;   // sides at the map border go down to here
 
         public static List<(Mesh mesh, RectInt rect)> Build(
-            WorldData w, int chunkSize, Func<int, int, float> top, Func<int, int, Color32> color, ColorAtlas atlas)
+            WorldData w, int chunkSize, Func<int, int, float> top, Func<int, int, Color32> color, ColorAtlas atlas) =>
+            Build(w, chunkSize, null, top, color, atlas);
+
+        /// corners: ground height per tile corner, (Width+1) x (Height+1), corner (cx, cy) being the
+        /// top-left of tile (cx, cy) (see Relief.Corners); null = flat. offset: a tile's height above the ground.
+        public static List<(Mesh mesh, RectInt rect)> Build(
+            WorldData w, int chunkSize, float[] corners, Func<int, int, float> offset, Func<int, int, Color32> color, ColorAtlas atlas)
         {
             var result = new List<(Mesh, RectInt)>();
             for (int y0 = 0; y0 < w.Height; y0 += chunkSize)
             for (int x0 = 0; x0 < w.Width; x0 += chunkSize)
             {
                 var rect = new RectInt(x0, y0, Mathf.Min(chunkSize, w.Width - x0), Mathf.Min(chunkSize, w.Height - y0));
-                var mesh = BuildChunk(w, rect, top, color, atlas);
+                var mesh = BuildChunk(w, rect, corners, offset, color, atlas);
                 mesh.name = $"Terrain {x0},{y0}";
                 result.Add((mesh, rect));
             }
             return result;
         }
 
-        static Mesh BuildChunk(WorldData w, RectInt r, Func<int, int, float> top, Func<int, int, Color32> color, ColorAtlas atlas)
+        static Mesh BuildChunk(WorldData w, RectInt r, float[] corners, Func<int, int, float> offset,
+                               Func<int, int, Color32> color, ColorAtlas atlas)
         {
             var verts = new List<Vector3>();
             var normals = new List<Vector3>();
             var uvs = new List<Vector2>();
             var tris = new List<int>();
+            int cw = w.Width + 1;
+            float G(int cx, int cy) => corners == null ? 0f : corners[cy * cw + cx];
 
-            void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 n, Vector2 uv)
+            // a flat-shaded triangle facing `facing` (its winding is fixed to match)
+            void Tri(Vector3 a, Vector3 b, Vector3 c, Vector3 facing, Vector2 uv)
             {
+                var n = Vector3.Cross(b - a, c - a);
+                if (n.sqrMagnitude < 1e-12f) return;
+                if (Vector3.Dot(n, facing) < 0f) { (b, c) = (c, b); n = -n; }
+                n.Normalize();
                 int i = verts.Count;
-                verts.Add(a); verts.Add(b); verts.Add(c); verts.Add(d);
-                for (int k = 0; k < 4; k++) { normals.Add(n); uvs.Add(uv); }
-                // Unity front faces are clockwise; fix the order instead of trusting the caller.
-                if (Vector3.Dot(Vector3.Cross(b - a, c - a), n) >= 0)
-                {
-                    tris.Add(i); tris.Add(i + 1); tris.Add(i + 2);
-                    tris.Add(i); tris.Add(i + 2); tris.Add(i + 3);
-                }
-                else
-                {
-                    tris.Add(i); tris.Add(i + 2); tris.Add(i + 1);
-                    tris.Add(i); tris.Add(i + 3); tris.Add(i + 2);
-                }
+                verts.Add(a); verts.Add(b); verts.Add(c);
+                normals.Add(n); normals.Add(n); normals.Add(n);
+                uvs.Add(uv); uvs.Add(uv); uvs.Add(uv);
+                tris.Add(i); tris.Add(i + 1); tris.Add(i + 2);
             }
 
             float H = w.Height;
             for (int y = r.yMin; y < r.yMax; y++)
             for (int x = r.xMin; x < r.xMax; x++)
             {
-                float h = top(x, y);
+                float o = offset(x, y);
                 Color32 c = color(x, y);
+                var uv = atlas.UV(c);
                 float x0 = x, x1 = x + 1, zS = H - y - 1, zN = H - y;
-                Quad(new(x0, h, zS), new(x0, h, zN), new(x1, h, zN), new(x1, h, zS), Vector3.up, atlas.UV(c));
+                // corners: NW (x, y), NE (x+1, y), SW (x, y+1), SE (x+1, y+1)
+                float gNW = G(x, y), gNE = G(x + 1, y), gSW = G(x, y + 1), gSE = G(x + 1, y + 1);
+                var sw = new Vector3(x0, gSW + o, zS);
+                var nw = new Vector3(x0, gNW + o, zN);
+                var ne = new Vector3(x1, gNE + o, zN);
+                var se = new Vector3(x1, gSE + o, zS);
+                Tri(sw, nw, ne, Vector3.up, uv);
+                Tri(sw, ne, se, Vector3.up, uv);
 
-                Color32 sc = Shade(c, SideShade);
-                Vector2 suv = atlas.UV(sc);
-                void Side(int nx, int ny, Vector3 p, Vector3 q, Vector3 n)
+                Vector2 suv = atlas.UV(Shade(c, SideShade));
+                // a wall down to the neighbour where it stands lower; p/q are the shared corners
+                void Side(int nx, int ny, float px, float pz, float gp, float qx, float qz, float gq, Vector3 n)
                 {
-                    float hn = w.InBounds(nx, ny) ? top(nx, ny) : EdgeBase;
-                    if (hn >= h) return;
-                    Quad(new(p.x, hn, p.z), new(p.x, h, p.z), new(q.x, h, q.z), new(q.x, hn, q.z), n, suv);
+                    bool inside = w.InBounds(nx, ny);
+                    float on = inside ? offset(nx, ny) : 0f;
+                    if (inside && on >= o) return;
+                    float bp = inside ? gp + on : Mathf.Min(EdgeBase, gp + o - 1f);
+                    float bq = inside ? gq + on : Mathf.Min(EdgeBase, gq + o - 1f);
+                    var p0 = new Vector3(px, bp, pz); var p1 = new Vector3(px, gp + o, pz);
+                    var q0 = new Vector3(qx, bq, qz); var q1 = new Vector3(qx, gq + o, qz);
+                    Tri(p0, p1, q1, n, suv);
+                    Tri(p0, q1, q0, n, suv);
                 }
-                Side(x, y - 1, new(x0, 0, zN), new(x1, 0, zN), Vector3.forward); // north
-                Side(x, y + 1, new(x0, 0, zS), new(x1, 0, zS), Vector3.back);    // south
-                Side(x - 1, y, new(x0, 0, zS), new(x0, 0, zN), Vector3.left);    // west
-                Side(x + 1, y, new(x1, 0, zS), new(x1, 0, zN), Vector3.right);   // east
+                Side(x, y - 1, x0, zN, gNW, x1, zN, gNE, Vector3.forward); // north
+                Side(x, y + 1, x0, zS, gSW, x1, zS, gSE, Vector3.back);    // south
+                Side(x - 1, y, x0, zS, gSW, x0, zN, gNW, Vector3.left);    // west
+                Side(x + 1, y, x1, zS, gSE, x1, zN, gNE, Vector3.right);   // east
             }
 
             var mesh = new Mesh { indexFormat = verts.Count > 65000 ? IndexFormat.UInt32 : IndexFormat.UInt16 };

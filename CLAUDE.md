@@ -49,6 +49,10 @@ low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не
   сами модели (деревья, камни, заборы, дома, башня) — простые low-poly из кода в
   `Assets/Wayfarer/Runtime/View/PropMesher.cs`. Их цвета — в Inspector у объекта *World*
   (разделы «Деревья и кусты», «Камни», «Вода», «Постройки»); там же галочка «модели вместо кубиков».
+- Рельеф мира придумывает Unity, а не генератор (в файле карты высот нет, тактика их не
+  использует): `Assets/Wayfarer/Runtime/View/Relief.cs` — правила по биомам (регион башни —
+  плато на горе, вода лежит ровно в долинах). `TerrainMesher` строит плавную землю по высотам
+  в углах клеток. Параметры — раздел «Рельеф» у объекта *World*.
 - Пост-обработка: `Assets/Wayfarer/Look/BattleLook.asset` (Volume Profile), создаётся
   меню *Apply Battle Look* (`Assets/Wayfarer/Editor/BattleLookSetup.cs`).
 - Модели юнитов: `Assets/ThirdParty/KayKit`, сопоставление вид → модель в
