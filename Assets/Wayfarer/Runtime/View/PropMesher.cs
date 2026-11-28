@@ -30,7 +30,8 @@ namespace Wayfarer.View
             public readonly Vector3 Position;
             public readonly int Seed;
             /// Per kind: Fence — bit 0 a fence to the east (+x), bit 1 to the south (-z);
-            /// Rock — how many of the 8 neighbours are rock too (bigger boulders inside a mass).
+            /// Rock — how many of the 8 neighbours are rock too (bigger boulders inside a mass);
+            /// StoneWall — bit 0 a ruin, the rest how many courses still stand.
             public readonly int Links;
             public Placement(PropKind kind, Vector3 position, int seed, int links = 0)
             {
@@ -246,6 +247,9 @@ namespace Wayfarer.View
                     }
                     break;
                 }
+                case PropKind.StoneWall when (p.Links & 1) != 0:
+                    Ruin(b, p, palette, rng, rot);
+                    break;
                 case PropKind.StoneWall:
                 {
                     // three courses of two blocks, split the other way on every course, like masonry
@@ -265,6 +269,55 @@ namespace Wayfarer.View
                     }
                     break;
                 }
+            }
+        }
+
+        /// A ruined piece of wall: as many courses as still stand (Links >> 1), the top one often
+        /// missing a block, stones shifted and tilted, a fallen block and rubble at the foot, moss.
+        static void Ruin(Builder b, Placement p, PropPalette palette, System.Random rng, Quaternion rot)
+        {
+            float R() => (float)rng.NextDouble();
+            Color Stone() => Quantize(palette.Wall, (R() * 2f - 1f) * palette.Variation - 0.05f * R());
+            var at = p.Position;
+            int courses = p.Links >> 1;
+            float y = 0f;
+            if (courses == 0)   // only the footing is left
+                b.Box(at + Vector3.up * 0.07f, new Vector3(0.9f, 0.14f, 0.9f), Quaternion.Euler(0f, R() * 8f - 4f, 0f), Stone());
+            for (int course = 0; course < courses; course++)
+            {
+                float hgt = 0.32f + 0.08f * R();
+                bool alongX = (course + p.Seed) % 2 == 0;
+                bool top = course == courses - 1;
+                int skip = top && R() < 0.45f ? rng.Next(2) : -1;   // a block gone from the top course
+                for (int k = 0; k < 2; k++)
+                {
+                    if (k == skip) continue;
+                    float off = (k == 0 ? -0.25f : 0.25f) + (R() - 0.5f) * 0.1f;
+                    float side = (R() - 0.5f) * 0.12f;
+                    var c = at + new Vector3(alongX ? off : side, y + hgt / 2f, alongX ? side : off);
+                    var size = alongX ? new Vector3(0.46f, hgt, 0.93f) : new Vector3(0.93f, hgt, 0.46f);
+                    // the higher, the looser the stones sit
+                    float loose = top ? 7f : 2.5f;
+                    var tilt = Quaternion.Euler((R() - 0.5f) * loose, R() * 10f - 5f, (R() - 0.5f) * loose);
+                    b.Box(c, size, tilt, Stone());
+                    if (top && R() < 0.3f)   // moss on what is left on top
+                        b.Box(c + Vector3.up * (hgt / 2f + 0.02f), new Vector3(size.x * 0.7f, 0.04f, size.z * 0.6f), tilt,
+                              Quantize(palette.Moss, (R() * 2f - 1f) * palette.Variation));
+                }
+                y += hgt;
+            }
+            if (R() < 0.35f)   // a block fallen off, lying askew by the wall
+            {
+                var dir = rot * Vector3.forward;
+                b.Box(at + dir * 0.55f + Vector3.up * 0.12f, new Vector3(0.42f, 0.3f, 0.6f),
+                      rot * Quaternion.Euler(R() * 30f - 15f, R() * 40f, 20f + R() * 25f), Stone());
+            }
+            int pebbles = rng.Next(4);
+            for (int i = 0; i < pebbles; i++)
+            {
+                var off = new Vector3(R() - 0.5f, 0f, R() - 0.5f) * 1.1f;
+                float r = 0.07f + 0.08f * R();
+                b.Blob(at + off + Vector3.up * r * 0.3f, new Vector3(r, r * 0.7f, r * 0.9f), Stone(), rng, 0.4f);
             }
         }
 

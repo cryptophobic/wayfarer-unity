@@ -107,11 +107,15 @@ namespace Wayfarer.View
         [Tooltip("Долины у воды: на сколько клеток земля плавно опускается к озеру или реке.")]
         [Range(0f, 12f)] [SerializeField] float valleyWidth = 5f;
 
+        [Header("Руины")]
+        [Tooltip("Каменные стены в руинах — обрушенные, разной высоты. Выключи — будут целые.")]
+        [SerializeField] bool ruinWalls = true;
+
         [Header("Жители")]
         [Tooltip("Какие модели у жителей (пастух, дроворуб...): тот же список, что у бойцов. Пусто — капсулы.")]
         [SerializeField] Battle.UnitModels people;
         [Tooltip("Размер жителей.")]
-        [Range(0.5f, 2.5f)] [SerializeField] float peopleScale = 1.3f;
+        [Range(0.2f, 2.5f)] [SerializeField] float peopleScale = 0.65f;
 
         [Header("Склоны")]
         [Tooltip("Трава на крутых склонах.")]
@@ -361,6 +365,17 @@ namespace Wayfarer.View
             var palette = Palette();
             PropKind KindAt(int x, int y) => w.InBounds(x, y) ? model[w.Tiles[w.Index(x, y)]] : PropKind.None;
 
+            var ruins = new HashSet<int>();
+            foreach (var r in w.Regions) if (r.Biome == "ruins") ruins.Add(r.Id);
+            // a wall tile belongs to the ruins if a ruins region is within two tiles (walls between regions have none)
+            bool NearRuins(int x, int y)
+            {
+                for (int dy = -2; dy <= 2; dy++)
+                for (int dx = -2; dx <= 2; dx++)
+                    if (w.InBounds(x + dx, y + dy) && ruins.Contains(w.RegionAt(x + dx, y + dy))) return true;
+                return false;
+            }
+
             var buildings = FindBuildings(w, model);
             var atlas = new ColorAtlas();
             var meshes = new List<Mesh>();
@@ -378,7 +393,14 @@ namespace Wayfarer.View
                     int seed = w.Index(x, y) * 31 + w.Seed;
                     int links = 0;
                     float jx = 0f, jy = 0f;
-                    if (kind == PropKind.Fence)
+                    if (kind == PropKind.StoneWall && ruinWalls && NearRuins(x, y))
+                    {
+                        // standing height wanders along the wall (noise), with a random gap now and then
+                        int courses = Mathf.FloorToInt(Mathf.PerlinNoise(x * 0.23f + 5.3f, y * 0.23f + 1.7f) * 5.5f) - 1;
+                        if (Hash01(x * 7 + 3, y * 3 + 7) < 0.15f) courses -= 2;
+                        links = 1 | (Mathf.Clamp(courses, 0, 4) << 1);
+                    }
+                    else if (kind == PropKind.Fence)
                     {
                         if (KindAt(x + 1, y) == PropKind.Fence) links |= 1;
                         if (KindAt(x, y + 1) == PropKind.Fence) links |= 2;

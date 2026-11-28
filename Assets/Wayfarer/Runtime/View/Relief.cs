@@ -35,13 +35,32 @@ namespace Wayfarer.View
                     w.Elevation[w.Index(x, y)] = s.GroundNoise * Mathf.PerlinNoise(ox + x * 0.05f, oy + y * 0.05f);
 
             Mountain(w, s, ox, oy);
-            Valleys(w, waterId, s.ValleyWidth);
+            Valleys(w, waterId, s.ValleyWidth, Plateau(w, 2));
             FlattenWater(w, waterId);
         }
 
+        /// The tower's plateau and the belt of `margin` tiles around it (where the fortress wall stands).
+        static bool[] Plateau(WorldData w, int margin)
+        {
+            var towerRegions = new HashSet<int>();
+            foreach (var r in w.Regions) if (r.Biome == "tower") towerRegions.Add(r.Id);
+            var mask = new bool[w.Tiles.Length];
+            if (towerRegions.Count == 0) return mask;
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                if (!towerRegions.Contains(w.RegionAt(x, y))) continue;
+                for (int dy = -margin; dy <= margin; dy++)
+                for (int dx = -margin; dx <= margin; dx++)
+                    if (w.InBounds(x + dx, y + dy)) mask[w.Index(x + dx, y + dy)] = true;
+            }
+            return mask;
+        }
+
         /// Water lies in valleys: the land sinks smoothly toward it over `width` tiles, so a lake on
-        /// a mountainside gets a hollow instead of a pit with sheer banks.
-        static void Valleys(WorldData w, int waterId, float width)
+        /// a mountainside gets a hollow instead of a pit with sheer banks. The plateau and its rim
+        /// (`keep`) do not sink: the wall stays on top and the drop to the water is a cliff.
+        static void Valleys(WorldData w, int waterId, float width, bool[] keep)
         {
             if (waterId < 0 || width <= 0f) return;
             int reach = Mathf.CeilToInt(width);
@@ -66,7 +85,7 @@ namespace Wayfarer.View
                 }
             }
             for (int i = 0; i < dist.Length; i++)
-                if (dist[i] <= reach) w.Elevation[i] *= Mathf.SmoothStep(0f, 1f, dist[i] / width);
+                if (dist[i] <= reach && !keep[i]) w.Elevation[i] *= Mathf.SmoothStep(0f, 1f, dist[i] / width);
         }
 
         static void Mountain(WorldData w, ReliefSettings s, float ox, float oy)
