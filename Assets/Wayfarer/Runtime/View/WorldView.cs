@@ -114,9 +114,9 @@ namespace Wayfarer.View
         [Range(0f, 1f)] [SerializeField] float ridgeJag = 0.5f;
         [Tooltip("Какая часть валунов остаётся на самих горах (0 — голая скала). Подножие гряд всегда в валунах.")]
         [Range(0f, 1f)] [SerializeField] float summitBoulders = 0f;
-        // a new name on purpose: the scene still holds 3.8 under the old one, and snow is off for now
-        [Tooltip("Высота, выше которой на каменных горах лежит снег (16 — снега нет). Включим, когда горы станут выше.")]
-        [Range(0f, 16f)] [SerializeField] float snowAbove = 16f;
+        // a new name on purpose: the scene may still hold an older value under the old names
+        [Tooltip("Высота, выше которой на каменных горах лежит снег (16 — снега нет). Выше плато с башней (7), чтобы её не засыпало.")]
+        [Range(0f, 16f)] [SerializeField] float snowHeight = 8.5f;
         [Tooltip("Цвет снега.")]
         [SerializeField] Color snowColor = new(0.93f, 0.95f, 0.98f);
 
@@ -511,13 +511,13 @@ namespace Wayfarer.View
         /// faces hold less of it, so the rock shows through on the cliffs.
         Color SnowColor(Color c, int x, int y)
         {
-            if (corners == null || snowAbove >= 15f) return c;
+            if (corners == null || snowHeight >= 15f) return c;
             if (ridge[World.Index(x, y)] < 0.5f) return c;   // only on the rock mountains themselves, never the plateau's rocks
             float a = Surface(x, y), b = Surface(x + 0.999f, y), d = Surface(x, y + 0.999f), e = Surface(x + 0.999f, y + 0.999f);
             float mean = (a + b + d + e) / 4f;
             float drop = Mathf.Max(Mathf.Max(a, b), Mathf.Max(d, e)) - Mathf.Min(Mathf.Min(a, b), Mathf.Min(d, e));
             float h = mean + (Mathf.PerlinNoise(x * 0.3f + 9.1f, y * 0.3f + 2.3f) - 0.5f) * 1.2f;
-            float k = Mathf.SmoothStep(0f, 1f, (h - snowAbove + 0.3f) / 0.6f);
+            float k = Mathf.SmoothStep(0f, 1f, (h - snowHeight + 0.3f) / 0.6f);
             k *= 1f - 0.45f * Mathf.Clamp01((drop - 1f) / 1.5f);
             if (k <= 0.05f) return c;
             k = Mathf.Ceil(k * 3f) / 3f;   // a few steps, for the colour atlas
