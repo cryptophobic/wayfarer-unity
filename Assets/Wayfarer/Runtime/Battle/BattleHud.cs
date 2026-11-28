@@ -11,9 +11,10 @@ namespace Wayfarer.Battle
     sealed class BattleHud
     {
         const int LogLines = 10;
+        static int ScreenModeButtons => View.ScreenMode.CanToggle ? 2 : 1;
 
         readonly BattleView view;
-        readonly TextMeshProUGUI title, status, logText, playLabel, speedLabel;
+        readonly TextMeshProUGUI title, status, logText, playLabel, speedLabel, cameraLabel;
 
         public BattleHud(Transform parent, BattleView view)
         {
@@ -35,6 +36,19 @@ namespace Wayfarer.Battle
             status = Text(top, "Status", 30, TextAlignmentOptions.BottomLeft);
             status.color = new Color(1f, 0.92f, 0.6f);
             Stretch(status.rectTransform, new Vector2(30, 12), new Vector2(-30, -70));
+
+            // top right: camera and screen
+            var corner = new GameObject("View", typeof(RectTransform), typeof(HorizontalLayoutGroup)).GetComponent<RectTransform>();
+            corner.SetParent(top, false);
+            corner.anchorMin = corner.anchorMax = corner.pivot = new Vector2(1, 0.5f);
+            corner.sizeDelta = new Vector2(ScreenModeButtons * 250, 100);
+            corner.anchoredPosition = new Vector2(-16, 0);
+            var cornerRow = corner.GetComponent<HorizontalLayoutGroup>();
+            cornerRow.spacing = 12;
+            cornerRow.childControlWidth = cornerRow.childControlHeight = true;
+            cornerRow.childForceExpandWidth = cornerRow.childForceExpandHeight = true;
+            cameraLabel = Button(corner, "Camera", "Камера: карта", view.ToggleFreeCamera, 30);
+            if (View.ScreenMode.CanToggle) Button(corner, "FullScreen", "Повний екран", view.ToggleFullScreen, 30);
 
             // left: the log
             var logPanel = Panel(c, "Log", Vector2.zero, Vector2.zero, Vector2.zero, new Vector2(560, 330), new Vector2(0, 150));
@@ -76,6 +90,7 @@ namespace Wayfarer.Battle
             var r = view.Record;
             playLabel.text = view.Playing ? "Пауза" : "Пуск";
             speedLabel.text = view.SpeedLabel;
+            cameraLabel.text = view.FreeCameraOn ? "Камера: вільна" : "Камера: карта";
             if (r == null) return;
             title.text = $"{view.BattleIndex + 1}/{view.BattleCount}   {r.Doc.source}";
             var s = r.Frame(view.CurrentFrame);
@@ -125,7 +140,7 @@ namespace Wayfarer.Battle
             rt.offsetMax = max;
         }
 
-        static TextMeshProUGUI Button(Transform parent, string name, string label, Action onClick)
+        static TextMeshProUGUI Button(Transform parent, string name, string label, Action onClick, float size = 40)
         {
             var go = new GameObject(name, typeof(RectTransform), typeof(UnityEngine.UI.Image), typeof(UnityEngine.UI.Button));
             go.transform.SetParent(parent, false);
@@ -134,7 +149,7 @@ namespace Wayfarer.Battle
             var button = go.GetComponent<UnityEngine.UI.Button>();
             button.targetGraphic = img;
             button.onClick.AddListener(() => onClick());
-            var t = Text(go.transform, "Label", 40, TextAlignmentOptions.Center);
+            var t = Text(go.transform, "Label", size, TextAlignmentOptions.Center);
             Stretch(t.rectTransform, Vector2.zero, Vector2.zero);
             t.text = label;
             return t;

@@ -58,6 +58,23 @@ namespace Wayfarer.View
             Focus(point);
         }
 
+        /// Take over from wherever the camera stands now (after the free camera): orbit the point
+        /// on the ground it looks at, from the same direction, within this camera's limits.
+        public void TakeOver()
+        {
+            var t = transform;
+            var ray = new Ray(t.position, t.forward);
+            var ground = new Plane(Vector3.up, new Vector3(0f, target.y, 0f));
+            float d = ground.Raycast(ray, out float hit) ? hit : distance;   // looking at the sky: keep the distance
+            var p = ray.GetPoint(d);
+            target = new Vector3(p.x, target.y, p.z);
+            distance = Mathf.Clamp(d, distanceRange.x, distanceRange.y);
+            var e = t.eulerAngles;
+            yaw = e.y;
+            pitch = Mathf.Clamp(e.x > 180f ? e.x - 360f : e.x, pitchRange.x, pitchRange.y);
+            Apply();
+        }
+
         public void Focus(Vector3 point)
         {
             target = point;

@@ -14,7 +14,8 @@ namespace Wayfarer.Battle
     /// Plays back battles exported by tools/export_battle.py: a board, units as primitives and a
     /// HUD to step through. Every frame of the document holds the full state, so stepping back or
     /// jumping is just showing that state; the animations between frames are decoration on top.
-    /// Keys: Space play/pause, Right/Left step, PageUp/PageDown (or [ ]) previous/next battle.
+    /// Keys: Space play/pause, Right/Left step, PageUp/PageDown (or [ ]) previous/next battle,
+    /// C free camera on/off, F full screen.
     public sealed class BattleView : MonoBehaviour
     {
         [SerializeField] List<TextAsset> battles = new();
@@ -88,6 +89,8 @@ namespace Wayfarer.Battle
             if (k.leftArrowKey.wasPressedThisFrame) StepBack();
             if (k.pageDownKey.wasPressedThisFrame || k.rightBracketKey.wasPressedThisFrame) NextBattle(1);
             if (k.pageUpKey.wasPressedThisFrame || k.leftBracketKey.wasPressedThisFrame) NextBattle(-1);
+            if (k.cKey.wasPressedThisFrame) ToggleFreeCamera();
+            if (k.fKey.wasPressedThisFrame) ToggleFullScreen();
         }
 
         // ---------- controls (the HUD calls these) ----------
@@ -125,6 +128,18 @@ namespace Wayfarer.Battle
             if (battles.Count == 0) return;
             Open(((index + delta) % battles.Count + battles.Count) % battles.Count);
         }
+
+        public bool FreeCameraOn { get; private set; }
+
+        public void ToggleFreeCamera()
+        {
+            var cam = mapCamera != null ? mapCamera.GetComponent<Camera>() : Camera.main;
+            if (cam == null) return;
+            FreeCameraOn = FreeCamera.Toggle(cam);
+            hud.Refresh();
+        }
+
+        public void ToggleFullScreen() => ScreenMode.ToggleFullScreen();
 
         public void CycleSpeed()
         {
