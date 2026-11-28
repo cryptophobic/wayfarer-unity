@@ -31,6 +31,10 @@ Unity-клиент тактической игры Wayfarer. Логика боя
 Персонажи сейчас — KayKit Adventurers (low-poly, CC0). Окружение подбирать в том же
 low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не было разнобоя.
 
+## Планы
+
+- Персонажи (перекраска палитры KayKit, аксессуары, Humanoid, Meshy): `docs/characters-plan.md`.
+
 ## Как запускать
 
 - Unity **6000.6.11f1** (Unity Hub). Сцена боя: `Assets/Scenes/Battle.unity` → Play.
