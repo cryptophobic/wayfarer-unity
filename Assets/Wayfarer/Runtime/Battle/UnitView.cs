@@ -79,10 +79,7 @@ namespace Wayfarer.Battle
                 b = Object.Instantiate(model.model, pivot, false).transform;
                 b.name = "Model";
                 b.localScale = Vector3.one * model.scale;
-                foreach (var r in b.GetComponentsInChildren<Renderer>(true))
-                    if (r.transform.parent != null && r.transform.parent.name.StartsWith("handslot")
-                        && System.Array.IndexOf(model.props, r.name) < 0)
-                        r.gameObject.SetActive(false);
+                UnitModels.KeepProps(b, model.props);
                 if (!b.TryGetComponent(out animator)) animator = b.gameObject.AddComponent<Animator>();
                 animator.runtimeAnimatorController = model.controller;
                 animator.applyRootMotion = false;

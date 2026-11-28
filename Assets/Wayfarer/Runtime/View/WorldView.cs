@@ -107,6 +107,12 @@ namespace Wayfarer.View
         [Tooltip("Долины у воды: на сколько клеток земля плавно опускается к озеру или реке.")]
         [Range(0f, 12f)] [SerializeField] float valleyWidth = 5f;
 
+        [Header("Жители")]
+        [Tooltip("Какие модели у жителей (пастух, дроворуб...): тот же список, что у бойцов. Пусто — капсулы.")]
+        [SerializeField] Battle.UnitModels people;
+        [Tooltip("Размер жителей.")]
+        [Range(0.5f, 2.5f)] [SerializeField] float peopleScale = 1.3f;
+
         [Header("Склоны")]
         [Tooltip("Трава на крутых склонах.")]
         [SerializeField] Color slopeGrass = new(0.40f, 0.58f, 0.27f);
@@ -160,6 +166,8 @@ namespace Wayfarer.View
         {
 #if UNITY_EDITOR
             CollectDocuments();
+            if (people == null)   // the same asset the battle uses, so a new scene needs no wiring
+                people = UnityEditor.AssetDatabase.LoadAssetAtPath<Battle.UnitModels>("Assets/Wayfarer/Animation/UnitModels.asset");
 #endif
             if (Application.isPlaying && World != null) dirty = true;   // rebuild on the next Update
         }
@@ -708,8 +716,24 @@ namespace Wayfarer.View
                     w.ToWorld(it.Tile.x + 1, it.Tile.y + 1, Ground(it.Tile) + 0.5f), Vector3.one * 0.6f, itemMat)
                     .rotation = Quaternion.Euler(45f, 0f, 45f);
             foreach (var n in w.Npcs)
-                Primitive(PrimitiveType.Capsule, $"NPC {n.Name} ({n.Kind})", markers,
-                    w.ToWorld(n.Tile.x + 1, n.Tile.y + 1, Ground(n.Tile) + 1f), new Vector3(0.8f, 1f, 0.8f), npcMat);
+            {
+                var at = w.ToWorld(n.Tile.x + 1, n.Tile.y + 1, Ground(n.Tile));
+                var entry = people != null ? people.For(n.Kind) ?? people.For("villager") : null;
+                if (entry == null)   // no model for this kind: the old capsule
+                {
+                    Primitive(PrimitiveType.Capsule, $"NPC {n.Name} ({n.Kind})", markers, at + Vector3.up, new Vector3(0.8f, 1f, 0.8f), npcMat);
+                    continue;
+                }
+                var person = Instantiate(entry.model, markers, false).transform;
+                person.name = $"NPC {n.Name} ({n.Kind})";
+                person.SetPositionAndRotation(at, Quaternion.Euler(0f, Hash01(n.Tile.x, n.Tile.y) * 360f, 0f));
+                person.localScale = Vector3.one * entry.scale * peopleScale;
+                Battle.UnitModels.KeepProps(person, entry.props);
+                if (!person.TryGetComponent<Animator>(out var animator)) animator = person.gameObject.AddComponent<Animator>();
+                animator.runtimeAnimatorController = entry.controller;   // starts in Idle
+                animator.applyRootMotion = false;
+                animator.Update(Hash01(n.Tile.y, n.Tile.x) * 2f);        // not everyone breathes in step
+            }
             Primitive(PrimitiveType.Cylinder, "Spawn", markers,
                 w.ToWorld(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f, Surface(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), spawnMat);
             Primitive(PrimitiveType.Cylinder, "Goal", markers,

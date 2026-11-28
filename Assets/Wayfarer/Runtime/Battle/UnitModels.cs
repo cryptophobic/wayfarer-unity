@@ -25,5 +25,14 @@ namespace Wayfarer.Battle
         public List<Entry> entries = new();
 
         public Entry For(string kind) => entries.Find(e => e.kind == kind && e.model != null);
+
+        /// Hide the props in the model's hands (children of a 'handslot') that `keep` does not name.
+        public static void KeepProps(Transform model, string[] keep)
+        {
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+                if (r.transform.parent != null && r.transform.parent.name.StartsWith("handslot")
+                    && Array.IndexOf(keep, r.name) < 0)
+                    r.gameObject.SetActive(false);
+        }
     }
 }

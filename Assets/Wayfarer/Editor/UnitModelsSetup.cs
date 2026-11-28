@@ -24,6 +24,12 @@ namespace Wayfarer.Editor
             ("mage", "Mage", new[] { "2H_Staff" }),                                    // Каел
             ("monk", "RogueHooded", new string[0]),                                    // Елі: never strikes
             ("brigand", "Barbarian", new[] { "1H_Axe", "Barbarian_Round_Shield" }),
+            // people of the world map (entities.json npc kinds); "villager" stands in for unknown kinds
+            ("shepherd", "RogueHooded", new string[0]),
+            ("woodcutter", "Barbarian", new[] { "1H_Axe" }),
+            ("beekeeper", "Barbarian", new[] { "Mug" }),
+            ("frog catcher", "Rogue", new string[0]),
+            ("villager", "RogueHooded", new string[0]),
         };
 
         [MenuItem("Wayfarer/Build Unit Models")]
