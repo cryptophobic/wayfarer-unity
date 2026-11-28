@@ -52,7 +52,9 @@ low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не
 - Рельеф мира придумывает Unity, а не генератор (в файле карты высот нет, тактика их не
   использует): `Assets/Wayfarer/Runtime/View/Relief.cs` — правила по биомам (регион башни —
   плато на горе, вода лежит ровно в долинах). `TerrainMesher` строит плавную землю по высотам
-  в углах клеток. Параметры — раздел «Рельеф» у объекта *World*.
+  в углах клеток. Параметры — раздел «Рельеф» у объекта *World*. Крутые склоны красятся
+  травой и глиной (раздел «Склоны»); по бровке плато идёт крепостная стена с башнями
+  (раздел «Крепостная стена», код — `FortressRim`/`BuildFortress` в `WorldView.cs`).
 - Пост-обработка: `Assets/Wayfarer/Look/BattleLook.asset` (Volume Profile), создаётся
   меню *Apply Battle Look* (`Assets/Wayfarer/Editor/BattleLookSetup.cs`).
 - Модели юнитов: `Assets/ThirdParty/KayKit`, сопоставление вид → модель в

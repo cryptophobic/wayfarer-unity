@@ -15,6 +15,7 @@ namespace Wayfarer.View
         public Color Leaves, Needles, BushLeaves, Trunk, DeadWood;
         public Color Rock, Moss, Wall, FenceWood;
         public Color HouseWall, Roof, TowerStone, TowerRoof, Star, Opening;
+        public Color FortressStone, FortressRoof;
         public float Variation;   // 0..0.3: how much neighbouring things differ in shade
     }
 
@@ -50,6 +51,81 @@ namespace Wayfarer.View
             {
                 Kind = kind; Min = min; Max = max; Ground = ground; Lift = lift; Door = door; Seed = seed;
             }
+        }
+
+        /// A piece of the fortress wall: a Segment runs from A to B, a Pillar joins segments at A,
+        /// a Tower stands at A. Bottom/Top are absolute heights (the bottom is sunk into the slope).
+        public readonly struct WallPiece
+        {
+            public enum Part { Segment, Pillar, Tower }
+            public readonly Part Kind;
+            public readonly Vector3 A, B;
+            public readonly float Bottom, Top;
+            public readonly int Seed;
+            public WallPiece(Part kind, Vector3 a, Vector3 b, float bottom, float top, int seed)
+            {
+                Kind = kind; A = a; B = b; Bottom = bottom; Top = top; Seed = seed;
+            }
+        }
+
+        /// The fortress wall along the plateau's rim: crenellated segments, pillars at the joints,
+        /// square towers with pyramid roofs.
+        public static Mesh BuildFortress(List<WallPiece> pieces, PropPalette palette, ColorAtlas atlas)
+        {
+            var b = new Builder(atlas);
+            const float thick = 0.42f;
+            foreach (var p in pieces)
+            {
+                var rng = new System.Random(p.Seed);
+                float R() => (float)rng.NextDouble();
+                var stone = Quantize(palette.FortressStone, (R() * 2f - 1f) * palette.Variation * 0.5f);
+                float h = p.Top - p.Bottom;
+                switch (p.Kind)
+                {
+                    case WallPiece.Part.Segment:
+                    {
+                        var d = p.B - p.A;
+                        d.y = 0f;
+                        float len = d.magnitude;
+                        if (len < 0.01f) break;
+                        var look = Quaternion.LookRotation(d);
+                        var mid = (p.A + p.B) / 2f;
+                        b.Box(new Vector3(mid.x, p.Bottom + h / 2f, mid.z), new Vector3(thick, h, len), look, stone);
+                        int n = Mathf.Max(1, Mathf.RoundToInt(len / 0.3f));
+                        for (int i = 0; i < n; i += 2)   // merlons with gaps between them
+                        {
+                            var at = Vector3.Lerp(p.A, p.B, (i + 0.5f) / n);
+                            b.Box(new Vector3(at.x, p.Top + 0.11f, at.z), new Vector3(thick + 0.04f, 0.22f, len / n * 0.95f), look, stone);
+                        }
+                        break;
+                    }
+                    case WallPiece.Part.Pillar:
+                        b.Box(new Vector3(p.A.x, p.Bottom + (h + 0.06f) / 2f, p.A.z), new Vector3(thick + 0.1f, h + 0.06f, thick + 0.1f),
+                              Quaternion.identity, Quantize(stone, -0.05f));
+                        break;
+                    case WallPiece.Part.Tower:
+                    {
+                        const float size = 1.0f;
+                        float top = p.Top + 0.9f;
+                        var rot = Quaternion.Euler(0f, R() * 10f - 5f, 0f);
+                        b.Box(new Vector3(p.A.x, (p.Bottom + top) / 2f, p.A.z), new Vector3(size, top - p.Bottom, size), rot, stone);
+                        b.Box(new Vector3(p.A.x, top + 0.04f, p.A.z), new Vector3(size + 0.14f, 0.08f, size + 0.14f), rot, Quantize(stone, -0.12f));
+                        // dark arrow slits on all four sides
+                        for (int k = 0; k < 4; k++)
+                        {
+                            var dir = rot * (Quaternion.Euler(0f, k * 90f, 0f) * Vector3.forward);
+                            b.Box(p.A + dir * (size / 2f + 0.01f) + Vector3.up * (top - 0.45f - p.A.y),
+                                  new Vector3(0.1f, 0.3f, 0.04f), Quaternion.LookRotation(dir), palette.Opening);
+                        }
+                        // pyramid roof
+                        var roofAt = new Vector3(p.A.x, 0f, p.A.z);
+                        b.Cone(roofAt, rot * Quaternion.Euler(0f, 45f, 0f), 4, size * 0.82f, top + 0.08f, top + 1.0f,
+                               Quantize(palette.FortressRoof, (R() * 2f - 1f) * palette.Variation));
+                        break;
+                    }
+                }
+            }
+            return b.ToMesh();
         }
 
         /// Which model a tile material becomes; None keeps the box.

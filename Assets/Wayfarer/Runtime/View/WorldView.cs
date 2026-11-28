@@ -107,6 +107,30 @@ namespace Wayfarer.View
         [Tooltip("Долины у воды: на сколько клеток земля плавно опускается к озеру или реке.")]
         [Range(0f, 12f)] [SerializeField] float valleyWidth = 5f;
 
+        [Header("Склоны")]
+        [Tooltip("Трава на крутых склонах.")]
+        [SerializeField] Color slopeGrass = new(0.40f, 0.58f, 0.27f);
+        [Tooltip("Глина в оврагах на самых крутых местах.")]
+        [SerializeField] Color clayColor = new(0.70f, 0.46f, 0.31f);
+        [Tooltip("Сколько глины на обрывах (0 — только трава).")]
+        [Range(0f, 1f)] [SerializeField] float clayAmount = 0.35f;
+        [Tooltip("С какой крутизны земля начинает зарастать травой склона (перепад высоты на клетку).")]
+        [Range(0.1f, 2f)] [SerializeField] float steepFrom = 0.45f;
+        [Tooltip("С какой крутизны склон полностью травяной / глиняный.")]
+        [Range(0.2f, 3f)] [SerializeField] float steepTo = 1.2f;
+
+        [Header("Крепостная стена")]
+        [Tooltip("Стена с башнями по краю плато вокруг Зоряной вежи.")]
+        [SerializeField] bool fortress = true;
+        [Tooltip("Высота стены над плато.")]
+        [Range(0.5f, 3f)] [SerializeField] float fortressHeight = 1.3f;
+        [Tooltip("Камень стены.")]
+        [SerializeField] Color fortressStone = new(0.64f, 0.62f, 0.64f);
+        [Tooltip("Крыши башен.")]
+        [SerializeField] Color fortressRoof = new(0.46f, 0.26f, 0.20f);
+        [Tooltip("Как часто ставить башни на прямых участках (0 — только на углах и у ворот).")]
+        [Range(0f, 0.3f)] [SerializeField] float towerChance = 0.08f;
+
         public WorldData World { get; private set; }
         /// Ground heights at tile corners after the relief (null while flat); see Relief.Corners.
         float[] corners;
@@ -253,6 +277,7 @@ namespace Wayfarer.View
             var grass = StyleColor("grass", forestFloor);
             var dirt = StyleColor("dirt", rockGround);
             var floor = StyleColor("floor", rockGround);
+            var rim = FortressRim(w);
 
             // a tile's height above the ground surface (the surface itself comes from the corners)
             float Offset(int x, int y)
@@ -285,6 +310,8 @@ namespace Wayfarer.View
                     PropKind.Tower or PropKind.StoneWall => floor,
                     _ => forestFloor,
                 };
+                if (rim[w.Index(x, y)]) c = floor;
+                if (coloring == Coloring.Materials && !(waterModel && m == water)) c = SlopeColor(c, x, y);
                 if (variation) c *= 0.95f + 0.1f * Mathf.Floor(Hash01(y, x) * 4f) / 3f;   // 4 shades
                 c.a = 1f;
                 return c;
@@ -306,7 +333,8 @@ namespace Wayfarer.View
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = mat;
             }
-            BuildModels(model);
+            BuildModels(model, rim);
+            BuildFortress(rim);
             if (waterModel) BuildWater(water);
         }
 
@@ -319,17 +347,10 @@ namespace Wayfarer.View
             return kinds;
         }
 
-        void BuildModels(PropKind[] model)
+        void BuildModels(PropKind[] model, bool[] rim)
         {
             var w = World;
-            var palette = new PropPalette
-            {
-                Leaves = treeLeaves, Needles = pineNeedles, BushLeaves = bushLeaves,
-                Trunk = trunk, DeadWood = deadWood, Variation = plantVariation,
-                Rock = rockColor, Moss = mossColor, Wall = stoneWall, FenceWood = fenceWood,
-                HouseWall = houseWall, Roof = houseRoof, TowerStone = towerStone, TowerRoof = towerRoof,
-                Star = starColor, Opening = windowColor,
-            };
+            var palette = Palette();
             PropKind KindAt(int x, int y) => w.InBounds(x, y) ? model[w.Tiles[w.Index(x, y)]] : PropKind.None;
 
             var buildings = FindBuildings(w, model);
@@ -345,7 +366,7 @@ namespace Wayfarer.View
                 for (int x = x0; x < Mathf.Min(x0 + chunkSize, w.Width); x++)
                 {
                     var kind = KindAt(x, y);
-                    if (kind is PropKind.None or PropKind.House or PropKind.Tower) continue;
+                    if (kind is PropKind.None or PropKind.House or PropKind.Tower || rim[w.Index(x, y)]) continue;
                     int seed = w.Index(x, y) * 31 + w.Seed;
                     int links = 0;
                     float jx = 0f, jy = 0f;
@@ -394,6 +415,108 @@ namespace Wayfarer.View
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = mat;
             }
+        }
+
+        PropPalette Palette() => new()
+        {
+            Leaves = treeLeaves, Needles = pineNeedles, BushLeaves = bushLeaves,
+            Trunk = trunk, DeadWood = deadWood, Variation = plantVariation,
+            Rock = rockColor, Moss = mossColor, Wall = stoneWall, FenceWood = fenceWood,
+            HouseWall = houseWall, Roof = houseRoof, TowerStone = towerStone, TowerRoof = towerRoof,
+            Star = starColor, Opening = windowColor, FortressStone = fortressStone, FortressRoof = fortressRoof,
+        };
+
+        // ---------- slopes ----------
+
+        /// Steep ground is overgrown with grass, the steepest with clay showing in ravines (as on the
+        /// banks under an old fortress); gentle ground keeps its own colour.
+        Color SlopeColor(Color c, int x, int y)
+        {
+            if (corners == null) return c;
+            float a = Surface(x, y), b = Surface(x + 0.999f, y), d = Surface(x, y + 0.999f), e = Surface(x + 0.999f, y + 0.999f);
+            float drop = Mathf.Max(Mathf.Max(a, b), Mathf.Max(d, e)) - Mathf.Min(Mathf.Min(a, b), Mathf.Min(d, e));
+            float k = Mathf.Clamp01((drop - steepFrom) / Mathf.Max(0.01f, steepTo - steepFrom));
+            if (k <= 0f) return c;
+            k = Mathf.Ceil(k * 4f) / 4f;   // a few steps, so the colour atlas does not fill up
+            bool clay = k >= 1f && Mathf.PerlinNoise(x * 0.17f + 3.1f, y * 0.17f + 8.7f) > 1f - clayAmount * 0.6f;
+            return Color.Lerp(c, clay ? clayColor : slopeGrass, k);
+        }
+
+        // ---------- the fortress wall ----------
+
+        /// Tiles of the wall belt around the tower region that touch it: non-walkable, between regions.
+        bool[] FortressRim(WorldData w)
+        {
+            var rim = new bool[w.Tiles.Length];
+            if (!fortress || !plantModels) return rim;
+            var tower = new HashSet<int>();
+            foreach (var r in w.Regions) if (r.Biome == "tower") tower.Add(r.Id);
+            if (tower.Count == 0) return rim;
+            bool InTower(int x, int y) => w.InBounds(x, y) && tower.Contains(w.RegionAt(x, y));
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+                if (w.RegionAt(x, y) == WorldData.Wall && !w.MaterialAt(x, y).Walkable
+                    && (InTower(x + 1, y) || InTower(x - 1, y) || InTower(x, y + 1) || InTower(x, y - 1)))
+                    rim[w.Index(x, y)] = true;
+            return rim;
+        }
+
+        void BuildFortress(bool[] rim)
+        {
+            var w = World;
+            bool Rim(int x, int y) => w.InBounds(x, y) && rim[w.Index(x, y)];
+            float High(int x, int y) => Mathf.Max(Mathf.Max(Surface(x, y), Surface(x + 0.999f, y)),
+                                                  Mathf.Max(Surface(x, y + 0.999f), Surface(x + 0.999f, y + 0.999f)));
+            // a diagonal link only where the corner is not already turned by two straight ones
+            bool Linked(int x, int y, int dx, int dy) =>
+                Rim(x + dx, y + dy) && (dx == 0 || dy == 0 || (!Rim(x + dx, y) && !Rim(x, y + dy)));
+            var all = new[] { (1, 0), (1, 1), (0, 1), (-1, 1), (-1, 0), (-1, -1), (0, -1), (1, -1) };
+            var forward = new[] { (1, 0), (1, 1), (0, 1), (-1, 1) };   // each link once
+            int door = w.MaterialId("door");
+            bool NearGate(int x, int y)
+            {
+                for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (w.InBounds(x + dx, y + dy) && w.Tiles[w.Index(x + dx, y + dy)] == door) return true;
+                return false;
+            }
+
+            var pieces = new List<PropMesher.WallPiece>();
+            var towers = new List<Vector2Int>();
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                if (!Rim(x, y)) continue;
+                int seed = w.Index(x, y) * 17 + w.Seed;
+                var a = w.ToWorld(x + 0.5f, y + 0.5f, TileLow(x, y));
+                int degree = 0;
+                foreach (var (dx, dy) in all) if (Linked(x, y, dx, dy)) degree++;
+                foreach (var (dx, dy) in forward)
+                {
+                    if (!Linked(x, y, dx, dy)) continue;
+                    var b = w.ToWorld(x + dx + 0.5f, y + dy + 0.5f, TileLow(x + dx, y + dy));
+                    float bottom = Mathf.Min(TileLow(x, y), TileLow(x + dx, y + dy)) - 0.3f;
+                    float top = Mathf.Max(High(x, y), High(x + dx, y + dy)) + fortressHeight;
+                    pieces.Add(new(PropMesher.WallPiece.Part.Segment, a, b, bottom, top, seed + dx * 3 + dy));
+                }
+                float ownTop = High(x, y) + fortressHeight;
+                bool tower = degree != 2 || NearGate(x, y) || Hash01(x * 3 + 1, y * 5 + 2) < towerChance;
+                if (tower && towers.Exists(t => Mathf.Abs(t.x - x) + Mathf.Abs(t.y - y) < 4) && !NearGate(x, y)) tower = false;
+                if (tower) towers.Add(new(x, y));
+                pieces.Add(new(tower ? PropMesher.WallPiece.Part.Tower : PropMesher.WallPiece.Part.Pillar,
+                               a, a, TileLow(x, y) - 0.3f, ownTop, seed));
+            }
+            if (pieces.Count == 0) return;
+
+            var atlas = new ColorAtlas();
+            var mesh = Own(PropMesher.BuildFortress(pieces, Palette(), atlas));
+            mesh.name = "Fortress";
+            var mat = Own(MakeMaterial(Color.white));
+            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+            var go = new GameObject("Fortress");
+            go.transform.SetParent(root, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
         }
 
         /// Houses and towers: each connected group of their tiles is one building over its bounding box.
