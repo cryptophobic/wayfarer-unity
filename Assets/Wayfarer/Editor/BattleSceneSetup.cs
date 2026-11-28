@@ -58,6 +58,7 @@ namespace Wayfarer.Editor
             so.FindProperty("models").objectReferenceValue = models != null ? models : UnitModelsSetup.Build();
             so.ApplyModifiedPropertiesWithoutUndo();
 
+            BattleLookSetup.Apply();
             EditorSceneManager.SaveScene(scene, ScenePath);
             Debug.Log($"[Wayfarer] created {ScenePath} with {battles.Length} battles; press Play");
         }

@@ -26,6 +26,23 @@ namespace Wayfarer.Battle
         [SerializeField] bool autoplay = true;
         [SerializeField] float gap = 0.25f;           // seconds between steps at speed 1
 
+        // The look of the board. Tweak in the Inspector, then |< / >| reopens the battle with it.
+        [Header("Вид поля (после правки нажми |< или >| в игре)")]
+        [Tooltip("Цвет травы на клетках поля.")]
+        [SerializeField] Color grassColor = new(0.44f, 0.64f, 0.30f);
+        [Tooltip("Насколько клетки травы отличаются друг от друга (0 = все одинаковые).")]
+        [Range(0f, 0.3f)] [SerializeField] float grassVariation = 0.08f;
+        [Tooltip("Цвет травы вокруг поля.")]
+        [SerializeField] Color groundColor = new(0.36f, 0.55f, 0.25f);
+        [Tooltip("Цвет камней (непроходимые клетки).")]
+        [SerializeField] Color rockColor = new(0.55f, 0.55f, 0.53f);
+        [Tooltip("Цвет и прозрачность (A) линий сетки.")]
+        [SerializeField] Color gridColor = new(1f, 1f, 0.92f, 0.22f);
+        [Tooltip("Цвет и прозрачность (A) клеток, куда летит заклинание.")]
+        [SerializeField] Color spellAreaColor = new(1f, 0.38f, 0.12f, 0.5f);
+        [Tooltip("Цвет клеток в момент удара заклинания.")]
+        [SerializeField] Color spellLandColor = new(1f, 0.8f, 0.25f, 0.75f);
+
         static readonly float[] Speeds = { 0.5f, 1f, 2f, 4f };
         const float AnimRate = 1.6f;                  // model animations run this much faster than authored
         int speedIndex = 1;
@@ -194,11 +211,13 @@ namespace Wayfarer.Battle
         {
             var r = Record;
             var w = new WorldData { Width = r.Width, Height = r.Height };   // the mesher needs only the size
-            float Top(int x, int y) => r.IsBlocked(x, y) ? 0.9f : 0f;
+            // blockers are uneven rock, grass varies a little per cell (quantized: the atlas holds 4096 colours)
+            float Top(int x, int y) => r.IsBlocked(x, y) ? 0.75f + 0.35f * Hash(x, y, 1) : 0f;
             Color32 Col(int x, int y)
             {
-                if (r.IsBlocked(x, y)) return new Color(0.45f, 0.44f, 0.42f);
-                return (x + y) % 2 == 0 ? new Color(0.42f, 0.58f, 0.30f) : new Color(0.38f, 0.54f, 0.27f);
+                float n = Mathf.Round(Hash(x, y, 0) * 8f) / 8f * 2f - 1f;
+                if (r.IsBlocked(x, y)) return Tint(rockColor, n * 0.08f);
+                return Tint(grassColor, n * grassVariation);
             }
             var atlas = new ColorAtlas();
             var mat = Own(MakeMaterial(Color.white));
@@ -212,8 +231,20 @@ namespace Wayfarer.Battle
             }
             mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
 
-            areaMat = Own(MakeMaterial(new Color(0.85f, 0.25f, 0.1f)));
-            landMat = Own(MakeMaterial(new Color(1f, 0.75f, 0.1f)));
+            // grass around the board, so it sits in a field instead of floating in the void
+            var ground = Primitive(PrimitiveType.Plane, "Ground", root, new Vector3(r.Width / 2f, -0.02f, r.Height / 2f),
+                                   new Vector3(r.Width + 80f, 1f, r.Height + 80f) / 10f, Own(MakeMaterial(groundColor)));
+            ground.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            var grid = new GameObject("Grid");
+            grid.transform.SetParent(root, false);
+            grid.AddComponent<MeshFilter>().sharedMesh = Own(GridMesh(r));
+            var gridRenderer = grid.AddComponent<MeshRenderer>();
+            gridRenderer.sharedMaterial = Own(MakeTransparent(gridColor));
+            gridRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            areaMat = Own(MakeTransparent(spellAreaColor));
+            landMat = Own(MakeTransparent(spellLandColor));
             activeMarker = Primitive(PrimitiveType.Cylinder, "Active", root, Vector3.zero,
                                      new Vector3(0.95f, 0.01f, 0.95f), Own(MakeMaterial(new Color(1f, 0.9f, 0.2f))));
         }
@@ -460,6 +491,71 @@ namespace Wayfarer.Battle
             m.SetFloat(SmoothnessId, 0.15f);
             return m;
         }
+
+        /// Unlit and see-through: grid lines, spell areas.
+        static Material MakeTransparent(Color color)
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Unlit");
+            if (shader == null) throw new InvalidOperationException("URP Unlit shader not found");
+            var m = new Material(shader);
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", 0f);
+            m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_SrcBlendAlpha", 1f);
+            m.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_ZWrite", 0f);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            m.SetColor(BaseColorId, color);
+            return m;
+        }
+
+        /// A thin frame inside every walkable cell, just above the grass.
+        static Mesh GridMesh(BattleRecord r, float inset = 0.03f, float width = 0.035f, float y = 0.006f)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            void Quad(float x0, float z0, float x1, float z1)
+            {
+                int i = verts.Count;
+                verts.Add(new(x0, y, z0)); verts.Add(new(x0, y, z1)); verts.Add(new(x1, y, z1)); verts.Add(new(x1, y, z0));
+                tris.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });   // clockwise seen from above
+            }
+            for (int cy = 0; cy < r.Height; cy++)
+            for (int cx = 0; cx < r.Width; cx++)
+            {
+                if (r.IsBlocked(cx, cy)) continue;
+                float x0 = cx + inset, x1 = cx + 1 - inset, z0 = r.Height - cy - 1 + inset, z1 = r.Height - cy - inset;
+                Quad(x0, z0, x1, z0 + width);
+                Quad(x0, z1 - width, x1, z1);
+                Quad(x0, z0 + width, x0 + width, z1 - width);
+                Quad(x1 - width, z0 + width, x1, z1 - width);
+            }
+            var mesh = new Mesh { name = "Grid", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            var normals = new Vector3[verts.Count];
+            Array.Fill(normals, Vector3.up);
+            mesh.normals = normals;
+            mesh.RecalculateBounds();
+            return mesh;
+        }
+
+        /// A stable pseudo-random 0..1 per cell, so a battle looks the same every time it opens.
+        static float Hash(int x, int y, int salt)
+        {
+            unchecked
+            {
+                uint h = (uint)(x * 73856093) ^ (uint)(y * 19349663) ^ (uint)(salt * 83492791);
+                h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
+                return (h & 0xffff) / 65535f;
+            }
+        }
+
+        static Color Tint(Color c, float k) =>
+            new(Mathf.Clamp01(c.r * (1f + k)), Mathf.Clamp01(c.g * (1f + k)), Mathf.Clamp01(c.b * (1f + k)), 1f);
 
         T Own<T>(T o) where T : UnityEngine.Object { owned.Add(o); return o; }
     }
