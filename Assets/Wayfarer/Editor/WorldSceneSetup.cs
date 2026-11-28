@@ -53,7 +53,7 @@ namespace Wayfarer.Editor
         }
 
         /// A material asset (not Shader.Find at runtime), so player builds keep the URP Lit shader.
-        static Material LitMaterial()
+        internal static Material LitMaterial()
         {
             var mat = AssetDatabase.LoadAssetAtPath<Material>(MaterialPath);
             if (mat != null) return mat;

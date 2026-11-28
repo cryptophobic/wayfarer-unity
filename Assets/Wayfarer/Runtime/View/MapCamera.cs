@@ -49,6 +49,15 @@ namespace Wayfarer.View
             Focus(w.TileCenter(w.Spawn.x, w.Spawn.y));
         }
 
+        /// Look at `point` from `dist`, keeping the target inside `area` (x, z on the ground):
+        /// for views that are not a WorldView, like the battle board.
+        public void Frame(Rect area, Vector3 point, float dist)
+        {
+            bounds = area;
+            distance = Mathf.Clamp(dist, distanceRange.x, distanceRange.y);
+            Focus(point);
+        }
+
         public void Focus(Vector3 point)
         {
             target = point;
