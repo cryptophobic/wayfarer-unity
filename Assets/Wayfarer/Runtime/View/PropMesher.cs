@@ -1,0 +1,442 @@
+using System;
+using System.Collections.Generic;
+using UnityEngine;
+using UnityEngine.Rendering;
+
+namespace Wayfarer.View
+{
+    /// What a tile becomes instead of a box. House and Tower are built per building (a group of
+    /// tiles), the rest per tile.
+    public enum PropKind { None, Tree, Pine, DeadTree, Bush, Rock, Rubble, Fence, StoneWall, House, Tower }
+
+    /// Colours of the procedural props; WorldView fills it from its Inspector fields.
+    public struct PropPalette
+    {
+        public Color Leaves, Needles, BushLeaves, Trunk, DeadWood;
+        public Color Rock, Moss, Wall, FenceWood;
+        public Color HouseWall, Roof, TowerStone, TowerRoof, Star, Opening;
+        public float Variation;   // 0..0.3: how much neighbouring things differ in shade
+    }
+
+    /// Simple low-poly models built in code, so the map shows trees, rocks and houses instead of
+    /// boxes before any art is imported. Every model of a chunk goes into one mesh, coloured through
+    /// a ColorAtlas (like the terrain), so thousands of them cost a few draw calls. Flat-shaded on purpose.
+    public static class PropMesher
+    {
+        public readonly struct Placement
+        {
+            public readonly PropKind Kind;
+            public readonly Vector3 Position;
+            public readonly int Seed;
+            /// Per kind: Fence — bit 0 a fence to the east (+x), bit 1 to the south (-z);
+            /// Rock — how many of the 8 neighbours are rock too (bigger boulders inside a mass).
+            public readonly int Links;
+            public Placement(PropKind kind, Vector3 position, int seed, int links = 0)
+            {
+                Kind = kind; Position = position; Seed = seed; Links = links;
+            }
+        }
+
+        /// A building over a group of tiles: Min/Max are its corners in world X/Z, Ground its floor
+        /// height, Door the direction its door faces (zero: any).
+        public readonly struct Building
+        {
+            public readonly PropKind Kind;
+            public readonly Vector2 Min, Max;
+            public readonly float Ground;
+            public readonly Vector3 Door;
+            public readonly int Seed;
+            public Building(PropKind kind, Vector2 min, Vector2 max, float ground, Vector3 door, int seed)
+            {
+                Kind = kind; Min = min; Max = max; Ground = ground; Door = door; Seed = seed;
+            }
+        }
+
+        /// Which model a tile material becomes; None keeps the box.
+        public static PropKind For(string material) => material switch
+        {
+            "tree" => PropKind.Tree,
+            "pine" => PropKind.Pine,
+            "dead tree" => PropKind.DeadTree,
+            "bush" => PropKind.Bush,
+            "rock" => PropKind.Rock,
+            "rubble" => PropKind.Rubble,
+            "fence" => PropKind.Fence,
+            "stone wall" => PropKind.StoneWall,
+            "house" => PropKind.House,
+            "tower" => PropKind.Tower,
+            _ => PropKind.None,
+        };
+
+        public static Mesh Build(List<Placement> props, List<Building> buildings, PropPalette palette, ColorAtlas atlas)
+        {
+            var b = new Builder(atlas);
+            foreach (var p in props) Prop(b, p, palette);
+            foreach (var h in buildings)
+            {
+                if (h.Kind == PropKind.House) House(b, h, palette);
+                else if (h.Kind == PropKind.Tower) Tower(b, h, palette);
+            }
+            return b.ToMesh();
+        }
+
+        // ---------- per tile ----------
+
+        static void Prop(Builder b, Placement p, PropPalette palette)
+        {
+            var rng = new System.Random(p.Seed);
+            float R() => (float)rng.NextDouble();
+            var rot = Quaternion.Euler(0f, R() * 360f, 0f);
+            float s = 0.85f + 0.4f * R();
+            Color Shade(Color c) => Quantize(c, (R() * 2f - 1f) * palette.Variation);
+            var at = p.Position;
+            switch (p.Kind)
+            {
+                case PropKind.Tree:
+                {
+                    var leaves = Shade(palette.Leaves);
+                    b.Prism(at, rot, 6, 0.09f * s, 0.06f * s, 0.55f * s, palette.Trunk);
+                    b.Blob(at + rot * new Vector3(0f, 0.95f, 0f) * s, new Vector3(0.55f, 0.5f, 0.55f) * s, leaves, rng);
+                    b.Blob(at + rot * new Vector3(0.18f, 1.25f, 0.05f) * s, new Vector3(0.35f, 0.32f, 0.35f) * s,
+                           Quantize(leaves, 0.08f), rng);
+                    break;
+                }
+                case PropKind.Pine:
+                {
+                    var needles = Shade(palette.Needles);
+                    s *= 1.1f;
+                    b.Prism(at, rot, 5, 0.07f * s, 0.05f * s, 0.35f * s, palette.Trunk);
+                    b.Cone(at, rot, 7, 0.52f * s, 0.25f * s, 0.95f * s, needles);
+                    b.Cone(at, rot, 7, 0.40f * s, 0.70f * s, 1.35f * s, Quantize(needles, 0.05f));
+                    b.Cone(at, rot, 7, 0.27f * s, 1.10f * s, 1.75f * s, Quantize(needles, 0.1f));
+                    break;
+                }
+                case PropKind.DeadTree:
+                {
+                    var wood = Shade(palette.DeadWood);
+                    b.Prism(at, rot, 5, 0.08f * s, 0.04f * s, 1.1f * s, wood);
+                    var up = at + Vector3.up * 0.6f * s;
+                    b.Prism(up, rot * Quaternion.Euler(0f, 0f, 50f), 4, 0.04f * s, 0.02f * s, 0.45f * s, wood);
+                    b.Prism(up + Vector3.up * 0.2f * s, rot * Quaternion.Euler(0f, 0f, -45f), 4, 0.035f * s, 0.015f * s, 0.4f * s, wood);
+                    break;
+                }
+                case PropKind.Bush:
+                {
+                    var leaves = Shade(palette.BushLeaves);
+                    b.Blob(at + Vector3.up * 0.22f * s, new Vector3(0.42f, 0.3f, 0.42f) * s, leaves, rng);
+                    b.Blob(at + rot * new Vector3(0.22f, 0.18f, 0.1f) * s, new Vector3(0.26f, 0.22f, 0.26f) * s,
+                           Quantize(leaves, 0.07f), rng);
+                    break;
+                }
+                case PropKind.Rock:
+                {
+                    // inside a rock mass the boulders are big and tall (a ridge), at its edge small
+                    float inner = Mathf.Clamp01((p.Links - 2) / 6f);
+                    float h = Mathf.Lerp(0.45f, 1.15f, inner) * (0.8f + 0.4f * R());
+                    float r = Mathf.Lerp(0.5f, 0.68f, inner) * s;
+                    var stone = Shade(palette.Rock);
+                    b.Blob(at + Vector3.up * h * 0.3f, new Vector3(r, h * 0.75f, r * (0.8f + 0.3f * R())), stone, rng, 0.35f);
+                    if (R() < 0.45f)   // a smaller stone leaning on it
+                        b.Blob(at + rot * new Vector3(0.35f, 0.1f, 0.2f) * s, new Vector3(0.28f, 0.22f, 0.25f) * s,
+                               Quantize(stone, -0.08f), rng, 0.35f);
+                    if (R() < 0.25f)   // moss on top
+                        b.Blob(at + Vector3.up * h * 0.8f, new Vector3(r * 0.55f, 0.08f, r * 0.5f), Shade(palette.Moss), rng, 0.3f);
+                    break;
+                }
+                case PropKind.Rubble:
+                {
+                    int n = 3 + rng.Next(3);
+                    for (int i = 0; i < n; i++)
+                    {
+                        var off = new Vector3(R() - 0.5f, 0f, R() - 0.5f) * 0.75f;
+                        float r = 0.1f + 0.12f * R();
+                        b.Blob(at + off + Vector3.up * r * 0.3f, new Vector3(r, r * 0.7f, r * 0.9f), Shade(palette.Rock), rng, 0.4f);
+                    }
+                    break;
+                }
+                case PropKind.Fence:
+                {
+                    var wood = Shade(palette.FenceWood);
+                    b.Box(at + Vector3.up * 0.32f, new Vector3(0.1f, 0.64f, 0.1f), Quaternion.Euler(0f, R() * 20f - 10f, 0f), wood);
+                    var dirs = new List<Vector3>();
+                    if ((p.Links & 1) != 0) dirs.Add(Vector3.right);
+                    if ((p.Links & 2) != 0) dirs.Add(Vector3.back);
+                    foreach (var d in dirs)
+                    {
+                        var look = Quaternion.LookRotation(d);
+                        foreach (float y in new[] { 0.24f, 0.48f })
+                            b.Box(at + d * 0.5f + Vector3.up * (y + (R() - 0.5f) * 0.04f), new Vector3(0.05f, 0.07f, 1.02f), look,
+                                  Quantize(wood, 0.05f));
+                    }
+                    break;
+                }
+                case PropKind.StoneWall:
+                {
+                    // three courses of two blocks, split the other way on every course, like masonry
+                    float y = 0f;
+                    for (int course = 0; course < 3; course++)
+                    {
+                        float hgt = 0.34f + 0.06f * R();
+                        bool alongX = (course + p.Seed) % 2 == 0;
+                        for (int k = 0; k < 2; k++)
+                        {
+                            float off = (k == 0 ? -0.25f : 0.25f) + (R() - 0.5f) * 0.05f;
+                            var c = at + new Vector3(alongX ? off : (R() - 0.5f) * 0.05f, y + hgt / 2f, alongX ? (R() - 0.5f) * 0.05f : off);
+                            var size = alongX ? new Vector3(0.47f, hgt, 0.95f) : new Vector3(0.95f, hgt, 0.47f);
+                            b.Box(c, size, Quaternion.Euler(0f, R() * 4f - 2f, 0f), Shade(palette.Wall));
+                        }
+                        y += hgt;
+                    }
+                    break;
+                }
+            }
+        }
+
+        // ---------- buildings ----------
+
+        static void House(Builder b, Building h, PropPalette palette)
+        {
+            var rng = new System.Random(h.Seed);
+            float R() => (float)rng.NextDouble();
+            const float inset = 0.12f, wallH = 1.05f, roofH = 0.75f, over = 0.18f;
+            float x0 = h.Min.x + inset, x1 = h.Max.x - inset, z0 = h.Min.y + inset, z1 = h.Max.y - inset, g = h.Ground;
+            var center = new Vector3((x0 + x1) / 2f, g, (z0 + z1) / 2f);
+            var wall = Quantize(palette.HouseWall, (R() * 2f - 1f) * palette.Variation * 0.5f);
+            var roof = Quantize(palette.Roof, (R() * 2f - 1f) * palette.Variation);
+            b.Box(center + Vector3.up * wallH / 2f, new Vector3(x1 - x0, wallH, z1 - z0), Quaternion.identity, wall);
+
+            // gable roof, ridge along the longer side
+            bool ridgeX = x1 - x0 >= z1 - z0;
+            float eave = g + wallH - 0.05f, ridge = g + wallH + roofH;
+            var inside = center + Vector3.up * wallH;
+            var gableUv = wall;
+            if (ridgeX)
+            {
+                float zc = center.z;
+                b.Quad(new(x0 - over, eave, z0 - over), new(x1 + over, eave, z0 - over), new(x1 + over, ridge, zc), new(x0 - over, ridge, zc), inside, roof);
+                b.Quad(new(x0 - over, eave, z1 + over), new(x1 + over, eave, z1 + over), new(x1 + over, ridge, zc), new(x0 - over, ridge, zc), inside, Quantize(roof, -0.1f));
+                b.Tri(new(x0, g + wallH, z0), new(x0, g + wallH, z1), new(x0, ridge - 0.04f, zc), inside, gableUv);
+                b.Tri(new(x1, g + wallH, z0), new(x1, g + wallH, z1), new(x1, ridge - 0.04f, zc), inside, gableUv);
+            }
+            else
+            {
+                float xc = center.x;
+                b.Quad(new(x0 - over, eave, z0 - over), new(x0 - over, eave, z1 + over), new(xc, ridge, z1 + over), new(xc, ridge, z0 - over), inside, roof);
+                b.Quad(new(x1 + over, eave, z0 - over), new(x1 + over, eave, z1 + over), new(xc, ridge, z1 + over), new(xc, ridge, z0 - over), inside, Quantize(roof, -0.1f));
+                b.Tri(new(x0, g + wallH, z0), new(x1, g + wallH, z0), new(xc, ridge - 0.04f, z0), inside, gableUv);
+                b.Tri(new(x0, g + wallH, z1), new(x1, g + wallH, z1), new(xc, ridge - 0.04f, z1), inside, gableUv);
+            }
+
+            // chimney, a door and two windows on the long side facing south (-z) or east (+x)
+            var chim = new Vector3(Mathf.Lerp(x0, x1, ridgeX ? 0.75f : 0.3f), ridge - 0.1f, Mathf.Lerp(z0, z1, ridgeX ? 0.3f : 0.75f));
+            b.Box(chim, new Vector3(0.18f, 0.55f, 0.18f), Quaternion.identity, Quantize(palette.Wall, -0.1f));
+            Vector3 face = ridgeX ? new Vector3(center.x, g, z0) : new Vector3(x1, g, center.z);
+            var outward = ridgeX ? Vector3.back : Vector3.right;
+            var along = ridgeX ? Vector3.right : Vector3.forward;
+            var look = Quaternion.LookRotation(outward);
+            float len = ridgeX ? x1 - x0 : z1 - z0;
+            b.Box(face + outward * 0.02f + Vector3.up * 0.33f, new Vector3(0.32f, 0.62f, 0.06f), look, palette.Trunk);
+            foreach (float k in new[] { -0.32f, 0.32f })
+                b.Box(face + along * (k * len) + outward * 0.02f + Vector3.up * 0.68f, new Vector3(0.24f, 0.22f, 0.05f), look, palette.Opening);
+        }
+
+        static void Tower(Builder b, Building h, PropPalette palette)
+        {
+            float g = h.Ground;
+            var c = new Vector3((h.Min.x + h.Max.x) / 2f, g, (h.Min.y + h.Max.y) / 2f);
+            float r = Mathf.Min(h.Max.x - h.Min.x, h.Max.y - h.Min.y) * 0.45f;
+            const float bodyH = 4.6f, merlonH = 0.35f;
+            const int sides = 14;
+            var stone = palette.TowerStone;
+            b.Prism(c, Quaternion.identity, sides, r, r * 0.88f, bodyH, stone);
+            b.Disc(c + Vector3.up * bodyH, r * 0.88f, sides, Quantize(stone, -0.1f));
+            // a band of darker stone and the battlement
+            b.Prism(c + Vector3.up * (bodyH - 0.25f), Quaternion.identity, sides, r * 0.92f, r * 0.92f, 0.25f, Quantize(stone, -0.15f));
+            for (int i = 0; i < sides; i += 2)
+            {
+                float a = (i + 0.5f) * Mathf.PI * 2f / sides;
+                var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                b.Box(c + dir * r * 0.88f + Vector3.up * (bodyH + merlonH / 2f), new Vector3(r * 0.32f, merlonH, 0.22f),
+                      Quaternion.LookRotation(dir), stone);
+            }
+            // roof and the star on the spire
+            float roofBase = bodyH + 0.55f, tip = roofBase + r * 2.2f;
+            b.Prism(c + Vector3.up * bodyH, Quaternion.identity, 8, 0.12f, 0.12f, 0.6f, Quantize(stone, -0.2f));
+            b.Cone(c, Quaternion.Euler(0f, 11f, 0f), sides, r * 0.78f, roofBase, tip, palette.TowerRoof);
+            b.Prism(c + Vector3.up * tip, Quaternion.identity, 4, 0.04f, 0.03f, 0.45f, palette.Star);
+            b.Star(c + Vector3.up * (tip + 0.55f), 0.28f, palette.Star);
+
+            // door toward the tower door tile, windows spiralling up
+            var door = h.Door.sqrMagnitude > 0f ? h.Door.normalized : Vector3.back;
+            var look = Quaternion.LookRotation(door);
+            b.Box(c + door * (r - 0.02f) + Vector3.up * 0.5f, new Vector3(0.55f, 1f, 0.12f), look, palette.Trunk);
+            b.Box(c + door * (r - 0.04f) + Vector3.up * 1.02f, new Vector3(0.6f, 0.12f, 0.14f), look, Quantize(stone, -0.2f));
+            for (int i = 0; i < 4; i++)
+            {
+                var dir = Quaternion.Euler(0f, 70f + i * 95f, 0f) * door;
+                float y = 1.6f + i * 0.75f;
+                float rr = Mathf.Lerp(r, r * 0.88f, y / bodyH);
+                b.Box(c + dir * (rr - 0.02f) + Vector3.up * y, new Vector3(0.22f, 0.38f, 0.1f), Quaternion.LookRotation(dir), palette.Opening);
+            }
+        }
+
+        /// Lighter/darker in a few steps, so the atlas does not fill up with near-identical colours.
+        static Color Quantize(Color c, float k)
+        {
+            k = Mathf.Round(k * 20f) / 20f;
+            return new Color(Mathf.Clamp01(c.r * (1f + k)), Mathf.Clamp01(c.g * (1f + k)), Mathf.Clamp01(c.b * (1f + k)), 1f);
+        }
+
+        // ---------- geometry ----------
+
+        sealed class Builder
+        {
+            readonly ColorAtlas atlas;
+            readonly List<Vector3> verts = new();
+            readonly List<Vector3> normals = new();
+            readonly List<Vector2> uvs = new();
+            readonly List<int> tris = new();
+
+            public Builder(ColorAtlas atlas) => this.atlas = atlas;
+
+            /// One flat-shaded triangle, turned to face away from `inside`.
+            public void Tri(Vector3 a, Vector3 b, Vector3 c, Vector3 inside, Color color)
+            {
+                var uv = atlas.UV(color);
+                var n = Vector3.Cross(b - a, c - a);
+                if (Vector3.Dot(n, (a + b + c) / 3f - inside) < 0f) { (b, c) = (c, b); n = -n; }
+                n.Normalize();
+                int i = verts.Count;
+                verts.Add(a); verts.Add(b); verts.Add(c);
+                normals.Add(n); normals.Add(n); normals.Add(n);
+                uvs.Add(uv); uvs.Add(uv); uvs.Add(uv);
+                tris.Add(i); tris.Add(i + 1); tris.Add(i + 2);
+            }
+
+            public void Quad(Vector3 a, Vector3 b, Vector3 c, Vector3 d, Vector3 inside, Color color)
+            {
+                Tri(a, b, c, inside, color);
+                Tri(a, c, d, inside, color);
+            }
+
+            /// A box without its bottom (it stands on the ground).
+            public void Box(Vector3 center, Vector3 size, Quaternion rot, Color color)
+            {
+                var e = size / 2f;
+                Vector3 P(float x, float y, float z) => center + rot * new Vector3(x * e.x, y * e.y, z * e.z);
+                Quad(P(-1, 1, -1), P(1, 1, -1), P(1, 1, 1), P(-1, 1, 1), center, color);      // top
+                Quad(P(-1, -1, -1), P(1, -1, -1), P(1, 1, -1), P(-1, 1, -1), center, color);   // sides
+                Quad(P(-1, -1, 1), P(1, -1, 1), P(1, 1, 1), P(-1, 1, 1), center, color);
+                Quad(P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1), center, color);
+                Quad(P(1, -1, -1), P(1, -1, 1), P(1, 1, 1), P(1, 1, -1), center, color);
+            }
+
+            /// A tapered n-sided post from `at` along the rotated up axis (trunks, branches, the tower). No caps.
+            public void Prism(Vector3 at, Quaternion rot, int n, float r0, float r1, float h, Color color)
+            {
+                var axis = rot * Vector3.up;
+                var mid = at + axis * h * 0.5f;
+                for (int i = 0; i < n; i++)
+                {
+                    float a0 = i * Mathf.PI * 2f / n, a1 = (i + 1) * Mathf.PI * 2f / n;
+                    var d0 = rot * new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0));
+                    var d1 = rot * new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1));
+                    Vector3 b0 = at + d0 * r0, b1 = at + d1 * r0, t0 = at + axis * h + d0 * r1, t1 = at + axis * h + d1 * r1;
+                    Quad(b0, t0, t1, b1, mid, color);
+                }
+            }
+
+            /// A flat n-gon facing up (the tower's top).
+            public void Disc(Vector3 center, float r, int n, Color color)
+            {
+                var below = center + Vector3.down;
+                for (int i = 0; i < n; i++)
+                {
+                    float a0 = i * Mathf.PI * 2f / n, a1 = (i + 1) * Mathf.PI * 2f / n;
+                    Tri(center, center + new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0)) * r,
+                        center + new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1)) * r, below, color);
+                }
+            }
+
+            /// A cone standing on the ground point `at`: base at height y0, tip at y1 (pine layers, roofs).
+            public void Cone(Vector3 at, Quaternion rot, int n, float r, float y0, float y1, Color color)
+            {
+                var bottom = at + Vector3.up * y0;
+                var tip = at + Vector3.up * y1;
+                var mid = at + Vector3.up * (y0 + (y1 - y0) * 0.3f);
+                for (int i = 0; i < n; i++)
+                {
+                    float a0 = i * Mathf.PI * 2f / n, a1 = (i + 1) * Mathf.PI * 2f / n;
+                    var p0 = bottom + rot * new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0)) * r;
+                    var p1 = bottom + rot * new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1)) * r;
+                    Tri(p0, tip, p1, mid, color);
+                    Tri(p0, p1, bottom, mid, color);
+                }
+            }
+
+            /// A five-pointed star standing upright, thick enough to catch the light.
+            public void Star(Vector3 center, float r, Color color)
+            {
+                const float depth = 0.06f;
+                var pts = new Vector3[10];
+                for (int i = 0; i < 10; i++)
+                {
+                    float a = Mathf.PI / 2f + i * Mathf.PI / 5f;
+                    float rr = i % 2 == 0 ? r : r * 0.45f;
+                    pts[i] = new Vector3(Mathf.Cos(a) * rr, Mathf.Sin(a) * rr, 0f);
+                }
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    var face = center + new Vector3(0f, 0f, side * depth);
+                    for (int i = 0; i < 10; i++)
+                        Tri(face, face + pts[i], face + pts[(i + 1) % 10], center - new Vector3(0f, 0f, side * depth * 2f), color);
+                }
+                for (int i = 0; i < 10; i++)
+                {
+                    var a = center + pts[i]; var c = center + pts[(i + 1) % 10];
+                    Quad(a + Vector3.back * depth, c + Vector3.back * depth, c + Vector3.forward * depth, a + Vector3.forward * depth, center, color);
+                }
+            }
+
+            static readonly float T = (1f + Mathf.Sqrt(5f)) / 2f;
+            static readonly Vector3[] Ico =
+            {
+                new(-1, T, 0), new(1, T, 0), new(-1, -T, 0), new(1, -T, 0),
+                new(0, -1, T), new(0, 1, T), new(0, -1, -T), new(0, 1, -T),
+                new(T, 0, -1), new(T, 0, 1), new(-T, 0, -1), new(-T, 0, 1),
+            };
+            static readonly int[] IcoFaces =
+            {
+                0, 11, 5, 0, 5, 1, 0, 1, 7, 0, 7, 10, 0, 10, 11,
+                1, 5, 9, 5, 11, 4, 11, 10, 2, 10, 7, 6, 7, 1, 8,
+                3, 9, 4, 3, 4, 2, 3, 2, 6, 3, 6, 8, 3, 8, 9,
+                4, 9, 5, 2, 4, 11, 6, 2, 10, 8, 6, 7, 9, 8, 1,
+            };
+
+            /// A lumpy low-poly ball (crowns, bushes, boulders): an icosahedron with its corners
+            /// pushed in or out by up to `jitter`.
+            public void Blob(Vector3 center, Vector3 size, Color color, System.Random rng, float jitter = 0.15f)
+            {
+                var p = new Vector3[Ico.Length];
+                for (int i = 0; i < Ico.Length; i++)
+                {
+                    float k = 1f + jitter * ((float)rng.NextDouble() * 2f - 1f);
+                    p[i] = center + Vector3.Scale(Ico[i].normalized * k, size);
+                }
+                for (int f = 0; f < IcoFaces.Length; f += 3)
+                    Tri(p[IcoFaces[f]], p[IcoFaces[f + 1]], p[IcoFaces[f + 2]], center, color);
+            }
+
+            public Mesh ToMesh()
+            {
+                var mesh = new Mesh { indexFormat = IndexFormat.UInt32 };
+                mesh.SetVertices(verts);
+                mesh.SetNormals(normals);
+                mesh.SetUVs(0, uvs);
+                mesh.SetTriangles(tris, 0);
+                mesh.RecalculateBounds();
+                return mesh;
+            }
+        }
+    }
+}

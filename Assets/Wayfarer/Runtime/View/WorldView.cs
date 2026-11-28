@@ -29,6 +29,63 @@ namespace Wayfarer.View
         [SerializeField] float demoElevationAmplitude = 3f;
         [SerializeField] List<TileStyle> styles = TileStyle.Defaults();
 
+        // Simple models instead of boxes (PropMesher). Changes show at once in Play (not saved after Play).
+        [Header("Модели вместо кубиков")]
+        [Tooltip("Деревья, камни, заборы, дома, башня и вода моделями. Выключи — вернутся кубики.")]
+        [SerializeField] bool plantModels = true;
+
+        [Header("Деревья и кусты")]
+        [Tooltip("Цвет земли под деревьями.")]
+        [SerializeField] Color forestFloor = new(0.27f, 0.45f, 0.22f);
+        [Tooltip("Листва лиственных деревьев.")]
+        [SerializeField] Color treeLeaves = new(0.33f, 0.62f, 0.25f);
+        [Tooltip("Хвоя елей.")]
+        [SerializeField] Color pineNeedles = new(0.16f, 0.40f, 0.26f);
+        [Tooltip("Листва кустов.")]
+        [SerializeField] Color bushLeaves = new(0.40f, 0.64f, 0.28f);
+        [Tooltip("Стволы.")]
+        [SerializeField] Color trunk = new(0.42f, 0.29f, 0.18f);
+        [Tooltip("Сухие деревья.")]
+        [SerializeField] Color deadWood = new(0.50f, 0.44f, 0.36f);
+        [Tooltip("Насколько соседние деревья отличаются оттенком.")]
+        [Range(0f, 0.3f)] [SerializeField] float plantVariation = 0.12f;
+
+        [Header("Камни")]
+        [Tooltip("Цвет валунов и щебня.")]
+        [SerializeField] Color rockColor = new(0.56f, 0.55f, 0.52f);
+        [Tooltip("Мох на камнях.")]
+        [SerializeField] Color mossColor = new(0.38f, 0.52f, 0.26f);
+        [Tooltip("Земля под камнями.")]
+        [SerializeField] Color rockGround = new(0.47f, 0.44f, 0.38f);
+
+        [Header("Вода")]
+        [Tooltip("Цвет поверхности воды; A — прозрачность (меньше — прозрачнее).")]
+        [SerializeField] Color waterColor = new(0.22f, 0.52f, 0.72f, 0.6f);
+        [Tooltip("Насколько вода блестит на солнце (0 — матовая, 1 — зеркало).")]
+        [Range(0f, 1f)] [SerializeField] float waterShine = 0.9f;
+        [Tooltip("Дно у берега (мелко).")]
+        [SerializeField] Color shallowBed = new(0.55f, 0.62f, 0.45f);
+        [Tooltip("Дно на глубине.")]
+        [SerializeField] Color deepBed = new(0.10f, 0.22f, 0.30f);
+
+        [Header("Постройки")]
+        [Tooltip("Стены домов.")]
+        [SerializeField] Color houseWall = new(0.90f, 0.84f, 0.70f);
+        [Tooltip("Крыши домов.")]
+        [SerializeField] Color houseRoof = new(0.72f, 0.30f, 0.20f);
+        [Tooltip("Каменные стены и трубы.")]
+        [SerializeField] Color stoneWall = new(0.66f, 0.62f, 0.56f);
+        [Tooltip("Заборы.")]
+        [SerializeField] Color fenceWood = new(0.55f, 0.40f, 0.25f);
+        [Tooltip("Камень башни.")]
+        [SerializeField] Color towerStone = new(0.55f, 0.52f, 0.60f);
+        [Tooltip("Крыша башни.")]
+        [SerializeField] Color towerRoof = new(0.28f, 0.25f, 0.55f);
+        [Tooltip("Звезда на шпиле.")]
+        [SerializeField] Color starColor = new(1f, 0.82f, 0.30f);
+        [Tooltip("Окна (тёмные проёмы).")]
+        [SerializeField] Color windowColor = new(0.16f, 0.18f, 0.26f);
+
         public WorldData World { get; private set; }
         public event Action<WorldData> Built;
 
@@ -140,9 +197,26 @@ namespace Wayfarer.View
         void BuildTerrain(TileStyle[] styleOf)
         {
             var w = World;
+            var model = ModelKinds(w);
+            int water = w.MaterialId("water");
+            bool waterModel = plantModels && water >= 0;
+            var depth = waterModel ? WaterDepth(w, water) : null;
+            Color StyleColor(string name, Color fallback)
+            {
+                int id = w.MaterialId(name);
+                return id >= 0 ? styleOf[id].color : fallback;
+            }
+            var grass = StyleColor("grass", forestFloor);
+            var dirt = StyleColor("dirt", rockGround);
+            var floor = StyleColor("floor", rockGround);
+
             float Top(int x, int y)
             {
-                float h = styleOf[w.Tiles[w.Index(x, y)]].height;
+                int m = w.Tiles[w.Index(x, y)];
+                if (model[m] != PropKind.None) return w.ElevationAt(x, y);   // the model stands on the ground
+                if (waterModel && m == water)                                  // the bed deepens away from the shore
+                    return w.ElevationAt(x, y) - 0.16f - 0.09f * depth[w.Index(x, y)];
+                float h = styleOf[m].height;
                 if (variation && h > 0.3f) h *= 0.85f + 0.3f * Hash01(x, y);
                 return w.ElevationAt(x, y) + h;
             }
@@ -150,13 +224,23 @@ namespace Wayfarer.View
             Color32 Col(int x, int y)
             {
                 Color c;
+                int m = w.Tiles[w.Index(x, y)];
                 if (coloring == Coloring.Regions)
                 {
                     int r = w.RegionAt(x, y);
                     c = r == WorldData.Wall ? new Color(0.25f, 0.25f, 0.28f) : RegionColor(r);
                     if (!w.MaterialAt(x, y).Walkable) c *= 0.6f;
                 }
-                else c = styleOf[w.Tiles[w.Index(x, y)]].color;
+                else if (waterModel && m == water) c = Color.Lerp(shallowBed, deepBed, depth[w.Index(x, y)] / 4f);
+                else c = model[m] switch   // the ground under a model
+                {
+                    PropKind.None => styleOf[m].color,
+                    PropKind.Rock or PropKind.Rubble => rockGround,
+                    PropKind.Fence => grass,
+                    PropKind.House => dirt,
+                    PropKind.Tower or PropKind.StoneWall => floor,
+                    _ => forestFloor,
+                };
                 if (variation) c *= 0.95f + 0.1f * Mathf.Floor(Hash01(y, x) * 4f) / 3f;   // 4 shades
                 c.a = 1f;
                 return c;
@@ -178,6 +262,233 @@ namespace Wayfarer.View
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = mat;
             }
+            BuildModels(model);
+            if (waterModel) BuildWater(water);
+        }
+
+        /// Model kind per material id; all None when models are off.
+        PropKind[] ModelKinds(WorldData w)
+        {
+            var kinds = new PropKind[w.Materials.Length];
+            if (plantModels)
+                foreach (var m in w.Materials) kinds[m.Id] = PropMesher.For(m.Name);
+            return kinds;
+        }
+
+        void BuildModels(PropKind[] model)
+        {
+            var w = World;
+            var palette = new PropPalette
+            {
+                Leaves = treeLeaves, Needles = pineNeedles, BushLeaves = bushLeaves,
+                Trunk = trunk, DeadWood = deadWood, Variation = plantVariation,
+                Rock = rockColor, Moss = mossColor, Wall = stoneWall, FenceWood = fenceWood,
+                HouseWall = houseWall, Roof = houseRoof, TowerStone = towerStone, TowerRoof = towerRoof,
+                Star = starColor, Opening = windowColor,
+            };
+            PropKind KindAt(int x, int y) => w.InBounds(x, y) ? model[w.Tiles[w.Index(x, y)]] : PropKind.None;
+
+            var buildings = FindBuildings(w, model);
+            var atlas = new ColorAtlas();
+            var meshes = new List<Mesh>();
+            var props = new List<PropMesher.Placement>();
+            var here = new List<PropMesher.Building>();
+            for (int y0 = 0; y0 < w.Height; y0 += chunkSize)
+            for (int x0 = 0; x0 < w.Width; x0 += chunkSize)
+            {
+                props.Clear();
+                for (int y = y0; y < Mathf.Min(y0 + chunkSize, w.Height); y++)
+                for (int x = x0; x < Mathf.Min(x0 + chunkSize, w.Width); x++)
+                {
+                    var kind = KindAt(x, y);
+                    if (kind is PropKind.None or PropKind.House or PropKind.Tower) continue;
+                    int seed = w.Index(x, y) * 31 + w.Seed;
+                    int links = 0;
+                    float jx = 0f, jy = 0f;
+                    if (kind == PropKind.Fence)
+                    {
+                        if (KindAt(x + 1, y) == PropKind.Fence) links |= 1;
+                        if (KindAt(x, y + 1) == PropKind.Fence) links |= 2;
+                    }
+                    else if (kind != PropKind.StoneWall)
+                    {
+                        // a little off the tile centre, so a forest does not look planted in rows
+                        jx = (Hash01(x, y) - 0.5f) * 0.4f;
+                        jy = (Hash01(y + 7, x + 3) - 0.5f) * 0.4f;
+                        if (kind == PropKind.Rock)
+                            for (int dy = -1; dy <= 1; dy++)
+                            for (int dx = -1; dx <= 1; dx++)
+                                if ((dx != 0 || dy != 0) && KindAt(x + dx, y + dy) == PropKind.Rock) links++;
+                    }
+                    props.Add(new(kind, w.ToWorld(x + 0.5f + jx, y + 0.5f + jy, w.ElevationAt(x, y)), seed, links));
+                }
+                here.Clear();
+                foreach (var b in buildings)   // a building goes into the chunk holding its first corner
+                {
+                    var t = w.ToTile(new Vector3(b.Min.x + 0.01f, 0f, b.Max.y - 0.01f));
+                    if (t.x >= x0 && t.x < x0 + chunkSize && t.y >= y0 && t.y < y0 + chunkSize) here.Add(b);
+                }
+                if (props.Count == 0 && here.Count == 0) continue;
+                var mesh = PropMesher.Build(props, here, palette, atlas);
+                mesh.name = $"Models {x0},{y0}";
+                meshes.Add(mesh);
+            }
+            if (meshes.Count == 0) return;
+
+            var mat = Own(MakeMaterial(Color.white));
+            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+            var parent = new GameObject("Models").transform;
+            parent.SetParent(root, false);
+            foreach (var mesh in meshes)
+            {
+                Own(mesh);
+                var go = new GameObject(mesh.name);
+                go.transform.SetParent(parent, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            }
+        }
+
+        /// Houses and towers: each connected group of their tiles is one building over its bounding box.
+        List<PropMesher.Building> FindBuildings(WorldData w, PropKind[] model)
+        {
+            var result = new List<PropMesher.Building>();
+            var seen = new bool[w.Tiles.Length];
+            int towerDoor = w.MaterialId("tower door");
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                var kind = model[w.Tiles[w.Index(x, y)]];
+                if (kind is not (PropKind.House or PropKind.Tower) || seen[w.Index(x, y)]) continue;
+                int minX = x, maxX = x, minY = y, maxY = y;
+                float ground = 0f;
+                var door = new Vector2Int(-1, -1);
+                var queue = new Queue<Vector2Int>();
+                queue.Enqueue(new(x, y));
+                seen[w.Index(x, y)] = true;
+                while (queue.Count > 0)
+                {
+                    var p = queue.Dequeue();
+                    minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x);
+                    minY = Mathf.Min(minY, p.y); maxY = Mathf.Max(maxY, p.y);
+                    ground = Mathf.Max(ground, w.ElevationAt(p.x, p.y));
+                    foreach (var d in new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down })
+                    {
+                        var n = p + d;
+                        if (!w.InBounds(n.x, n.y)) continue;
+                        int i = w.Index(n.x, n.y);
+                        if (w.Tiles[i] == towerDoor) door = n;
+                        if (seen[i] || model[w.Tiles[i]] != kind) continue;
+                        seen[i] = true;
+                        queue.Enqueue(n);
+                    }
+                }
+                var min = w.ToWorld(minX, maxY + 1);   // tile y grows down, world z up
+                var max = w.ToWorld(maxX + 1, minY);
+                var doorDir = Vector3.zero;
+                if (door.x >= 0)
+                {
+                    doorDir = w.ToWorld(door.x + 0.5f, door.y + 0.5f) - w.ToWorld((minX + maxX + 1) / 2f, (minY + maxY + 1) / 2f);
+                    doorDir.y = 0f;
+                }
+                result.Add(new(kind, new Vector2(min.x, min.z), new Vector2(max.x, max.z), ground, doorDir, w.Index(x, y) + w.Seed));
+            }
+            return result;
+        }
+
+        /// Steps from each water tile to the nearest shore (1 next to land, up to 4); 0 off water.
+        static int[] WaterDepth(WorldData w, int water)
+        {
+            var depth = new int[w.Tiles.Length];
+            var queue = new Queue<Vector2Int>();
+            var dirs = new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down };
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                if (w.Tiles[w.Index(x, y)] != water) continue;
+                foreach (var d in dirs)
+                {
+                    int nx = x + d.x, ny = y + d.y;
+                    if (w.InBounds(nx, ny) && w.Tiles[w.Index(nx, ny)] != water)
+                    {
+                        depth[w.Index(x, y)] = 1;
+                        queue.Enqueue(new(x, y));
+                        break;
+                    }
+                }
+            }
+            while (queue.Count > 0)
+            {
+                var p = queue.Dequeue();
+                int next = depth[w.Index(p.x, p.y)] + 1;
+                if (next > 4) continue;
+                foreach (var d in dirs)
+                {
+                    var n = p + d;
+                    if (!w.InBounds(n.x, n.y)) continue;
+                    int i = w.Index(n.x, n.y);
+                    if (w.Tiles[i] != water || depth[i] != 0) continue;
+                    depth[i] = next;
+                    queue.Enqueue(n);
+                }
+            }
+            for (int i = 0; i < depth.Length; i++)
+                if (w.Tiles[i] == water && depth[i] == 0) depth[i] = 4;   // far from any shore
+            return depth;
+        }
+
+        /// One see-through, shiny surface over all the water tiles, a little below the shore.
+        void BuildWater(int water)
+        {
+            var w = World;
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                if (w.Tiles[w.Index(x, y)] != water) continue;
+                float h = w.ElevationAt(x, y) - 0.07f;
+                int i = verts.Count;
+                verts.Add(w.ToWorld(x, y + 1, h)); verts.Add(w.ToWorld(x, y, h));
+                verts.Add(w.ToWorld(x + 1, y, h)); verts.Add(w.ToWorld(x + 1, y + 1, h));
+                tris.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });   // clockwise seen from above
+            }
+            if (verts.Count == 0) return;
+            var mesh = Own(new Mesh { name = "Water", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 });
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            var normals = new Vector3[verts.Count];
+            Array.Fill(normals, Vector3.up);
+            mesh.normals = normals;
+            mesh.RecalculateBounds();
+
+            var go = new GameObject("Water");
+            go.transform.SetParent(root, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            var r = go.AddComponent<MeshRenderer>();
+            r.sharedMaterial = Own(MakeWaterMaterial());
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        Material MakeWaterMaterial()
+        {
+            var shader = Shader.Find("Universal Render Pipeline/Lit");
+            if (shader == null) throw new InvalidOperationException("URP Lit shader not found");
+            var m = new Material(shader) { name = "Water" };
+            m.SetFloat("_Surface", 1f);
+            m.SetFloat("_Blend", 0f);
+            m.SetFloat("_SrcBlend", (float)UnityEngine.Rendering.BlendMode.SrcAlpha);
+            m.SetFloat("_DstBlend", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_SrcBlendAlpha", 1f);
+            m.SetFloat("_DstBlendAlpha", (float)UnityEngine.Rendering.BlendMode.OneMinusSrcAlpha);
+            m.SetFloat("_ZWrite", 0f);
+            m.EnableKeyword("_SURFACE_TYPE_TRANSPARENT");
+            m.SetOverrideTag("RenderType", "Transparent");
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.Transparent;
+            m.SetColor(BaseColorId, waterColor);
+            m.SetFloat(SmoothnessId, waterShine);
+            m.SetFloat("_Metallic", 0f);
+            return m;
         }
 
         // ---------- markers ----------
