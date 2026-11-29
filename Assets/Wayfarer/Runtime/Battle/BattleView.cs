@@ -569,7 +569,7 @@ namespace Wayfarer.Battle
         }
 
         /// Unlit and see-through: grid lines, spell areas.
-        static Material MakeTransparent(Color color)
+        internal static Material MakeTransparent(Color color)
         {
             var shader = Shader.Find("Universal Render Pipeline/Unlit");
             if (shader == null) throw new InvalidOperationException("URP Unlit shader not found");

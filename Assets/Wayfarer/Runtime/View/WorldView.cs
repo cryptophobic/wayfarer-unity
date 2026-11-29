@@ -141,6 +141,12 @@ namespace Wayfarer.View
         [Tooltip("Сколько там леса (0 — одни поля, 1 — сплошной лес).")]
         [Range(0f, 1f)] [SerializeField] float outskirtsForest = 0.45f;
 
+        [Header("Предметы")]
+        [Tooltip("Размер предметов (ключ, ведро, яблоко...).")]
+        [Range(0.3f, 3f)] [SerializeField] float itemScale = 1.2f;
+        [Tooltip("Золотистое кольцо под предметом, чтобы его было видно издалека.")]
+        [SerializeField] bool itemGlow = true;
+
         [Header("Звери")]
         [Tooltip("Коровы и кони на лугах и у деревни, олени и лисы в лесу, собаки у пастухов.")]
         [SerializeField] bool animals = true;
@@ -850,7 +856,6 @@ namespace Wayfarer.View
             var doorMat = Own(MakeMaterial(new Color(0.55f, 0.35f, 0.15f)));
             var shortcutMat = Own(MakeMaterial(new Color(0.55f, 0.3f, 0.75f)));
             var obstacleMat = Own(MakeMaterial(new Color(0.85f, 0.2f, 0.15f)));
-            var itemMat = Own(MakeMaterial(new Color(1f, 0.85f, 0.1f)));
             var npcMat = Own(MakeMaterial(new Color(0.2f, 0.6f, 0.95f)));
             var spawnMat = Own(MakeMaterial(new Color(0.2f, 0.95f, 0.4f)));
             var goalMat = Own(MakeMaterial(new Color(1f, 0.75f, 0.2f)));
@@ -875,10 +880,7 @@ namespace Wayfarer.View
                 if (d.HasObstacle)
                     Primitive(PrimitiveType.Cube, d.Obstacle, g, c + Vector3.up * 0.6f, new Vector3(1.8f, 1.2f, 1.8f), obstacleMat);
             }
-            foreach (var it in w.Items)   // a crate lying on the ground, turned a little
-                Primitive(PrimitiveType.Cube, $"Item {it.Name}", markers,
-                    w.ToWorld(it.Tile.x + 1, it.Tile.y + 1, Footing(it.Tile.x + 1, it.Tile.y + 1) + 0.25f), Vector3.one * 0.5f, itemMat)
-                    .rotation = Quaternion.Euler(0f, 20f + 50f * Hash01(it.Tile.x, it.Tile.y), 0f);
+            BuildItems(markers);
             foreach (var n in w.Npcs)
             {
                 var at = w.ToWorld(n.Tile.x + 1, n.Tile.y + 1, Ground(n.Tile));
@@ -904,6 +906,40 @@ namespace Wayfarer.View
                 w.ToWorld(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f, Surface(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), spawnMat);
             Primitive(PrimitiveType.Cylinder, "Goal", markers,
                 w.ToWorld(w.Goal.x + 0.5f, w.Goal.y + 0.5f, Surface(w.Goal.x + 0.5f, w.Goal.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), goalMat);
+        }
+
+        // ---------- items ----------
+
+        /// The quest items lying about: a small model of each (PropMesher.BuildItem) with a faint
+        /// golden ring under it, so they can be found from afar.
+        void BuildItems(Transform parent)
+        {
+            var w = World;
+            if (w.Items.Count == 0) return;
+            var atlas = new ColorAtlas();
+            var mat = Own(MakeMaterial(Color.white));
+            var ring = itemGlow ? Own(Battle.BattleFx.Ring(0.32f, 0.4f)) : null;
+            var ringMat = itemGlow ? Own(Battle.BattleView.MakeTransparent(new Color(1f, 0.85f, 0.35f, 0.45f))) : null;
+            foreach (var it in w.Items)
+            {
+                float tx = it.Tile.x + 1, ty = it.Tile.y + 1;
+                var at = w.ToWorld(tx, ty, Footing(tx, ty));
+                var go = new GameObject($"Item {it.Name}");
+                go.transform.SetParent(parent, false);
+                go.transform.SetPositionAndRotation(at, Quaternion.Euler(0f, 360f * Hash01(it.Tile.x, it.Tile.y), 0f));
+                go.transform.localScale = Vector3.one * itemScale;
+                go.AddComponent<MeshFilter>().sharedMesh = Own(PropMesher.BuildItem(it.Name, w.Index(it.Tile.x, it.Tile.y), atlas));
+                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                if (ring == null) continue;
+                var r = new GameObject("Glint");
+                r.transform.SetParent(go.transform, false);
+                r.transform.localPosition = Vector3.up * 0.02f;
+                r.AddComponent<MeshFilter>().sharedMesh = ring;
+                var mr = r.AddComponent<MeshRenderer>();
+                mr.sharedMaterial = ringMat;
+                mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
         }
 
         // ---------- animals ----------

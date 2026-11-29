@@ -427,6 +427,130 @@ namespace Wayfarer.View
             return new Color(Mathf.Clamp01(c.r * (1f + k)), Mathf.Clamp01(c.g * (1f + k)), Mathf.Clamp01(c.b * (1f + k)), 1f);
         }
 
+        // ---------- items ----------
+
+        static readonly Color Wood = new(0.58f, 0.40f, 0.23f), DarkWood = new(0.36f, 0.24f, 0.14f), LightWood = new(0.80f, 0.66f, 0.44f),
+                              Iron = new(0.62f, 0.64f, 0.68f), Gold = new(1f, 0.80f, 0.30f), Cloth = new(0.84f, 0.78f, 0.64f),
+                              Apple = new(0.82f, 0.16f, 0.12f), Leaf = new(0.36f, 0.62f, 0.26f), WaterTop = new(0.30f, 0.56f, 0.82f),
+                              Crust = new(0.80f, 0.54f, 0.26f), RopeColor = new(0.74f, 0.62f, 0.42f), Flame = new(1f, 0.62f, 0.16f),
+                              Glow = new(1f, 0.88f, 0.50f), Sack = new(0.56f, 0.40f, 0.24f);
+
+        /// A small low-poly model of a quest item (the generator's names: "apple", "bucket of water",
+        /// "key 2"...), standing at the origin on y = 0; an unknown name gets a crate.
+        public static Mesh BuildItem(string name, int seed, ColorAtlas atlas)
+        {
+            var b = new Builder(atlas);
+            var rng = new System.Random(seed);
+            var id = Quaternion.identity;
+            var flat = Quaternion.Euler(0f, 0f, -90f);                // a post lying along +x
+            void Lying(float x0, float y, float z, int n, float r0, float r1, float len, Color c) =>
+                b.Prism(new Vector3(x0, y, z), flat, n, r0, r1, len, c);
+            switch (name.StartsWith("key") ? "key" : name)
+            {
+                case "apple":
+                    b.Blob(new Vector3(0f, 0.11f, 0f), new Vector3(0.12f, 0.11f, 0.12f), Apple, rng, 0.08f);
+                    b.Prism(new Vector3(0f, 0.2f, 0f), id, 4, 0.012f, 0.01f, 0.06f, DarkWood);
+                    b.Blob(new Vector3(0.035f, 0.245f, 0f), new Vector3(0.045f, 0.012f, 0.025f), Leaf, rng, 0.1f);
+                    break;
+                case "bucket":
+                case "bucket of water":
+                    b.Prism(Vector3.zero, id, 10, 0.15f, 0.19f, 0.3f, Wood);
+                    b.Disc(new Vector3(0f, name == "bucket" ? 0.29f : 0.25f, 0f), name == "bucket" ? 0.185f : 0.18f, 10,
+                           name == "bucket" ? DarkWood : WaterTop);
+                    foreach (float y in new[] { 0.05f, 0.23f })
+                        b.Prism(new Vector3(0f, y, 0f), id, 10, 0.158f + y * 0.133f, 0.16f + (y + 0.03f) * 0.133f, 0.03f, Iron);
+                    for (int i = 0; i <= 8; i++)   // the handle, an arc of small links
+                    {
+                        float a = Mathf.PI * i / 8f;
+                        b.Box(new Vector3(Mathf.Cos(a) * 0.19f, 0.3f + Mathf.Sin(a) * 0.14f, 0f), Vector3.one * 0.028f, id, Iron);
+                    }
+                    break;
+                case "key":
+                    for (int i = 0; i < 10; i++)   // the bow, a ring
+                    {
+                        float a = Mathf.PI * 2f * i / 10f;
+                        b.Box(new Vector3(-0.16f + Mathf.Cos(a) * 0.08f, 0.025f, Mathf.Sin(a) * 0.08f), new Vector3(0.05f, 0.05f, 0.05f),
+                              Quaternion.Euler(0f, -a * Mathf.Rad2Deg, 0f), Gold);
+                    }
+                    b.Box(new Vector3(0.06f, 0.025f, 0f), new Vector3(0.3f, 0.045f, 0.045f), id, Gold);
+                    b.Box(new Vector3(0.17f, 0.025f, 0.055f), new Vector3(0.045f, 0.045f, 0.07f), id, Gold);
+                    b.Box(new Vector3(0.1f, 0.025f, 0.045f), new Vector3(0.035f, 0.045f, 0.05f), id, Gold);
+                    break;
+                case "rag":
+                    b.Blob(new Vector3(0f, 0.03f, 0f), new Vector3(0.18f, 0.03f, 0.13f), Cloth, rng, 0.3f);
+                    b.Blob(new Vector3(0.08f, 0.05f, 0.05f), new Vector3(0.09f, 0.035f, 0.08f), Cloth * 0.9f, rng, 0.3f);
+                    b.Blob(new Vector3(-0.07f, 0.045f, -0.04f), new Vector3(0.07f, 0.03f, 0.06f), Cloth * 0.95f, rng, 0.3f);
+                    break;
+                case "rope":
+                    for (int layer = 0; layer < 2; layer++)
+                    for (int i = 0; i < 14 - layer * 4; i++)
+                    {
+                        float a = Mathf.PI * 2f * i / (14 - layer * 4), r = 0.13f - layer * 0.04f;
+                        b.Blob(new Vector3(Mathf.Cos(a) * r, 0.04f + layer * 0.05f, Mathf.Sin(a) * r), new Vector3(0.05f, 0.04f, 0.05f),
+                               RopeColor * (layer == 0 ? 1f : 1.06f), rng, 0.1f);
+                    }
+                    break;
+                case "stick":
+                    Lying(-0.28f, 0.035f, 0f, 5, 0.035f, 0.022f, 0.56f, Wood);
+                    b.Prism(new Vector3(0.05f, 0.04f, 0f), Quaternion.Euler(-60f, 0f, -90f), 4, 0.018f, 0.01f, 0.16f, Wood);
+                    break;
+                case "axe":
+                    Lying(-0.25f, 0.03f, 0f, 6, 0.026f, 0.022f, 0.5f, Wood);
+                    b.Box(new Vector3(0.2f, 0.04f, 0.05f), new Vector3(0.1f, 0.05f, 0.16f), id, Iron);
+                    break;
+                case "sword":
+                    b.Box(new Vector3(0.12f, 0.02f, 0f), new Vector3(0.46f, 0.02f, 0.07f), id, Iron);
+                    b.Box(new Vector3(-0.13f, 0.03f, 0f), new Vector3(0.04f, 0.04f, 0.2f), id, Gold);
+                    Lying(-0.27f, 0.025f, 0f, 6, 0.022f, 0.022f, 0.13f, DarkWood);
+                    b.Blob(new Vector3(-0.29f, 0.03f, 0f), Vector3.one * 0.035f, Gold, rng, 0.05f);
+                    break;
+                case "torch":
+                    Lying(-0.22f, 0.03f, 0f, 5, 0.025f, 0.03f, 0.4f, Wood);
+                    b.Blob(new Vector3(0.2f, 0.05f, 0f), new Vector3(0.07f, 0.06f, 0.06f), Cloth * 0.7f, rng, 0.2f);
+                    b.Blob(new Vector3(0.24f, 0.08f, 0f), new Vector3(0.04f, 0.05f, 0.04f), Flame, rng, 0.2f);
+                    break;
+                case "lantern":
+                    b.Box(new Vector3(0f, 0.13f, 0f), new Vector3(0.12f, 0.17f, 0.12f), id, Glow);
+                    foreach (var (x, z) in new[] { (-1, -1), (-1, 1), (1, -1), (1, 1) })
+                        b.Box(new Vector3(x * 0.065f, 0.13f, z * 0.065f), new Vector3(0.025f, 0.2f, 0.025f), id, DarkWood);
+                    b.Box(new Vector3(0f, 0.02f, 0f), new Vector3(0.16f, 0.04f, 0.16f), id, DarkWood);
+                    b.Cone(Vector3.zero, Quaternion.Euler(0f, 45f, 0f), 4, 0.11f, 0.23f, 0.3f, DarkWood);
+                    b.Box(new Vector3(0f, 0.33f, 0f), new Vector3(0.06f, 0.03f, 0.015f), id, Iron);
+                    break;
+                case "bread":
+                    b.Blob(new Vector3(0f, 0.07f, 0f), new Vector3(0.18f, 0.07f, 0.1f), Crust, rng, 0.08f);
+                    for (int i = -1; i <= 1; i++)
+                        b.Box(new Vector3(i * 0.07f, 0.135f, 0f), new Vector3(0.02f, 0.01f, 0.09f), Quaternion.Euler(0f, 25f, 0f), Crust * 1.2f);
+                    break;
+                case "shovel":
+                    Lying(-0.3f, 0.03f, 0f, 6, 0.025f, 0.022f, 0.5f, Wood);
+                    b.Box(new Vector3(-0.31f, 0.03f, 0f), new Vector3(0.04f, 0.04f, 0.12f), id, Wood);
+                    b.Box(new Vector3(0.28f, 0.02f, 0f), new Vector3(0.18f, 0.02f, 0.16f), id, Iron);
+                    break;
+                case "flute":
+                    Lying(-0.2f, 0.025f, 0f, 6, 0.022f, 0.022f, 0.4f, LightWood);
+                    for (int i = 0; i < 5; i++)
+                        b.Box(new Vector3(-0.05f + i * 0.045f, 0.047f, 0f), new Vector3(0.015f, 0.004f, 0.015f), id, DarkWood);
+                    break;
+                case "purse of gold":
+                    b.Blob(new Vector3(0f, 0.1f, 0f), new Vector3(0.12f, 0.1f, 0.12f), Sack, rng, 0.12f);
+                    b.Blob(new Vector3(0f, 0.21f, 0f), new Vector3(0.05f, 0.04f, 0.05f), Sack * 0.85f, rng, 0.1f);
+                    for (int i = 0; i < 4; i++)
+                        b.Prism(new Vector3(0.12f + i * 0.04f, 0f, -0.06f + i * 0.04f), id, 8, 0.035f, 0.035f, 0.015f + i * 0.008f, Gold);
+                    break;
+                case "flour":
+                    b.Blob(new Vector3(0f, 0.16f, 0f), new Vector3(0.15f, 0.17f, 0.13f), Cloth * 1.08f, rng, 0.1f);
+                    b.Blob(new Vector3(0f, 0.33f, 0f), new Vector3(0.05f, 0.04f, 0.05f), DarkWood, rng, 0.1f);
+                    b.Blob(new Vector3(0.16f, 0.02f, 0.06f), new Vector3(0.07f, 0.025f, 0.06f), Color.white * 0.95f, rng, 0.2f);
+                    break;
+                default:   // something the models do not know yet: a crate
+                    b.Box(new Vector3(0f, 0.14f, 0f), new Vector3(0.28f, 0.28f, 0.28f), id, Wood);
+                    b.Box(new Vector3(0f, 0.14f, 0f), new Vector3(0.3f, 0.06f, 0.3f), id, DarkWood);
+                    break;
+            }
+            return b.ToMesh();
+        }
+
         // ---------- geometry ----------
 
         sealed class Builder
