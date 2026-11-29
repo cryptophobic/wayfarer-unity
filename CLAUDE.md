@@ -25,8 +25,9 @@ Unity-клиент тактической игры Wayfarer. Логика боя
 Референс: тактическая RPG с видом сверху под углом — сочное поле в окружении леса (деревья,
 камни, кусты, заборчики), клетки поля полупрозрачные со светлой рамкой, цветная подсветка
 клеток (оранжевая — опасность/атака), полоски здоровья над юнитами, тёплый солнечный свет
-с мягкими тенями, аккуратный интерфейс: тёмно-синие полупрозрачные панели, золотые ромбы-акценты,
-портреты очереди хода слева, карточка юнита снизу.
+с мягкими тенями. Референс — про **вид и настроение**, не образец для копирования:
+**интерфейс с него не копируем**, развиваем свой (владелец считает, что местами у нас уже
+лучше). Персонажи и окружение — свой low-poly стиль, а не аниме референса.
 
 Персонажи сейчас — KayKit Adventurers (low-poly, CC0). Окружение подбирать в том же
 low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не было разнобоя.
@@ -39,7 +40,7 @@ low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не
 
 - Unity **6000.6.11f1** (Unity Hub). Сцена боя: `Assets/Scenes/Battle.unity` → Play.
 - В бою: Пробел — пауза, ←/→ — шаг, `[` `]` — другой бой, C — свободная камера, F — полный экран.
-- Меню **Wayfarer** вверху Unity: *Apply Battle Look* (свет, туман, пост-обработка),
+- Меню **Wayfarer** вверху Unity: *Apply Look (Battle and World)* (свет, туман, пост-обработка в обеих сценах + Build Settings),
   *Create Battle Scene* (пересоздать сцену боя), *Build Unit Models*.
 
 ## Где что лежит (для Claude)
@@ -60,7 +61,7 @@ low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не
   травой и глиной (раздел «Склоны»); по бровке плато идёт крепостная стена с башнями
   (раздел «Крепостная стена», код — `FortressRim`/`BuildFortress` в `WorldView.cs`).
 - Пост-обработка: `Assets/Wayfarer/Look/BattleLook.asset` (Volume Profile), создаётся
-  меню *Apply Battle Look* (`Assets/Wayfarer/Editor/BattleLookSetup.cs`).
+  меню *Apply Look (Battle and World)* (`Assets/Wayfarer/Editor/BattleLookSetup.cs`).
 - Модели юнитов: `Assets/ThirdParty/KayKit` (люди), `Assets/ThirdParty/Quaternius` (звери, CC0).
   Сопоставление вид → модель, размер, окрас, перекраска палитры и скрытые части — в
   `Assets/Wayfarer/Animation/UnitModels.asset` (строится меню *Build Unit Models*,

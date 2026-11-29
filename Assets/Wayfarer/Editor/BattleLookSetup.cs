@@ -6,27 +6,43 @@ using UnityEngine.Rendering.Universal;
 
 namespace Wayfarer.Editor
 {
-    /// Wayfarer > Apply Battle Look: the mood of the battle scene. Warm sun, soft sky light, a light
-    /// haze in the distance and post-processing (colour, bloom, vignette) from a Volume Profile
-    /// asset. Run it again any time; it only sets things, it never deletes. The profile is created
-    /// once and then left alone, so tweaks made to it in the Inspector stay.
+    /// Wayfarer > Apply Look: the mood of the battle and the world scenes. Warm sun, soft sky light,
+    /// a haze in the distance and post-processing (colour, bloom, vignette) from one Volume Profile
+    /// asset both scenes share; also puts both scenes in the build. Run it again any time; it only
+    /// sets things, it never deletes. The profile is created once and then left alone, so tweaks
+    /// made to it in the Inspector stay.
     public static class BattleLookSetup
     {
         public const string ProfilePath = "Assets/Wayfarer/Look/BattleLook.asset";
-        const string ScenePath = "Assets/Scenes/Battle.unity";
+        const string BattleScene = "Assets/Scenes/Battle.unity";
+        const string WorldScene = "Assets/Scenes/World.unity";
 
-        [MenuItem("Wayfarer/Apply Battle Look")]
-        static void ApplyToBattleScene()
+        [MenuItem("Wayfarer/Apply Look (Battle and World)")]
+        static void ApplyToScenes()
         {
             if (!EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
-            var scene = EditorSceneManager.OpenScene(ScenePath, OpenSceneMode.Single);
+            var current = UnityEngine.SceneManagement.SceneManager.GetActiveScene().path;
+
+            var battle = EditorSceneManager.OpenScene(BattleScene, OpenSceneMode.Single);
             Apply();
-            EditorSceneManager.SaveScene(scene);
-            Debug.Log("[Wayfarer] battle look applied; press Play");
+            EditorSceneManager.SaveScene(battle);
+
+            // the world is big: the haze starts far away, and its sky stays (a gradient, not a flat colour)
+            var world = EditorSceneManager.OpenScene(WorldScene, OpenSceneMode.Single);
+            Apply(fogStart: 90f, fogEnd: 300f, keepSky: true);
+            EditorSceneManager.SaveScene(world);
+
+            EditorBuildSettings.scenes = new[]
+            {
+                new EditorBuildSettingsScene(WorldScene, true),
+                new EditorBuildSettingsScene(BattleScene, true),
+            };
+            if (!string.IsNullOrEmpty(current)) EditorSceneManager.OpenScene(current, OpenSceneMode.Single);
+            Debug.Log("[Wayfarer] look applied to Battle and World, both in the build; press Play");
         }
 
         /// Applies to the scene that is open now (BattleSceneSetup calls it on a new scene).
-        public static void Apply()
+        public static void Apply(float fogStart = 30f, float fogEnd = 90f, bool keepSky = false)
         {
             // sun: warm, from the side, so the units get shape and long-ish shadows
             foreach (var light in Object.FindObjectsByType<Light>())
@@ -50,14 +66,17 @@ namespace Wayfarer.Editor
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.Linear;
             RenderSettings.fogColor = new Color(0.74f, 0.83f, 0.86f);
-            RenderSettings.fogStartDistance = 30f;
-            RenderSettings.fogEndDistance = 90f;
+            RenderSettings.fogStartDistance = fogStart;
+            RenderSettings.fogEndDistance = fogEnd;
 
             var cam = Camera.main;
             if (cam != null)
             {
-                cam.clearFlags = CameraClearFlags.SolidColor;
-                cam.backgroundColor = RenderSettings.fogColor;
+                if (!keepSky)
+                {
+                    cam.clearFlags = CameraClearFlags.SolidColor;
+                    cam.backgroundColor = RenderSettings.fogColor;
+                }
                 var data = cam.GetUniversalAdditionalCameraData();
                 data.renderPostProcessing = true;
                 data.antialiasing = AntialiasingMode.SubpixelMorphologicalAntiAliasing;

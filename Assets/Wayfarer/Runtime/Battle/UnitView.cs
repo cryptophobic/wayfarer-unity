@@ -317,6 +317,14 @@ namespace Wayfarer.Battle
             }
         }
 
+        /// Centres of the cells the spell being held will fall on (empty when none).
+        public List<Vector3> AreaPoints()
+        {
+            var points = new List<Vector3>();
+            foreach (var c in areaCells) if (c != null) points.Add(c.transform.position);
+            return points;
+        }
+
         void HideCast()
         {
             if (area != null) Object.Destroy(area);

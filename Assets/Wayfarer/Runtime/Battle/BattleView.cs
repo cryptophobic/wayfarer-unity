@@ -44,6 +44,8 @@ namespace Wayfarer.Battle
         [SerializeField] Color spellAreaColor = new(1f, 0.38f, 0.12f, 0.5f);
         [Tooltip("Имена над бойцами (иначе только полоски здоровья и состояния вроде «слухає»).")]
         [SerializeField] bool showNames;
+        [Tooltip("Светящееся кольцо под тем, кто ходит (яркость выше 1 даёт свечение).")]
+        [ColorUsage(true, true)] [SerializeField] Color activeGlow = new(1.6f, 1.25f, 0.45f, 0.9f);
         [Tooltip("Цвет клеток в момент удара заклинания.")]
         [SerializeField] Color spellLandColor = new(1f, 0.8f, 0.25f, 0.75f);
 
@@ -98,7 +100,11 @@ namespace Wayfarer.Battle
             if (cam == null) return;
             foreach (var v in views.Values) v.FaceCamera(cam.transform.rotation);
             if (activeMarker != null && views.TryGetValue(activeId, out var active))   // follows it as it walks
-                activeMarker.position = active.Position + Vector3.up * 0.01f;
+            {
+                activeMarker.position = active.Position + Vector3.up * 0.035f;
+                activeMarker.localScale = Vector3.one * (1f + 0.06f * Mathf.Sin(Time.time * 4f));
+                activeMarker.Rotate(0f, 30f * Time.deltaTime, 0f);
+            }
         }
 
         void Keys()
@@ -251,8 +257,14 @@ namespace Wayfarer.Battle
 
             areaMat = Own(MakeTransparent(spellAreaColor));
             landMat = Own(MakeTransparent(spellLandColor));
-            activeMarker = Primitive(PrimitiveType.Cylinder, "Active", root, Vector3.zero,
-                                     new Vector3(0.95f, 0.01f, 0.95f), Own(MakeMaterial(new Color(1f, 0.9f, 0.2f))));
+            // a glowing ring under the unit whose turn it is (bright enough to bloom), pulsing in LateUpdate
+            var ring = new GameObject("Active");
+            ring.transform.SetParent(root, false);
+            ring.AddComponent<MeshFilter>().sharedMesh = Own(BattleFx.Ring(0.36f, 0.47f));
+            var ringRenderer = ring.AddComponent<MeshRenderer>();
+            ringRenderer.sharedMaterial = Own(MakeTransparent(activeGlow));
+            ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            activeMarker = ring.transform;
         }
 
         /// A boulder on every blocked cell, bigger where blocked cells crowd together, mossy now and then.
@@ -378,7 +390,11 @@ namespace Wayfarer.Battle
             switch (e.type)
             {
                 case "moved":
-                    if (u != null) yield return u.MoveTo(Record.CellCenter(e.x, e.y), T(0.22f));
+                    if (u != null)
+                    {
+                        BattleFx.Dust(root, u.Position + Vector3.up * 0.05f, Speed);
+                        yield return u.MoveTo(Record.CellCenter(e.x, e.y), T(0.22f));
+                    }
                     break;
                 case "used":
                     // a blow or a spell is shown by its "hit" / "cast"; the rest (block, challenge,
@@ -397,6 +413,10 @@ namespace Wayfarer.Battle
                         yield return u.Lunge(t.Position, T(u.Animated ? 0.4f : 0.22f), UnitAnims.ForAbility(e.ability));
                     if (t != null)
                     {
+                        var at = t.Position + Vector3.up * 0.55f;
+                        if (e.ability == "lightning") BattleFx.Lightning(root, t.Position, Speed);
+                        else if (e.ability == "fire_wave") BattleFx.Flames(root, t.Position + Vector3.up * 0.2f, Speed);
+                        else if (e.amount > 0) BattleFx.Sparks(root, at, Speed);
                         t.Hurt((int)e.amount);
                         Floater(t.Position, e.amount > 0 ? $"−{e.amount:0}" : "0",
                                 e.amount > 0 ? new Color(1f, 0.25f, 0.2f) : Color.white);
@@ -407,6 +427,7 @@ namespace Wayfarer.Battle
                     if (u != null)
                     {
                         shielded.Add(e.unit);
+                        BattleFx.ShieldSparks(root, u.Position + Vector3.up * 0.6f, Speed);
                         u.Soak((int)e.amount);
                         Floater(u.Position + Vector3.up * 0.4f, $"щит −{e.amount:0}", new Color(0.4f, 0.7f, 1f));
                     }
@@ -442,18 +463,37 @@ namespace Wayfarer.Battle
                     {
                         u.LookAt(Record.CellCenter(e.x, e.y));
                         u.Play(UnitAnims.SpellRaise);
+                        BattleFx.Glitter(root, u.Position + Vector3.up * 1.1f,
+                                         e.ability == "fire_wave" ? new Color(1f, 0.6f, 0.2f) :
+                                         e.ability == "lightning" ? new Color(0.6f, 0.8f, 1f) : new Color(1f, 0.9f, 0.5f), Speed);
                         u.ShowCast(Record, e.ability, e.x, e.y);
                     }
                     yield return Wait(T(u != null && u.Animated ? 0.5f : 0.3f));
                     break;
                 case "landed":
-                    if (u != null) { u.Play(UnitAnims.SpellShoot); yield return u.Land(landMat, T(0.35f)); }
+                    if (u != null)
+                    {
+                        u.Play(UnitAnims.SpellShoot);
+                        foreach (var p in u.AreaPoints())   // the spell bursts on every cell it covers
+                            if (e.ability == "lightning") BattleFx.Lightning(root, p, Speed);
+                            else BattleFx.Flames(root, p, Speed);
+                        yield return u.Land(landMat, T(0.35f));
+                    }
                     break;
                 case "died":
-                    if (u != null) yield return u.Fall(T(u.Animated ? 0.7f : 0.4f));
+                    if (u != null)
+                    {
+                        yield return u.Fall(T(u.Animated ? 0.7f : 0.4f));
+                        BattleFx.Smoke(root, u.Position + Vector3.up * 0.2f, Speed);
+                    }
                     break;
                 case "yielded":
-                    if (u != null) { Floater(u.Position, "здається", Color.white); yield return u.Leave(T(0.6f)); }
+                    if (u != null)
+                    {
+                        Floater(u.Position, "здається", Color.white);
+                        BattleFx.Dust(root, u.Position + Vector3.up * 0.05f, Speed);
+                        yield return u.Leave(T(0.6f));
+                    }
                     break;
                 case "ended":
                     break;
