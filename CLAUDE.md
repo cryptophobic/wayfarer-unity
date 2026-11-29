@@ -35,6 +35,8 @@ low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не
 ## Планы
 
 - Персонажи (перекраска палитры KayKit, аксессуары, Humanoid, Meshy): `docs/characters-plan.md`.
+- Исследование мира (герой ходит, диалоги, предметы; логика из Python): `docs/exploration-plan.md`.
+- Отложенное (производительность большой карты, заглушки): `docs/backlog.md`.
 
 ## Как запускать
 
