@@ -5,7 +5,6 @@
   геймплей исследования мира: грузить ближние биомы/регионы, выгружать дальние (стриминг
   по регионам), упрощать дальние модели (LOD), объединять меши.
 - **Стойка зверей и людей на крутых склонах** (см. `docs/characters-plan.md`).
-- **Препятствия на проходах** — красные кубы-заглушки (`WorldView.BuildMarkers`): нужны
-  модели по видам из генератора (`worldgen/rules.py`: fallen tree, bramble thicket, giant
-  cobweb, dark tunnel, roaring bonfire, hungry troll, rockfall, sheer cliff, sleeping giant,
-  greedy guard, locked gate). Столбики дверей (коричневые/фиолетовые) — тоже заглушки.
+- **Столбики проходов** (коричневые/фиолетовые) — ещё заглушки (`WorldView.BuildMarkers`).
+- **Препятствия**: модели грубые, из примитивов (`PropMesher.BuildObstacle`); тролля и великана
+  при случае заменить настоящими моделями (например Quaternius Ultimate Monsters).

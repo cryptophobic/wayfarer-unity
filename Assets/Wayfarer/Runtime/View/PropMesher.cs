@@ -551,6 +551,147 @@ namespace Wayfarer.View
             return b.ToMesh();
         }
 
+        // ---------- obstacles ----------
+
+        static readonly Color Bark = new(0.42f, 0.29f, 0.18f), Foliage = new(0.30f, 0.52f, 0.22f), Thorn = new(0.20f, 0.30f, 0.14f),
+                              Berry = new(0.62f, 0.10f, 0.16f), Web = new(0.93f, 0.93f, 0.90f), Stone = new(0.56f, 0.55f, 0.52f),
+                              Dark = new(0.06f, 0.06f, 0.07f), TrollSkin = new(0.48f, 0.60f, 0.36f), GiantSkin = new(0.92f, 0.72f, 0.58f),
+                              Tunic = new(0.40f, 0.30f, 0.50f), Ember = new(1f, 0.82f, 0.30f);
+
+        /// A rough low-poly model of a passage obstacle (the generator's names: "fallen tree",
+        /// "hungry troll"...), standing at the origin on y = 0, across the passage along x (about two
+        /// tiles wide). An unknown name gets a pile of crates.
+        public static Mesh BuildObstacle(string name, int seed, ColorAtlas atlas)
+        {
+            var b = new Builder(atlas);
+            var rng = new System.Random(seed);
+            float R() => (float)rng.NextDouble();
+            var id = Quaternion.identity;
+            var alongX = Quaternion.Euler(0f, 0f, -90f);   // a post lying along +x
+            switch (name)
+            {
+                case "fallen tree":
+                    b.Prism(new Vector3(-1.1f, 0.18f, 0f), alongX, 8, 0.2f, 0.15f, 2.3f, Bark);
+                    b.Blob(new Vector3(-1.15f, 0.25f, 0f), new Vector3(0.18f, 0.35f, 0.35f), Bark * 0.85f, rng, 0.35f);   // roots
+                    b.Prism(new Vector3(0.3f, 0.3f, 0f), Quaternion.Euler(40f, 0f, -50f), 5, 0.06f, 0.03f, 0.6f, Bark);
+                    b.Prism(new Vector3(0.7f, 0.25f, 0f), Quaternion.Euler(-35f, 0f, -60f), 5, 0.05f, 0.03f, 0.5f, Bark);
+                    b.Blob(new Vector3(1.25f, 0.4f, 0.1f), new Vector3(0.45f, 0.35f, 0.45f), Foliage, rng);
+                    b.Blob(new Vector3(0.9f, 0.55f, -0.25f), new Vector3(0.3f, 0.25f, 0.3f), Foliage * 0.9f, rng);
+                    break;
+                case "bramble thicket":
+                    for (int i = 0; i < 6; i++)
+                    {
+                        var c = new Vector3(-0.9f + i * 0.36f, 0.3f + R() * 0.15f, (R() - 0.5f) * 0.4f);
+                        b.Blob(c, new Vector3(0.35f, 0.32f + R() * 0.12f, 0.35f), Thorn * (0.9f + 0.2f * R()), rng, 0.3f);
+                        for (int k = 0; k < 3; k++)   // thorns
+                        {
+                            var dir = Quaternion.Euler(R() * 360f, R() * 360f, 0f);
+                            b.Cone(c + dir * Vector3.up * 0.25f, dir, 4, 0.03f, 0f, 0.14f, new Color(0.45f, 0.38f, 0.25f));
+                        }
+                        if (R() < 0.6f) b.Blob(c + new Vector3(0.15f, 0.2f, 0.2f), Vector3.one * 0.04f, Berry, rng, 0.1f);
+                    }
+                    break;
+                case "giant cobweb":
+                {
+                    b.Prism(new Vector3(-1f, 0f, 0f), id, 5, 0.07f, 0.05f, 1.8f, Bark);
+                    b.Prism(new Vector3(1f, 0f, 0f), id, 5, 0.07f, 0.05f, 1.8f, Bark);
+                    var hub = new Vector3(0f, 0.95f, 0f);
+                    for (int i = 0; i < 8; i++)   // spokes
+                    {
+                        float a = i * Mathf.PI / 4f;
+                        var d = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
+                        b.Box(hub + d * 0.45f, new Vector3(0.9f, 0.015f, 0.015f), Quaternion.Euler(0f, 0f, a * Mathf.Rad2Deg), Web);
+                    }
+                    foreach (float r in new[] { 0.25f, 0.5f, 0.75f })   // rings, as straight threads between spokes
+                        for (int i = 0; i < 8; i++)
+                        {
+                            float a0 = i * Mathf.PI / 4f, a1 = (i + 1) * Mathf.PI / 4f;
+                            var p0 = hub + new Vector3(Mathf.Cos(a0), Mathf.Sin(a0), 0f) * r;
+                            var p1 = hub + new Vector3(Mathf.Cos(a1), Mathf.Sin(a1), 0f) * r;
+                            var d = p1 - p0;
+                            b.Box((p0 + p1) / 2f, new Vector3(d.magnitude, 0.012f, 0.012f),
+                                  Quaternion.Euler(0f, 0f, Mathf.Atan2(d.y, d.x) * Mathf.Rad2Deg), Web);
+                        }
+                    b.Blob(hub + new Vector3(0.2f, 0.15f, -0.03f), new Vector3(0.09f, 0.07f, 0.07f), Dark, rng, 0.1f);   // the spider
+                    break;
+                }
+                case "dark tunnel":
+                    b.Box(new Vector3(-0.8f, 0.7f, 0f), new Vector3(0.4f, 1.4f, 0.6f), Quaternion.Euler(0f, 0f, 4f), Stone);
+                    b.Box(new Vector3(0.8f, 0.7f, 0f), new Vector3(0.4f, 1.4f, 0.6f), Quaternion.Euler(0f, 0f, -4f), Stone * 0.95f);
+                    b.Box(new Vector3(0f, 1.5f, 0f), new Vector3(2.1f, 0.35f, 0.7f), id, Stone * 0.9f);
+                    b.Box(new Vector3(0f, 0.65f, 0.2f), new Vector3(1.25f, 1.3f, 0.1f), id, Dark);   // the black mouth
+                    for (int i = 0; i < 4; i++)
+                        b.Blob(new Vector3(-1.1f + i * 0.73f, 1.75f, (R() - 0.5f) * 0.3f), new Vector3(0.35f, 0.25f, 0.35f), Stone, rng, 0.3f);
+                    break;
+                case "roaring bonfire":
+                    for (int i = 0; i < 8; i++)   // a ring of stones
+                    {
+                        float a = i * Mathf.PI / 4f;
+                        b.Blob(new Vector3(Mathf.Cos(a) * 0.55f, 0.08f, Mathf.Sin(a) * 0.55f), new Vector3(0.13f, 0.1f, 0.13f), Stone, rng, 0.3f);
+                    }
+                    for (int i = 0; i < 4; i++)   // logs leaning together
+                        b.Prism(new Vector3(Mathf.Cos(i * 1.57f) * 0.4f, 0f, Mathf.Sin(i * 1.57f) * 0.4f),
+                                Quaternion.Euler(0f, -i * 90f, 0f) * Quaternion.Euler(0f, 0f, 45f), 5, 0.06f, 0.05f, 0.6f, Bark);
+                    b.Cone(Vector3.zero, id, 6, 0.4f, 0.1f, 1.2f, Flame);
+                    b.Cone(new Vector3(0.12f, 0f, 0.05f), Quaternion.Euler(0f, 30f, 0f), 5, 0.25f, 0.2f, 1.45f, Ember);
+                    b.Cone(new Vector3(-0.15f, 0f, -0.05f), Quaternion.Euler(0f, 60f, 0f), 5, 0.2f, 0.15f, 0.95f, Ember);
+                    break;
+                case "hungry troll":   // sitting across the road, hands on the belly, a club by its side
+                    b.Blob(new Vector3(0f, 0.65f, 0f), new Vector3(0.62f, 0.6f, 0.5f), TrollSkin, rng, 0.08f);
+                    b.Blob(new Vector3(0f, 1.4f, 0.05f), new Vector3(0.32f, 0.3f, 0.3f), TrollSkin * 1.05f, rng, 0.1f);
+                    b.Blob(new Vector3(0f, 1.36f, -0.28f), new Vector3(0.1f, 0.12f, 0.12f), TrollSkin * 0.9f, rng, 0.1f);   // the nose
+                    b.Box(new Vector3(-0.11f, 1.5f, -0.24f), new Vector3(0.06f, 0.05f, 0.02f), id, Dark);
+                    b.Box(new Vector3(0.11f, 1.5f, -0.24f), new Vector3(0.06f, 0.05f, 0.02f), id, Dark);
+                    b.Blob(new Vector3(-0.75f, 0.6f, -0.1f), new Vector3(0.18f, 0.45f, 0.18f), TrollSkin * 0.95f, rng, 0.1f);   // arms
+                    b.Blob(new Vector3(0.75f, 0.6f, -0.1f), new Vector3(0.18f, 0.45f, 0.18f), TrollSkin * 0.95f, rng, 0.1f);
+                    b.Blob(new Vector3(-0.35f, 0.18f, -0.45f), new Vector3(0.22f, 0.18f, 0.3f), TrollSkin * 0.9f, rng, 0.1f);  // feet
+                    b.Blob(new Vector3(0.35f, 0.18f, -0.45f), new Vector3(0.22f, 0.18f, 0.3f), TrollSkin * 0.9f, rng, 0.1f);
+                    b.Box(new Vector3(0f, 0.45f, -0.05f), new Vector3(1.0f, 0.25f, 0.85f), id, new Color(0.45f, 0.33f, 0.2f));   // loincloth
+                    b.Prism(new Vector3(1.1f, 0.12f, 0.2f), Quaternion.Euler(0f, 20f, -80f), 6, 0.08f, 0.16f, 0.9f, Bark);   // club
+                    break;
+                case "rockfall":
+                    for (int i = 0; i < 9; i++)
+                    {
+                        float x = -0.9f + R() * 1.8f, s = 0.2f + R() * 0.3f;
+                        b.Blob(new Vector3(x, s * (0.5f + (1f - Mathf.Abs(x)) * 1.2f), (R() - 0.5f) * 0.6f), new Vector3(s, s * 0.8f, s), Stone * (0.85f + 0.25f * R()), rng, 0.35f);
+                    }
+                    break;
+                case "sheer cliff":
+                    for (int i = 0; i < 5; i++)
+                    {
+                        float h = 1.4f + R() * 0.9f;
+                        b.Blob(new Vector3(-1f + i * 0.5f, h * 0.5f, (R() - 0.5f) * 0.2f), new Vector3(0.35f, h * 0.55f, 0.4f), Stone * (0.85f + 0.2f * R()), rng, 0.25f);
+                    }
+                    break;
+                case "sleeping giant":   // lying along the road block, snoring
+                    b.Blob(new Vector3(0f, 0.4f, 0f), new Vector3(0.85f, 0.38f, 0.45f), Tunic, rng, 0.08f);
+                    b.Blob(new Vector3(-1.1f, 0.38f, 0f), new Vector3(0.32f, 0.3f, 0.3f), GiantSkin, rng, 0.08f);
+                    b.Blob(new Vector3(-1.15f, 0.62f, 0f), new Vector3(0.3f, 0.12f, 0.3f), Bark, rng, 0.15f);   // hair
+                    b.Blob(new Vector3(-1.3f, 0.3f, 0f), new Vector3(0.12f, 0.14f, 0.18f), GiantSkin * 0.95f, rng, 0.1f);   // nose up
+                    b.Blob(new Vector3(0.95f, 0.22f, 0.18f), new Vector3(0.35f, 0.18f, 0.15f), new Color(0.35f, 0.3f, 0.45f), rng, 0.1f);   // legs
+                    b.Blob(new Vector3(0.95f, 0.22f, -0.18f), new Vector3(0.35f, 0.18f, 0.15f), new Color(0.35f, 0.3f, 0.45f), rng, 0.1f);
+                    b.Blob(new Vector3(1.35f, 0.3f, 0.2f), new Vector3(0.12f, 0.2f, 0.1f), Bark, rng, 0.1f);   // boots
+                    b.Blob(new Vector3(1.35f, 0.3f, -0.2f), new Vector3(0.12f, 0.2f, 0.1f), Bark, rng, 0.1f);
+                    b.Blob(new Vector3(0.05f, 0.8f, 0f), new Vector3(0.28f, 0.12f, 0.2f), GiantSkin, rng, 0.1f);   // hands on the belly
+                    break;
+                case "locked gate":
+                    b.Prism(new Vector3(-1.05f, 0f, 0f), id, 6, 0.1f, 0.09f, 1.5f, Bark);
+                    b.Prism(new Vector3(1.05f, 0f, 0f), id, 6, 0.1f, 0.09f, 1.5f, Bark);
+                    for (int i = 0; i < 7; i++)   // planks
+                        b.Box(new Vector3(-0.9f + i * 0.3f, 0.65f, 0f), new Vector3(0.26f, 1.2f + (i % 2) * 0.08f, 0.06f), id, Wood * (0.92f + 0.12f * R()));
+                    foreach (float y in new[] { 0.3f, 1.0f })
+                        b.Box(new Vector3(0f, y, -0.05f), new Vector3(2.05f, 0.12f, 0.05f), id, DarkWood);
+                    b.Box(new Vector3(0f, 0.65f, -0.07f), new Vector3(0.14f, 0.16f, 0.06f), id, Gold);   // the lock
+                    b.Box(new Vector3(0f, 0.76f, -0.07f), new Vector3(0.08f, 0.08f, 0.03f), id, Iron);
+                    break;
+                default:
+                    b.Box(new Vector3(-0.4f, 0.25f, 0f), new Vector3(0.5f, 0.5f, 0.5f), Quaternion.Euler(0f, 8f, 0f), Wood);
+                    b.Box(new Vector3(0.3f, 0.2f, 0.1f), new Vector3(0.4f, 0.4f, 0.4f), Quaternion.Euler(0f, -12f, 0f), Wood * 0.9f);
+                    break;
+            }
+            return b.ToMesh();
+        }
+
         // ---------- geometry ----------
 
         sealed class Builder

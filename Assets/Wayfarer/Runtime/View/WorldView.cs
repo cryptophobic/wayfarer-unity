@@ -141,6 +141,10 @@ namespace Wayfarer.View
         [Tooltip("Сколько там леса (0 — одни поля, 1 — сплошной лес).")]
         [Range(0f, 1f)] [SerializeField] float outskirtsForest = 0.45f;
 
+        [Header("Препятствия")]
+        [Tooltip("Размер препятствий на проходах (тролль, завал, ворота...).")]
+        [Range(0.3f, 2f)] [SerializeField] float obstacleScale = 0.9f;
+
         [Header("Предметы")]
         [Tooltip("Размер предметов (ключ, ведро, яблоко...).")]
         [Range(0.3f, 3f)] [SerializeField] float itemScale = 1.2f;
@@ -855,7 +859,7 @@ namespace Wayfarer.View
 
             var doorMat = Own(MakeMaterial(new Color(0.55f, 0.35f, 0.15f)));
             var shortcutMat = Own(MakeMaterial(new Color(0.55f, 0.3f, 0.75f)));
-            var obstacleMat = Own(MakeMaterial(new Color(0.85f, 0.2f, 0.15f)));
+            obstacleAtlas = null;   // a rebuild starts over (the old material and mesh went with Clear)
             var npcMat = Own(MakeMaterial(new Color(0.2f, 0.6f, 0.95f)));
             var spawnMat = Own(MakeMaterial(new Color(0.2f, 0.95f, 0.4f)));
             var goalMat = Own(MakeMaterial(new Color(1f, 0.75f, 0.2f)));
@@ -877,9 +881,9 @@ namespace Wayfarer.View
                     var off = horizontalWall ? new Vector3(s * 1.1f, 0.8f, 0) : new Vector3(0, 0.8f, s * 1.1f);
                     Primitive(PrimitiveType.Cube, "post", g, c + off, new Vector3(0.2f, 1.6f, 0.2f), frame);
                 }
-                if (d.HasObstacle)
-                    Primitive(PrimitiveType.Cube, d.Obstacle, g, c + Vector3.up * 0.6f, new Vector3(1.8f, 1.2f, 1.8f), obstacleMat);
+                if (d.HasObstacle) BuildObstacle(d, g, c, horizontalWall);
             }
+            if (obstacleAtlas != null) obstacleMat.SetTexture(BaseMapId, Own(obstacleAtlas.ToTexture()));
             BuildItems(markers);
             foreach (var n in w.Npcs)
             {
@@ -906,6 +910,57 @@ namespace Wayfarer.View
                 w.ToWorld(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f, Surface(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), spawnMat);
             Primitive(PrimitiveType.Cylinder, "Goal", markers,
                 w.ToWorld(w.Goal.x + 0.5f, w.Goal.y + 0.5f, Surface(w.Goal.x + 0.5f, w.Goal.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), goalMat);
+        }
+
+        // ---------- obstacles ----------
+
+        ColorAtlas obstacleAtlas;
+        Material obstacleMat, obstacleRingMat;
+        Mesh obstacleRing;
+
+        /// The obstacle blocking a passage: a rough model across the passage (the greedy guard is a
+        /// KayKit knight) and a red-orange ring under it, to stand out on the map.
+        void BuildObstacle(Door d, Transform parent, Vector3 at, bool wallAlongX)
+        {
+            if (obstacleAtlas == null)
+            {
+                obstacleAtlas = new ColorAtlas();
+                obstacleMat = Own(MakeMaterial(Color.white));
+                obstacleRing = Own(Battle.BattleFx.Ring(1.05f, 1.25f));
+                obstacleRingMat = Own(Battle.BattleView.MakeTransparent(new Color(1f, 0.35f, 0.12f, 0.6f)));
+            }
+            var across = Quaternion.Euler(0f, wallAlongX ? 0f : 90f, 0f);   // models are built across x
+            var go = new GameObject($"Obstacle {d.Obstacle}");
+            go.transform.SetParent(parent, false);
+            go.transform.SetPositionAndRotation(at, across);
+            go.transform.localScale = Vector3.one * obstacleScale;
+
+            var guard = d.Obstacle == "greedy guard" && people != null ? people.For("knight") : null;
+            if (guard != null && guard.controller != null)
+            {
+                var knight = Instantiate(guard.model, go.transform, false).transform;
+                knight.name = "Guard";
+                Battle.UnitModels.Dress(knight, guard, d.Id);
+                Battle.UnitModels.KeepProps(knight, guard.props);
+                knight.localScale *= peopleScale / obstacleScale * 1.1f;
+                knight.localRotation = Quaternion.Euler(0f, 180f, 0f) * knight.localRotation;   // facing the road
+                if (!knight.TryGetComponent<Animator>(out var animator)) animator = knight.gameObject.AddComponent<Animator>();
+                animator.runtimeAnimatorController = guard.controller;
+                animator.applyRootMotion = false;
+            }
+            else
+            {
+                go.AddComponent<MeshFilter>().sharedMesh = Own(PropMesher.BuildObstacle(d.Obstacle, d.Id * 31 + World.Seed, obstacleAtlas));
+                go.AddComponent<MeshRenderer>().sharedMaterial = obstacleMat;   // its atlas texture is set once all are built
+            }
+
+            var ring = new GameObject("Ring");
+            ring.transform.SetParent(go.transform, false);
+            ring.transform.localPosition = Vector3.up * 0.03f;
+            ring.AddComponent<MeshFilter>().sharedMesh = obstacleRing;
+            var mr = ring.AddComponent<MeshRenderer>();
+            mr.sharedMaterial = obstacleRingMat;
+            mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
 
         // ---------- items ----------
