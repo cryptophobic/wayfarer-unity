@@ -32,6 +32,8 @@ namespace Wayfarer.Battle
             public Swatch[] swatches = Array.Empty<Swatch>();
             [Tooltip("Части модели, которые спрятать (например Barbarian_Hat, Rogue_Cape)")]
             public string[] hide = Array.Empty<string>();
+            [Tooltip("Что надеть или дать в руки (в мире): straw hat, veil hat, crook, pitchfork, net, basket, quiver, lantern")]
+            public string[] accessories = Array.Empty<string>();
         }
 
         /// One colour strip of a KayKit palette texture (8 columns x 4 rows, numbered from the top left)

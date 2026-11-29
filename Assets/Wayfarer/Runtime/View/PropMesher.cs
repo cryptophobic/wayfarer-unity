@@ -692,6 +692,97 @@ namespace Wayfarer.View
             return b.ToMesh();
         }
 
+        // ---------- accessories ----------
+
+        static readonly Color Straw = new(0.90f, 0.78f, 0.45f), Veil = new(0.93f, 0.91f, 0.86f), Netting = new(0.70f, 0.70f, 0.66f),
+                              Leather = new(0.46f, 0.30f, 0.18f), Feather = new(0.95f, 0.95f, 0.92f);
+
+        /// Something a person wears or carries (see UnitModels.Entry.accessories), built at the
+        /// origin, its front toward +z. size: for hats the width of the head, for the rest the height
+        /// of the person; held things stand on y = 0 and go up, a hat's brim lies on y = 0.
+        public static Mesh BuildAccessory(string kind, float size, ColorAtlas atlas)
+        {
+            var b = new Builder(atlas);
+            var rng = new System.Random(kind.GetHashCode());
+            var id = Quaternion.identity;
+            float s = size;
+            switch (kind)
+            {
+                case "straw hat":
+                case "veil hat":
+                {
+                    var c = kind == "straw hat" ? Straw : Veil;
+                    b.Disc(Vector3.zero, 0.78f * s, 14, c);
+                    b.Disc(Vector3.down * 0.004f * s, 0.78f * s, 14, c * 0.85f, down: true);   // the brim seen from below
+                    b.Prism(Vector3.zero, id, 12, 0.46f * s, 0.4f * s, 0.32f * s, c);
+                    b.Disc(Vector3.up * 0.32f * s, 0.4f * s, 12, c);
+                    b.Prism(Vector3.up * 0.02f * s, id, 12, 0.465f * s, 0.46f * s, 0.07f * s, Leather);
+                    if (kind == "veil hat")   // a veil of thin strips, open at the front for the face
+                        for (int i = 0; i < 16; i++)
+                        {
+                            float a = i * Mathf.PI * 2f / 16f;
+                            if (Mathf.Abs(Mathf.DeltaAngle(a * Mathf.Rad2Deg, 90f)) < 45f) continue;   // +z is the front
+                            var d = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                            b.Box(d * 0.62f * s + Vector3.down * 0.3f * s, new Vector3(0.05f * s, 0.6f * s, 0.01f * s),
+                                  Quaternion.LookRotation(d), Netting);
+                        }
+                    break;
+                }
+                case "crook":   // a shepherd's staff with a hook
+                {
+                    b.Prism(Vector3.zero, id, 6, 0.022f * s, 0.02f * s, 1.0f * s, Wood);
+                    var top = Vector3.up * 1.0f * s;
+                    for (int i = 0; i <= 8; i++)
+                    {
+                        float a = Mathf.PI * i / 8f;   // over the top and down at the front
+                        var p = top + new Vector3(0f, Mathf.Sin(a) * 0.09f * s, (1f - Mathf.Cos(a)) * 0.09f * s);
+                        b.Box(p, Vector3.one * 0.04f * s, Quaternion.Euler(-a * Mathf.Rad2Deg, 0f, 0f), Wood);
+                    }
+                    break;
+                }
+                case "pitchfork":
+                    b.Prism(Vector3.zero, id, 6, 0.02f * s, 0.02f * s, 0.95f * s, Wood);
+                    b.Box(Vector3.up * 0.95f * s, new Vector3(0.18f * s, 0.03f * s, 0.03f * s), id, Iron);
+                    for (int i = -1; i <= 1; i++)
+                        b.Prism(new Vector3(i * 0.08f * s, 0.95f * s, 0f), id, 4, 0.012f * s, 0.006f * s, 0.16f * s, Iron);
+                    break;
+                case "net":   // a frog catcher's net on a pole
+                {
+                    b.Prism(Vector3.zero, id, 6, 0.018f * s, 0.016f * s, 0.95f * s, LightWood);
+                    var hoop = Vector3.up * 1.05f * s;
+                    for (int i = 0; i < 12; i++)
+                    {
+                        float a = i * Mathf.PI * 2f / 12f;
+                        var d = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
+                        b.Box(hoop + d * 0.11f * s, new Vector3(0.03f * s, 0.06f * s, 0.02f * s), Quaternion.Euler(0f, 0f, a * Mathf.Rad2Deg), LightWood);
+                    }
+                    b.Cone(hoop + Vector3.back * 0.02f * s, Quaternion.Euler(-90f, 0f, 0f), 10, 0.1f * s, 0f, 0.18f * s, Veil * 0.9f);
+                    break;
+                }
+                case "basket":
+                    b.Prism(Vector3.zero, id, 10, 0.08f * s, 0.1f * s, 0.1f * s, Straw * 0.85f);
+                    b.Disc(Vector3.up * 0.095f * s, 0.095f * s, 10, new Color(0.85f, 0.2f, 0.15f));   // apples inside
+                    for (int i = 0; i <= 8; i++)
+                    {
+                        float a = Mathf.PI * i / 8f;
+                        b.Box(new Vector3(Mathf.Cos(a) * 0.1f * s, 0.1f * s + Mathf.Sin(a) * 0.1f * s, 0f), Vector3.one * 0.02f * s, id, Straw * 0.75f);
+                    }
+                    break;
+                case "quiver":   // on the back, arrows sticking out
+                    b.Prism(Vector3.zero, id, 8, 0.055f * s, 0.06f * s, 0.32f * s, Leather);
+                    for (int i = 0; i < 4; i++)
+                    {
+                        var p = new Vector3((i % 2 - 0.5f) * 0.05f * s, 0.3f * s, (i / 2 - 0.5f) * 0.05f * s);
+                        b.Prism(p, id, 4, 0.006f * s, 0.006f * s, 0.14f * s, LightWood);
+                        b.Box(p + Vector3.up * 0.13f * s, new Vector3(0.03f * s, 0.05f * s, 0.005f * s), Quaternion.Euler(0f, i * 45f, 0f), Feather);
+                    }
+                    break;
+                default:
+                    return null;
+            }
+            return b.ToMesh();
+        }
+
         // ---------- geometry ----------
 
         sealed class Builder
@@ -752,9 +843,10 @@ namespace Wayfarer.View
             }
 
             /// A flat n-gon facing up (the tower's top).
-            public void Disc(Vector3 center, float r, int n, Color color)
+            /// down: facing down instead (the underside of a hat's brim).
+            public void Disc(Vector3 center, float r, int n, Color color, bool down = false)
             {
-                var below = center + Vector3.down;
+                var below = center + (down ? Vector3.up : Vector3.down);
                 for (int i = 0; i < n; i++)
                 {
                     float a0 = i * Mathf.PI * 2f / n, a1 = (i + 1) * Mathf.PI * 2f / n;

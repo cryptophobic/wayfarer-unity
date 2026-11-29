@@ -860,6 +860,7 @@ namespace Wayfarer.View
             var doorMat = Own(MakeMaterial(new Color(0.55f, 0.35f, 0.15f)));
             var shortcutMat = Own(MakeMaterial(new Color(0.55f, 0.3f, 0.75f)));
             obstacleAtlas = null;   // a rebuild starts over (the old material and mesh went with Clear)
+            accessoryAtlas = null;
             var npcMat = Own(MakeMaterial(new Color(0.2f, 0.6f, 0.95f)));
             var spawnMat = Own(MakeMaterial(new Color(0.2f, 0.95f, 0.4f)));
             var goalMat = Own(MakeMaterial(new Color(1f, 0.75f, 0.2f)));
@@ -904,7 +905,9 @@ namespace Wayfarer.View
                 animator.runtimeAnimatorController = entry.controller;   // starts in Idle
                 animator.applyRootMotion = false;
                 animator.Update(Hash01(n.Tile.y, n.Tile.x) * 2f);        // not everyone breathes in step
+                Accessorize(person, entry);                               // in the pose, so things sit right
             }
+            if (accessoryAtlas != null) accessoryMat.SetTexture(BaseMapId, Own(accessoryAtlas.ToTexture()));
             if (animals) BuildAnimals(markers);
             Primitive(PrimitiveType.Cylinder, "Spawn", markers,
                 w.ToWorld(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f, Surface(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), spawnMat);
@@ -961,6 +964,159 @@ namespace Wayfarer.View
             var mr = ring.AddComponent<MeshRenderer>();
             mr.sharedMaterial = obstacleRingMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        // ---------- accessories ----------
+
+        ColorAtlas accessoryAtlas;
+        Material accessoryMat;
+
+        /// Hats on heads, staffs and nets in the right hand, a basket or a lantern in the left, a
+        /// quiver on the back: placed by the person's pose and parts in the world, then attached to
+        /// the bone, so they move with it whatever way the bones are turned inside the model.
+        void Accessorize(Transform person, Battle.UnitModels.Entry entry)
+        {
+            if (entry.accessories == null || entry.accessories.Length == 0) return;
+            if (accessoryAtlas == null)
+            {
+                accessoryAtlas = new ColorAtlas();
+                accessoryMat = Own(MakeMaterial(Color.white));
+            }
+            // measure the posed meshes (a skinned renderer's bounds lag behind its pose)
+            var renderers = person.GetComponentsInChildren<Renderer>();
+            if (renderers.Length == 0) return;
+            Renderer Part(string suffix)
+            {
+                foreach (var r in renderers) if (r.name.EndsWith(suffix)) return r;
+                return null;
+            }
+            float low = float.MaxValue, high = float.MinValue;
+            foreach (var r in renderers)
+                foreach (var v in Posed(r)) { low = Mathf.Min(low, v.y); high = Mathf.Max(high, v.y); }
+            float height = high - low;
+            Renderer head = null;
+            foreach (var r in renderers) if (r.name.Contains("Head")) head = r;
+            var bones = person.GetComponentsInChildren<Transform>();
+            Transform NearestHand(Vector3 p)   // the hand bone closest to a point, to follow the arm
+            {
+                Transform best = person;
+                float d = float.MaxValue;
+                foreach (var t in bones)
+                    if (t.name.StartsWith("hand") && !t.name.Contains("IK") && (t.position - p).sqrMagnitude < d)
+                    {
+                        d = (t.position - p).sqrMagnitude;
+                        best = t;
+                    }
+                return best;
+            }
+            Transform Bone(string name)
+            {
+                foreach (var t in bones) if (t.name == name) return t;
+                return person;
+            }
+            /// The fist: the middle of the lowest part of an arm's mesh in the current pose.
+            Vector3? Fist(string arm)
+            {
+                var r = Part(arm);
+                if (r == null) return null;
+                var vs = Posed(r);
+                float min = float.MaxValue, max = float.MinValue;
+                foreach (var v in vs) { min = Mathf.Min(min, v.y); max = Mathf.Max(max, v.y); }
+                var sum = Vector3.zero;
+                int n = 0;
+                foreach (var v in vs) if (v.y < min + (max - min) * 0.2f) { sum += v; n++; }
+                return n > 0 ? sum / n : null;
+            }
+            var facing = Quaternion.LookRotation(person.forward, Vector3.up);
+
+            foreach (var thing in entry.accessories)
+            {
+                Transform bone;
+                Vector3 at;
+                var turn = facing;
+                Mesh mesh;
+                switch (thing)
+                {
+                    case "straw hat":
+                    case "veil hat":
+                        if (head == null) continue;
+                        bone = Bone("head");
+                        var hb = PosedBounds(head);
+                        mesh = PropMesher.BuildAccessory(thing, Mathf.Max(hb.size.x, hb.size.z), accessoryAtlas);
+                        at = new Vector3(hb.center.x, hb.max.y - hb.size.y * 0.3f, hb.center.z);
+                        break;
+                    case "crook":
+                    case "pitchfork":
+                    case "net":
+                    {
+                        // upright through the right fist, gripped a little below its middle
+                        var fist = Fist("ArmRight");
+                        if (fist == null) continue;
+                        bone = NearestHand(fist.Value);
+                        mesh = PropMesher.BuildAccessory(thing, height, accessoryAtlas);
+                        at = fist.Value - Vector3.up * height * 0.4f;
+                        break;
+                    }
+                    case "basket":
+                    case "lantern":
+                    {
+                        // hanging from the left fist by its handle
+                        var fist = Fist("ArmLeft");
+                        if (fist == null) continue;
+                        bone = NearestHand(fist.Value);
+                        mesh = thing == "lantern" ? PropMesher.BuildItem("lantern", 0, accessoryAtlas)
+                                                  : PropMesher.BuildAccessory(thing, height, accessoryAtlas);
+                        at = fist.Value - Vector3.up * height * (thing == "lantern" ? 0.27f : 0.2f);
+                        break;
+                    }
+                    case "quiver":
+                        bone = Bone("chest");
+                        mesh = PropMesher.BuildAccessory(thing, height, accessoryAtlas);
+                        at = bone.position - person.forward * height * 0.13f - Vector3.up * height * 0.12f;
+                        turn = facing * Quaternion.Euler(0f, 0f, 25f);
+                        break;
+                    default:
+                        continue;
+                }
+                if (mesh == null) continue;
+                var go = new GameObject(thing);
+                go.transform.SetPositionAndRotation(at, turn);
+                if (thing == "lantern") go.transform.localScale = Vector3.one * height * 0.28f / 0.33f;   // the item model is 0.33 tall
+                go.AddComponent<MeshFilter>().sharedMesh = Own(mesh);
+                go.AddComponent<MeshRenderer>().sharedMaterial = accessoryMat;
+                go.transform.SetParent(bone, true);   // keeps where it was put, then follows the bone
+            }
+        }
+
+        /// A renderer's vertices in the world as it is posed now (a skinned mesh is baked first).
+        static Vector3[] Posed(Renderer r)
+        {
+            if (r is SkinnedMeshRenderer s)
+            {
+                var baked = new Mesh();
+                s.BakeMesh(baked, true);
+                var toWorld = Matrix4x4.TRS(s.transform.position, s.transform.rotation, Vector3.one);
+                var vs = baked.vertices;
+                for (int i = 0; i < vs.Length; i++) vs[i] = toWorld.MultiplyPoint3x4(vs[i]);
+                Destroy(baked);
+                return vs;
+            }
+            if (r.TryGetComponent<MeshFilter>(out var f) && f.sharedMesh != null && f.sharedMesh.isReadable)
+            {
+                var vs = f.sharedMesh.vertices;
+                for (int i = 0; i < vs.Length; i++) vs[i] = r.transform.TransformPoint(vs[i]);
+                return vs;
+            }
+            var b = r.bounds;
+            return new[] { b.min, b.max };
+        }
+
+        static Bounds PosedBounds(Renderer r)
+        {
+            var vs = Posed(r);
+            var b = new Bounds(vs[0], Vector3.zero);
+            foreach (var v in vs) b.Encapsulate(v);
+            return b;
         }
 
         // ---------- items ----------

@@ -40,6 +40,18 @@ namespace Wayfarer.Editor
 
         static UnitModels.Swatch S(int index, float r, float g, float b, string note) => new(index, new Color(r, g, b), note);
 
+        // what the people wear and carry on the world map (UnitModels.Entry.accessories); filled into an empty list only
+        static readonly (string kind, string[] things)[] Accessories =
+        {
+            ("shepherd", new[] { "crook" }),
+            ("beekeeper", new[] { "veil hat" }),
+            ("farmer", new[] { "straw hat", "pitchfork" }),
+            ("frog catcher", new[] { "net" }),
+            ("hunter", new[] { "quiver" }),
+            ("treasure hunter", new[] { "lantern" }),
+            ("villager", new[] { "basket" }),
+        };
+
         // the people's own looks: recoloured palette strips (which strip is which part was read from
         // the models' UVs) and parts taken off. Filled only into an empty entry, so tweaks survive a rebuild.
         static readonly (string kind, UnitModels.Swatch[] swatches, string[] hide)[] Looks =
@@ -217,6 +229,8 @@ namespace Wayfarer.Editor
                 entry.model = go;
                 entry.controller = controller;
                 entry.props = props;
+                int carry = System.Array.FindIndex(Accessories, a => a.kind == kind);
+                if (carry >= 0 && entry.accessories.Length == 0) entry.accessories = Accessories[carry].things;
                 int look = System.Array.FindIndex(Looks, l => l.kind == kind);
                 if (look >= 0 && entry.swatches.Length == 0 && entry.hide.Length == 0)
                 {
