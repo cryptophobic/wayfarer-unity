@@ -61,8 +61,11 @@ low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не
   (раздел «Крепостная стена», код — `FortressRim`/`BuildFortress` в `WorldView.cs`).
 - Пост-обработка: `Assets/Wayfarer/Look/BattleLook.asset` (Volume Profile), создаётся
   меню *Apply Battle Look* (`Assets/Wayfarer/Editor/BattleLookSetup.cs`).
-- Модели юнитов: `Assets/ThirdParty/KayKit`, сопоставление вид → модель в
-  `Assets/Wayfarer/Animation/UnitModels.asset` (строится `UnitModelsSetup.cs`).
+- Модели юнитов: `Assets/ThirdParty/KayKit` (люди), `Assets/ThirdParty/Quaternius` (звери, CC0).
+  Сопоставление вид → модель, размер, окрас, перекраска палитры и скрытые части — в
+  `Assets/Wayfarer/Animation/UnitModels.asset` (строится меню *Build Unit Models*,
+  `UnitModelsSetup.cs`; заполняет только пустые поля, правки в Inspector не теряются).
+  Звери в мире расселяются по биомам (`Fauna` в `WorldView.cs`), раздел «Звери» в Inspector.
 - Новые ассеты класть в `Assets/ThirdParty/<Автор>/<Пак>/` вместе с файлом лицензии.
   Бинарники (fbx, png, ...) идут в Git LFS автоматически (`.gitattributes`).
 - Значение по умолчанию у **уже существующего** `[SerializeField]` в коде не доходит до

@@ -36,6 +36,8 @@ namespace Wayfarer.Battle
         [SerializeField] Color groundColor = new(0.36f, 0.55f, 0.25f);
         [Tooltip("Цвет камней (непроходимые клетки).")]
         [SerializeField] Color rockColor = new(0.55f, 0.55f, 0.53f);
+        [Tooltip("Мох на камнях.")]
+        [SerializeField] Color mossColor = new(0.38f, 0.52f, 0.26f);
         [Tooltip("Цвет и прозрачность (A) линий сетки.")]
         [SerializeField] Color gridColor = new(1f, 1f, 0.92f, 0.22f);
         [Tooltip("Цвет и прозрачность (A) клеток, куда летит заклинание.")]
@@ -213,12 +215,13 @@ namespace Wayfarer.Battle
         {
             var r = Record;
             var w = new WorldData { Width = r.Width, Height = r.Height };   // the mesher needs only the size
-            // blockers are uneven rock, grass varies a little per cell (quantized: the atlas holds 4096 colours)
-            float Top(int x, int y) => r.IsBlocked(x, y) ? 0.75f + 0.35f * Hash(x, y, 1) : 0f;
+            // blockers are boulders (as on the world map) on stony ground; grass varies a little per
+            // cell (quantized: the atlas holds 4096 colours)
+            float Top(int x, int y) => r.IsBlocked(x, y) ? 0.03f : 0f;
             Color32 Col(int x, int y)
             {
                 float n = Mathf.Round(Hash(x, y, 0) * 8f) / 8f * 2f - 1f;
-                if (r.IsBlocked(x, y)) return Tint(rockColor, n * 0.08f);
+                if (r.IsBlocked(x, y)) return Tint(rockColor * 0.82f, n * 0.08f);
                 return Tint(grassColor, n * grassVariation);
             }
             var atlas = new ColorAtlas();
@@ -232,6 +235,7 @@ namespace Wayfarer.Battle
                 go.AddComponent<MeshRenderer>().sharedMaterial = mat;
             }
             mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+            BuildBoulders();
 
             // grass around the board, so it sits in a field instead of floating in the void
             var ground = Primitive(PrimitiveType.Plane, "Ground", root, new Vector3(r.Width / 2f, -0.02f, r.Height / 2f),
@@ -249,6 +253,35 @@ namespace Wayfarer.Battle
             landMat = Own(MakeTransparent(spellLandColor));
             activeMarker = Primitive(PrimitiveType.Cylinder, "Active", root, Vector3.zero,
                                      new Vector3(0.95f, 0.01f, 0.95f), Own(MakeMaterial(new Color(1f, 0.9f, 0.2f))));
+        }
+
+        /// A boulder on every blocked cell, bigger where blocked cells crowd together, mossy now and then.
+        void BuildBoulders()
+        {
+            var r = Record;
+            var props = new List<PropMesher.Placement>();
+            for (int y = 0; y < r.Height; y++)
+            for (int x = 0; x < r.Width; x++)
+            {
+                if (!r.IsBlocked(x, y)) continue;
+                int crowd = 0;
+                for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if ((dx != 0 || dy != 0) && r.IsBlocked(x + dx, y + dy)) crowd++;
+                // even a lone blocker must read as an obstacle, so never the smallest stones
+                props.Add(new(PropKind.Rock, r.CellCenter(x, y), x * 7919 + y * 104729 + 13, Mathf.Clamp(crowd + 3, 4, 8)));
+            }
+            if (props.Count == 0) return;
+            var palette = new PropPalette { Rock = rockColor, Moss = mossColor, Variation = 0.12f };
+            var atlas = new ColorAtlas();
+            var mesh = Own(PropMesher.Build(props, new List<PropMesher.Building>(), palette, atlas));
+            mesh.name = "Boulders";
+            var mat = Own(MakeMaterial(Color.white));
+            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+            var go = new GameObject("Boulders");
+            go.transform.SetParent(root, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
         }
 
         void BuildUnits()

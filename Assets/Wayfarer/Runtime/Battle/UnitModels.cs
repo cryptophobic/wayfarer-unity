@@ -28,6 +28,21 @@ namespace Wayfarer.Battle
             public Tint[] colors = Array.Empty<Tint>();
             [Tooltip("How much one individual's colours differ from another's (0 = all the same)")]
             [Range(0f, 0.3f)] public float colorVariation;
+            [Tooltip("Новые цвета для полос палитры KayKit (номер полосы — какая часть одежды, см. подпись)")]
+            public Swatch[] swatches = Array.Empty<Swatch>();
+            [Tooltip("Части модели, которые спрятать (например Barbarian_Hat, Rogue_Cape)")]
+            public string[] hide = Array.Empty<string>();
+        }
+
+        /// One colour strip of a KayKit palette texture (8 columns x 4 rows, numbered from the top left)
+        /// and the colour it becomes; its light-to-dark shading is kept.
+        [Serializable]
+        public struct Swatch
+        {
+            [Tooltip("Что это за часть (для себя)")] public string note;
+            [Range(0, 31)] public int index;
+            public Color color;
+            public Swatch(int index, Color color, string note) { this.index = index; this.color = color; this.note = note; }
         }
 
         [Serializable]
@@ -65,6 +80,10 @@ namespace Wayfarer.Battle
             }
             else model.localScale = Vector3.one * e.scale;
 
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+                if (Array.IndexOf(e.hide, r.name) >= 0) r.gameObject.SetActive(false);
+            if (e.swatches.Length > 0) Repaint(model, e);
+
             if (e.colors.Length > 0)
             {
                 var rng = new System.Random(seed);
@@ -87,6 +106,73 @@ namespace Wayfarer.Battle
                 }
             }
             return height;
+        }
+
+        static readonly int BaseMapId = Shader.PropertyToID("_BaseMap");
+        static readonly Dictionary<(Texture2D, string), Texture2D> repainted = new();   // one texture per palette + swatch set
+
+        /// Give the model a copy of its palette texture with the entry's swatches recoloured.
+        static void Repaint(Transform model, Entry e)
+        {
+            var block = new MaterialPropertyBlock();
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var src = mats[i] != null ? mats[i].GetTexture(BaseMapId) as Texture2D : null;
+                    if (src == null) continue;
+                    var tex = Repainted(src, e.swatches);
+                    r.GetPropertyBlock(block, i);
+                    block.SetTexture(BaseMapId, tex);
+                    r.SetPropertyBlock(block, i);
+                }
+            }
+        }
+
+        static Texture2D Repainted(Texture2D src, Swatch[] swatches)
+        {
+            var key = (src, string.Join(";", Array.ConvertAll(swatches, s => s.index + "=" + ColorUtility.ToHtmlStringRGB(s.color))));
+            if (repainted.TryGetValue(key, out var done) && done != null) return done;
+
+            // the source may not be readable: copy it through the GPU
+            int w = src.width, h = src.height;
+            var rt = RenderTexture.GetTemporary(w, h, 0, RenderTextureFormat.ARGB32, RenderTextureReadWrite.sRGB);
+            Graphics.Blit(src, rt);
+            var prev = RenderTexture.active;
+            RenderTexture.active = rt;
+            var tex = new Texture2D(w, h, TextureFormat.RGBA32, false, false) { name = src.name + " (look)", filterMode = src.filterMode, wrapMode = src.wrapMode };
+            tex.ReadPixels(new Rect(0, 0, w, h), 0, 0);
+            RenderTexture.active = prev;
+            RenderTexture.ReleaseTemporary(rt);
+
+            var px = tex.GetPixels32();
+            int sw = w / 8, sh = h / 4;
+            foreach (var s in swatches)
+            {
+                int col = s.index % 8, row = s.index / 8;
+                int x0 = col * sw, y0 = h - (row + 1) * sh;   // rows count from the top, pixels from the bottom
+                // keep only the strip's lightness (its shading from light to dark and the highlight band)
+                // and take the hue from the new colour: a pure green strip has no red to scale, so
+                // scaling channels could never turn it brown
+                static float Light(Color32 p) => 0.299f * p.r + 0.587f * p.g + 0.114f * p.b;
+                float mean = 0f; int n = 0;
+                for (int y = y0; y < y0 + sh; y++)
+                for (int x = x0; x < x0 + sw; x++) { mean += Light(px[y * w + x]); n++; }
+                mean = Mathf.Max(4f, mean / n);
+                Color32 c = s.color;
+                for (int y = y0; y < y0 + sh; y++)
+                for (int x = x0; x < x0 + sw; x++)
+                {
+                    var p = px[y * w + x];
+                    float k = Light(p) / mean;
+                    px[y * w + x] = new Color32((byte)Mathf.Clamp(c.r * k, 0, 255), (byte)Mathf.Clamp(c.g * k, 0, 255),
+                                                (byte)Mathf.Clamp(c.b * k, 0, 255), p.a);
+                }
+            }
+            tex.SetPixels32(px);
+            tex.Apply(false, true);
+            return repainted[key] = tex;
         }
 
         /// Hide the props in the model's hands (children of a 'handslot') that `keep` does not name.

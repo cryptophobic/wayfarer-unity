@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using UnityEngine;
+using UnityEngine.Playables;
 using Wayfarer.World;
 
 namespace Wayfarer.View
@@ -130,6 +131,14 @@ namespace Wayfarer.View
         [Tooltip("Размер жителей.")]
         [Range(0.2f, 2.5f)] [SerializeField] float peopleScale = 0.65f;
 
+        [Header("Звери")]
+        [Tooltip("Коровы и кони на лугах и у деревни, олени и лисы в лесу, собаки у пастухов.")]
+        [SerializeField] bool animals = true;
+        [Tooltip("Сколько зверей: 1 — как задумано, 0 — нет, 2 — вдвое больше.")]
+        [Range(0f, 3f)] [SerializeField] float animalCount = 1f;
+        [Tooltip("Размер зверей (как у жителей, чтобы пропорции совпадали).")]
+        [Range(0.2f, 2.5f)] [SerializeField] float animalScale = 0.65f;
+
         [Header("Склоны")]
         [Tooltip("Трава на крутых склонах.")]
         [SerializeField] Color slopeGrass = new(0.40f, 0.58f, 0.27f);
@@ -246,6 +255,37 @@ namespace Wayfarer.View
         /// Ground height at a point in tile coordinates (y down).
         float Surface(float tx, float ty) => Relief.Surface(World, corners, tx, ty);
 
+        TileStyle[] styles_;   // of the world being shown
+
+        /// Where feet stand at a point: the ground plus how far the tile's own surface is raised or
+        /// sunk (mud a little below, reeds and boards a little above).
+        float Footing(float tx, float ty)
+        {
+            int x = Mathf.Clamp((int)tx, 0, World.Width - 1), y = Mathf.Clamp((int)ty, 0, World.Height - 1);
+            float h = styles_ != null ? styles_[World.Tiles[World.Index(x, y)]].height : 0f;
+            return Surface(tx, ty) + (World.IsWalkable(x, y) && Mathf.Abs(h) < 0.3f ? h : 0f);
+        }
+
+        /// Move a model up or down so its lowest point (in the pose it stands in now) touches `ground`:
+        /// a model's own origin is not always at its feet.
+        static void StandOn(Transform model, float ground)
+        {
+            float low = float.MaxValue;
+            var baked = new Mesh();
+            foreach (var r in model.GetComponentsInChildren<Renderer>())
+            {
+                if (r is SkinnedMeshRenderer s)
+                {
+                    s.BakeMesh(baked, true);
+                    var toWorld = Matrix4x4.TRS(s.transform.position, s.transform.rotation, Vector3.one);
+                    foreach (var v in baked.vertices) low = Mathf.Min(low, toWorld.MultiplyPoint3x4(v).y);
+                }
+                else low = Mathf.Min(low, r.bounds.min.y);
+            }
+            Destroy(baked);
+            if (low < float.MaxValue) model.position += Vector3.up * (ground - low);
+        }
+
         /// The lowest corner of a tile: things with a flat base stand there and do not float on a slope.
         float TileLow(int x, int y) => Mathf.Min(Mathf.Min(Surface(x, y), Surface(x + 0.999f, y)),
                                                  Mathf.Min(Surface(x, y + 0.999f), Surface(x + 0.999f, y + 0.999f)));
@@ -259,6 +299,7 @@ namespace Wayfarer.View
             root.SetParent(transform, false);
 
             var styleOf = ResolveStyles(World);
+            styles_ = styleOf;
             BuildTerrain(styleOf);
             BuildMarkers(styleOf);
             Built?.Invoke(World);
@@ -266,6 +307,8 @@ namespace Wayfarer.View
 
         void Clear()
         {
+            foreach (var g in graphs) if (g.IsValid()) g.Destroy();
+            graphs.Clear();
             foreach (var o in owned) if (o != null) Destroy(o);
             owned.Clear();
             if (root != null) Destroy(root.gameObject);
@@ -765,7 +808,7 @@ namespace Wayfarer.View
             var spawnMat = Own(MakeMaterial(new Color(0.2f, 0.95f, 0.4f)));
             var goalMat = Own(MakeMaterial(new Color(1f, 0.75f, 0.2f)));
 
-            float Ground(Vector2Int t) => Surface(t.x + 1, t.y + 1);   // centre of a 2x2 object
+            float Ground(Vector2Int t) => Footing(t.x + 1, t.y + 1);   // centre of a 2x2 object
 
             foreach (var d in w.Doors)
             {
@@ -785,10 +828,10 @@ namespace Wayfarer.View
                 if (d.HasObstacle)
                     Primitive(PrimitiveType.Cube, d.Obstacle, g, c + Vector3.up * 0.6f, new Vector3(1.8f, 1.2f, 1.8f), obstacleMat);
             }
-            foreach (var it in w.Items)
+            foreach (var it in w.Items)   // a crate lying on the ground, turned a little
                 Primitive(PrimitiveType.Cube, $"Item {it.Name}", markers,
-                    w.ToWorld(it.Tile.x + 1, it.Tile.y + 1, Ground(it.Tile) + 0.5f), Vector3.one * 0.6f, itemMat)
-                    .rotation = Quaternion.Euler(45f, 0f, 45f);
+                    w.ToWorld(it.Tile.x + 1, it.Tile.y + 1, Footing(it.Tile.x + 1, it.Tile.y + 1) + 0.25f), Vector3.one * 0.5f, itemMat)
+                    .rotation = Quaternion.Euler(0f, 20f + 50f * Hash01(it.Tile.x, it.Tile.y), 0f);
             foreach (var n in w.Npcs)
             {
                 var at = w.ToWorld(n.Tile.x + 1, n.Tile.y + 1, Ground(n.Tile));
@@ -809,10 +852,141 @@ namespace Wayfarer.View
                 animator.applyRootMotion = false;
                 animator.Update(Hash01(n.Tile.y, n.Tile.x) * 2f);        // not everyone breathes in step
             }
+            if (animals) BuildAnimals(markers);
             Primitive(PrimitiveType.Cylinder, "Spawn", markers,
                 w.ToWorld(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f, Surface(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), spawnMat);
             Primitive(PrimitiveType.Cylinder, "Goal", markers,
                 w.ToWorld(w.Goal.x + 0.5f, w.Goal.y + 0.5f, Surface(w.Goal.x + 0.5f, w.Goal.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), goalMat);
+        }
+
+        // ---------- animals ----------
+
+        // who lives where: how many per region of a biome, and the mix of kinds (weights)
+        static readonly (string biome, int count, (string kind, float weight)[] mix)[] Fauna =
+        {
+            ("meadow", 4, new[] { ("cow", 0.35f), ("horse", 0.2f), ("white horse", 0.1f), ("donkey", 0.1f),
+                                  ("bull", 0.05f), ("alpaca", 0.1f), ("deer", 0.1f) }),
+            ("village", 3, new[] { ("donkey", 0.3f), ("horse", 0.3f), ("husky", 0.2f), ("shiba", 0.2f) }),
+            ("forest", 3, new[] { ("deer", 0.45f), ("stag", 0.25f), ("fox", 0.3f) }),
+            ("hills", 2, new[] { ("alpaca", 0.4f), ("stag", 0.3f), ("fox", 0.3f) }),
+            ("lake", 1, new[] { ("deer", 0.6f), ("fox", 0.4f) }),
+            ("swamp", 1, new[] { ("fox", 1f) }),
+        };
+
+        readonly List<UnityEngine.Playables.PlayableGraph> graphs = new();   // one per animal's looping clip
+
+        /// Animals standing about, grazing or idling (one looping clip each, out of step). Grazers of a
+        /// region keep together like a herd; a shepherd has a dog at the heel.
+        void BuildAnimals(Transform parent)
+        {
+            var w = World;
+            if (people == null || animalCount <= 0f) return;
+            var used = new HashSet<int>();
+            foreach (var n in w.Npcs) used.Add(w.Index(n.Tile.x, n.Tile.y));
+            int water = w.MaterialId("water"), door = w.MaterialId("door"), boards = w.MaterialId("boards");
+            bool Free(int x, int y, int region)
+            {
+                if (!w.InBounds(x, y) || !w.IsWalkable(x, y) || used.Contains(w.Index(x, y))) return false;
+                if (region >= 0 && w.RegionAt(x, y) != region) return false;
+                int m = w.Tiles[w.Index(x, y)];
+                if (m == water || m == door || m == boards) return false;
+                float a = Surface(x, y), b = Surface(x + 1, y + 1);
+                return Mathf.Abs(a - b) < 0.6f;   // not on a steep slope
+            }
+
+            foreach (var region in w.Regions)
+            {
+                int f = Array.FindIndex(Fauna, e => e.biome == region.Biome);
+                if (f < 0) continue;
+                var (_, count, mix) = Fauna[f];
+                var rng = new System.Random(w.Seed * 7349 + region.Id * 104729);
+                int n = Mathf.RoundToInt(count * animalCount);
+                Vector2Int herd = new(-1, -1);
+                for (int i = 0; i < n; i++)
+                {
+                    // the first stands anywhere in the region, the rest within a few tiles of it
+                    for (int attempt = 0; attempt < 40; attempt++)
+                    {
+                        int x, y;
+                        if (herd.x < 0 || attempt > 30)
+                        {
+                            x = region.Center.x + rng.Next(-14, 15);
+                            y = region.Center.y + rng.Next(-14, 15);
+                        }
+                        else
+                        {
+                            x = herd.x + rng.Next(-4, 5);
+                            y = herd.y + rng.Next(-4, 5);
+                        }
+                        if (!Free(x, y, region.Id)) continue;
+                        if (herd.x < 0) herd = new(x, y);
+                        used.Add(w.Index(x, y));
+                        PlaceAnimal(parent, Pick(mix, rng), x, y, rng);
+                        break;
+                    }
+                }
+            }
+
+            foreach (var npc in w.Npcs)   // a shepherd's dog
+            {
+                if (npc.Kind != "shepherd") continue;
+                var rng = new System.Random(npc.Tile.x * 31 + npc.Tile.y);
+                for (int attempt = 0; attempt < 20; attempt++)
+                {
+                    int x = npc.Tile.x + rng.Next(-2, 4), y = npc.Tile.y + rng.Next(-2, 4);
+                    if (!Free(x, y, -1)) continue;
+                    used.Add(w.Index(x, y));
+                    PlaceAnimal(parent, rng.Next(2) == 0 ? "husky" : "shiba", x, y, rng);
+                    break;
+                }
+            }
+        }
+
+        static string Pick((string kind, float weight)[] mix, System.Random rng)
+        {
+            float total = 0f;
+            foreach (var m in mix) total += m.weight;
+            float r = (float)rng.NextDouble() * total;
+            foreach (var m in mix)
+                if ((r -= m.weight) <= 0f) return m.kind;
+            return mix[mix.Length - 1].kind;
+        }
+
+        void PlaceAnimal(Transform parent, string kind, int x, int y, System.Random rng)
+        {
+            var w = World;
+            var entry = people.For(kind);
+            if (entry == null || entry.controller == null) return;   // not built yet (Wayfarer > Build Unit Models)
+            var a = Instantiate(entry.model, parent, false).transform;
+            a.name = $"Animal {kind}";
+            Battle.UnitModels.Dress(a, entry, x * 7919 + y);
+            float tx = x + 0.5f, ty = y + 0.5f;
+            a.SetPositionAndRotation(w.ToWorld(tx, ty, Footing(tx, ty)),
+                                     Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f) * a.localRotation);
+            a.localScale *= animalScale;
+
+            // grazing most of the time, else standing about
+            float r = (float)rng.NextDouble();
+            string want = r < 0.55f ? "Eating" : r < 0.85f ? "Idle" : "Idle_2";
+            AnimationClip clip = null;
+            foreach (var c in entry.controller.animationClips)
+            {
+                var name = c.name.Substring(c.name.LastIndexOf('|') + 1);
+                if (name == want) { clip = c; break; }
+                if (name == "Idle" && clip == null) clip = c;
+            }
+            if (clip == null) return;
+            if (!a.TryGetComponent<Animator>(out var animator)) animator = a.gameObject.AddComponent<Animator>();
+            animator.runtimeAnimatorController = null;
+            animator.applyRootMotion = false;
+            var graph = UnityEngine.Playables.PlayableGraph.Create($"Animal {kind}");
+            var play = UnityEngine.Animations.AnimationClipPlayable.Create(graph, clip);
+            play.SetTime(rng.NextDouble() * clip.length);   // out of step with the rest of the herd
+            UnityEngine.Animations.AnimationPlayableOutput.Create(graph, "Animation", animator).SetSourcePlayable(play);
+            graph.Evaluate();                      // into the pose it will stand in, before measuring its feet
+            StandOn(a, Footing(tx, ty) - 0.02f);
+            graph.Play();
+            graphs.Add(graph);
         }
 
         static Transform Primitive(PrimitiveType type, string name, Transform parent, Vector3 pos, Vector3 scale, Material mat)
