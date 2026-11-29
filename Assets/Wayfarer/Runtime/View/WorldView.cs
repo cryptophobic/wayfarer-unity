@@ -131,6 +131,16 @@ namespace Wayfarer.View
         [Tooltip("Размер жителей.")]
         [Range(0.2f, 2.5f)] [SerializeField] float peopleScale = 0.65f;
 
+        [Header("Край мира")]
+        [Tooltip("Земля, леса и холмы вокруг карты до горизонта (только декорация, ходить туда нельзя).")]
+        [SerializeField] bool outskirts = true;
+        [Tooltip("Ширина полосы земли вокруг карты, в клетках.")]
+        [Range(30, 200)] [SerializeField] int outskirtsWidth = 120;
+        [Tooltip("Высота холмов к горизонту.")]
+        [Range(0f, 15f)] [SerializeField] float outskirtsHills = 6f;
+        [Tooltip("Сколько там леса (0 — одни поля, 1 — сплошной лес).")]
+        [Range(0f, 1f)] [SerializeField] float outskirtsForest = 0.45f;
+
         [Header("Звери")]
         [Tooltip("Коровы и кони на лугах и у деревни, олени и лисы в лесу, собаки у пастухов.")]
         [SerializeField] bool animals = true;
@@ -412,7 +422,44 @@ namespace Wayfarer.View
             }
             BuildModels(model, rim);
             BuildFortress(rim);
+            if (outskirts && coloring == Coloring.Materials) BuildOutskirts(grass);
             if (waterModel) BuildWater(water);
+        }
+
+        /// Fields, forests and hills around the map up to the haze (Outskirts), with their trees.
+        void BuildOutskirts(Color grass)
+        {
+            var trees = new List<PropMesher.Placement>();
+            var atlas = new ColorAtlas();
+            var ground = Own(Outskirts.Build(World, Surface, new OutskirtsSettings
+            {
+                Width = outskirtsWidth, HillHeight = outskirtsHills, Forest = outskirtsForest,
+                Grass = grass, ForestFloor = forestFloor, Rock = rockGround,
+            }, atlas, trees));
+            var mat = Own(MakeMaterial(Color.white));
+            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+            var parent = new GameObject("Outskirts").transform;
+            parent.SetParent(root, false);
+            var go = new GameObject("Ground");
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = ground;
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+
+            if (trees.Count == 0 || !plantModels) return;
+            var treeAtlas = new ColorAtlas();
+            var treeMat = Own(MakeMaterial(Color.white));
+            var palette = Palette();
+            var none = new List<PropMesher.Building>();
+            for (int i = 0; i < trees.Count; i += 2000)   // a few meshes rather than one huge one
+            {
+                var mesh = Own(PropMesher.Build(trees.GetRange(i, Mathf.Min(2000, trees.Count - i)), none, palette, treeAtlas));
+                mesh.name = $"Outskirts trees {i / 2000}";
+                var t = new GameObject(mesh.name);
+                t.transform.SetParent(parent, false);
+                t.AddComponent<MeshFilter>().sharedMesh = mesh;
+                t.AddComponent<MeshRenderer>().sharedMaterial = treeMat;
+            }
+            treeMat.SetTexture(BaseMapId, Own(treeAtlas.ToTexture()));
         }
 
         /// Model kind per material id; all None when models are off.
