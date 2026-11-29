@@ -800,8 +800,9 @@ namespace Wayfarer.View
                 }
                 var person = Instantiate(entry.model, markers, false).transform;
                 person.name = $"NPC {n.Name} ({n.Kind})";
-                person.SetPositionAndRotation(at, Quaternion.Euler(0f, Hash01(n.Tile.x, n.Tile.y) * 360f, 0f));
-                person.localScale = Vector3.one * entry.scale * peopleScale;
+                Battle.UnitModels.Dress(person, entry, n.Tile.x * 31 + n.Tile.y);
+                person.SetPositionAndRotation(at, Quaternion.Euler(0f, Hash01(n.Tile.x, n.Tile.y) * 360f, 0f) * person.localRotation);
+                person.localScale *= peopleScale;
                 Battle.UnitModels.KeepProps(person, entry.props);
                 if (!person.TryGetComponent<Animator>(out var animator)) animator = person.gameObject.AddComponent<Animator>();
                 animator.runtimeAnimatorController = entry.controller;   // starts in Idle

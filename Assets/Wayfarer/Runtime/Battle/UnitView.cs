@@ -75,10 +75,9 @@ namespace Wayfarer.Battle
             Transform b;
             if (model != null)
             {
-                h = model.height;
                 b = Object.Instantiate(model.model, pivot, false).transform;
                 b.name = "Model";
-                b.localScale = Vector3.one * model.scale;
+                h = UnitModels.Dress(b, model, info.id * 7919 + 17);
                 UnitModels.KeepProps(b, model.props);
                 if (!b.TryGetComponent(out animator)) animator = b.gameObject.AddComponent<Animator>();
                 animator.runtimeAnimatorController = model.controller;
@@ -112,18 +111,83 @@ namespace Wayfarer.Battle
             blade.gameObject.SetActive(false);
             }
 
-            labelTr = new GameObject("Label", typeof(RectTransform)).transform;   // TMP needs a RectTransform
+            labelTr = new GameObject("Tag").transform;   // turned to the camera every frame
             labelTr.SetParent(go.transform, false);
-            labelTr.localPosition = new Vector3(0, h + 0.35f, 0);
-            label = labelTr.gameObject.AddComponent<TextMeshPro>();
+            labelTr.localPosition = new Vector3(0, h + 0.3f, 0);
+            BuildBars();
+            var text = new GameObject("Label", typeof(RectTransform));   // TMP needs a RectTransform
+            text.transform.SetParent(labelTr, false);
+            text.transform.localPosition = new Vector3(0, BarH / 2f + 0.06f, 0);
+            label = text.AddComponent<TextMeshPro>();
             label.richText = false;
-            label.fontSize = 1.9f;
+            label.fontSize = 1.4f;
             label.alignment = TextAlignmentOptions.Bottom;
-            label.rectTransform.sizeDelta = new Vector2(5f, 1.5f);
+            label.rectTransform.sizeDelta = new Vector2(5f, 1f);
+            label.rectTransform.pivot = new Vector2(0.5f, 0f);
             label.textWrappingMode = TextWrappingModes.NoWrap;
             label.color = Color.white;
             label.outlineWidth = 0.25f;
             label.outlineColor = new Color32(0, 0, 0, 255);
+        }
+
+        // ---------- the tag over the head ----------
+
+        /// Names over the units (else only states like "слухає"); BattleView sets it from its Inspector.
+        public static bool ShowNames;
+
+        const float Seg = 0.11f, Gap = 0.025f, BarH = 0.075f, Rim = 0.03f;
+        static readonly Color HeroFill = new(0.40f, 0.85f, 0.45f), FoeFill = new(0.95f, 0.32f, 0.26f),
+                              Empty = new(0.17f, 0.17f, 0.19f), Back = new(0.04f, 0.04f, 0.05f),
+                              ShieldFill = new(0.50f, 0.78f, 1f), SpiritFill = new(1f, 0.78f, 0.30f);
+        static readonly Dictionary<Color, Material> flat = new();
+        readonly List<Renderer> hpSegs = new(), shieldSegs = new();
+        Transform spiritFill;
+        float barWidth, spiritMax;
+
+        /// A segmented health bar (one segment per hit point), shield pips after a gap, and a thin
+        /// spirit line under it for units that may lose heart; all flat quads facing the camera.
+        void BuildBars()
+        {
+            int n = Mathf.Max(1, info.hp), s = info.shield;
+            float hpW = n * Seg + (n - 1) * Gap, shW = s > 0 ? s * Seg + (s - 1) * Gap + Gap * 3f : 0f;
+            barWidth = hpW + shW;
+            bool spiritBar = info.fear > 0f;
+            float spiritH = spiritBar ? 0.035f : 0f, below = spiritBar ? spiritH + Gap : 0f;
+            Quad("Back", new Vector3(0, -below / 2f, 0), new Vector2(barWidth + Rim * 2f, BarH + below + Rim * 2f), Back);
+            float x = -barWidth / 2f + Seg / 2f;
+            for (int i = 0; i < n; i++, x += Seg + Gap) hpSegs.Add(Quad("HP", new Vector3(x, 0, -0.005f), new Vector2(Seg, BarH), Empty));
+            x += Gap * 2f;
+            for (int i = 0; i < s; i++, x += Seg + Gap) shieldSegs.Add(Quad("Shield", new Vector3(x, 0, -0.005f), new Vector2(Seg, BarH), Empty));
+            if (spiritBar)
+            {
+                float y = -BarH / 2f - Gap - spiritH / 2f;
+                Quad("Spirit", new Vector3(0, y, -0.004f), new Vector2(barWidth, spiritH), Empty);
+                spiritFill = Quad("SpiritFill", new Vector3(0, y, -0.006f), new Vector2(barWidth, spiritH), SpiritFill).transform;
+            }
+        }
+
+        Renderer Quad(string name, Vector3 at, Vector2 size, Color color)
+        {
+            var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            q.name = name;
+            Object.Destroy(q.GetComponent<Collider>());
+            q.transform.SetParent(labelTr, false);
+            q.transform.localPosition = at;
+            q.transform.localScale = new Vector3(size.x, size.y, 1f);
+            var r = q.GetComponent<Renderer>();
+            r.shadowCastingMode = ShadowCastingMode.Off;
+            r.receiveShadows = false;
+            r.sharedMaterial = Flat(color);
+            return r;
+        }
+
+        static Material Flat(Color c)
+        {
+            if (flat.TryGetValue(c, out var m) && m != null) return m;
+            m = new Material(Shader.Find("Universal Render Pipeline/Unlit"));
+            m.SetColor(BaseColorId, c);
+            m.SetFloat("_Cull", 0f);
+            return flat[c] = m;
         }
 
         public Vector3 Position => go.transform.position;
@@ -212,13 +276,18 @@ namespace Wayfarer.Battle
 
         void UpdateLabel()
         {
-            var text = $"{info.label}\n{Mathf.Max(0, hp)}/{info.hp}";
-            if (info.shield > 0) text += $" · щит {shield}";
-            if (info.fear > 0) text += $" · дух {spirit:0.#}";
-            if (held) text += "\nслухає";
-            else if (winded) text += "\nвидихся";
-            else if (guarded) text += "\nзахист";
-            label.text = text;
+            var fill = Flat(info.side == 0 ? HeroFill : FoeFill);
+            for (int i = 0; i < hpSegs.Count; i++) hpSegs[i].sharedMaterial = i < hp ? fill : Flat(Empty);
+            for (int i = 0; i < shieldSegs.Count; i++) shieldSegs[i].sharedMaterial = i < shield ? Flat(ShieldFill) : Flat(Empty);
+            if (spiritFill != null)
+            {
+                spiritMax = Mathf.Max(spiritMax, spirit, 0.01f);
+                float k = Mathf.Clamp01(spirit / spiritMax);
+                spiritFill.localScale = new Vector3(Mathf.Max(0.0001f, barWidth * k), spiritFill.localScale.y, 1f);
+                spiritFill.localPosition = new Vector3(-barWidth / 2f + barWidth * k / 2f, spiritFill.localPosition.y, spiritFill.localPosition.z);
+            }
+            string state = held ? "слухає" : winded ? "видихся" : guarded ? "захист" : "";
+            label.text = ShowNames ? (state.Length > 0 ? $"{info.label} · {state}" : info.label) : state;
         }
 
         public void FaceCamera(Quaternion rotation)

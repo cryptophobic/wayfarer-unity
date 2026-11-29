@@ -40,6 +40,8 @@ namespace Wayfarer.Battle
         [SerializeField] Color gridColor = new(1f, 1f, 0.92f, 0.22f);
         [Tooltip("Цвет и прозрачность (A) клеток, куда летит заклинание.")]
         [SerializeField] Color spellAreaColor = new(1f, 0.38f, 0.12f, 0.5f);
+        [Tooltip("Имена над бойцами (иначе только полоски здоровья и состояния вроде «слухає»).")]
+        [SerializeField] bool showNames;
         [Tooltip("Цвет клеток в момент удара заклинания.")]
         [SerializeField] Color spellLandColor = new(1f, 0.8f, 0.25f, 0.75f);
 
@@ -254,6 +256,7 @@ namespace Wayfarer.Battle
             var sideMats = new[] { Own(MakeMaterial(new Color(0.2f, 0.45f, 0.95f))), Own(MakeMaterial(new Color(0.9f, 0.2f, 0.15f))) };
             var shieldMat = Own(MakeMaterial(new Color(0.35f, 0.6f, 1f)));
             var bladeMat = Own(MakeMaterial(new Color(1f, 0.55f, 0.1f)));
+            UnitView.ShowNames = showNames;
             foreach (var info in Record.Units)
             {
                 var look = UnitLook.Of(info.kind);
