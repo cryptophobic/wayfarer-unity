@@ -32,6 +32,10 @@ namespace Wayfarer.Editor
             ("beekeeper", "Barbarian", new[] { "Mug" }),
             ("frog catcher", "Rogue", new string[0]),
             ("villager", "RogueHooded", new string[0]),
+            ("scholar", "Mage", new[] { "Spellbook_open" }),
+            ("farmer", "Barbarian", new string[0]),
+            ("hunter", "Rogue", new[] { "1H_Crossbow" }),
+            ("treasure hunter", "RogueHooded", new[] { "Knife" }),
         };
 
         static UnitModels.Swatch S(int index, float r, float g, float b, string note) => new(index, new Color(r, g, b), note);
@@ -68,6 +72,32 @@ namespace Wayfarer.Editor
             {
                 S(9, 0.35f, 0.42f, 0.55f, "капюшон и плащ"),
                 S(8, 0.30f, 0.36f, 0.46f, "туника"),
+            }, new string[0]),
+            ("scholar", new[]                       // a reader in a plain robe, no wizard's hat
+            {
+                S(8, 0.46f, 0.41f, 0.35f, "мантия"),
+                S(9, 0.40f, 0.35f, 0.30f, "мантия, тень"),
+                S(10, 0.20f, 0.26f, 0.42f, "плащ"),
+                S(15, 0.30f, 0.27f, 0.24f, "низ мантии"),
+            }, new[] { "Mage_Hat" }),
+            ("farmer", new[]
+            {
+                S(8, 0.46f, 0.56f, 0.30f, "рубаха"),
+                S(9, 0.40f, 0.49f, 0.26f, "рубаха, тень"),
+                S(15, 0.45f, 0.33f, 0.22f, "штаны"),
+                S(1, 0.78f, 0.62f, 0.32f, "волосы"),
+            }, new[] { "Barbarian_Hat", "Barbarian_Cape" }),
+            ("hunter", new[]
+            {
+                S(8, 0.34f, 0.38f, 0.22f, "куртка"),
+                S(9, 0.42f, 0.32f, 0.20f, "куртка и плащ"),
+                S(15, 0.30f, 0.24f, 0.18f, "штаны"),
+            }, new string[0]),
+            ("treasure hunter", new[]
+            {
+                S(9, 0.50f, 0.18f, 0.15f, "капюшон и плащ"),
+                S(8, 0.26f, 0.23f, 0.21f, "туника"),
+                S(15, 0.22f, 0.20f, 0.18f, "штаны"),
             }, new string[0]),
         };
 
