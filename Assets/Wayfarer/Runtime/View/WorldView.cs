@@ -125,6 +125,14 @@ namespace Wayfarer.View
         [Tooltip("Каменные стены в руинах — обрушенные, разной высоты. Выключи — будут целые.")]
         [SerializeField] bool ruinWalls = true;
 
+        [Header("Туман войны")]
+        [Tooltip("Неоткрытые регионы под туманом; открытые, к которым нет прохода отсюда, — лёгкой заглушкой; рядом — полностью. Только когда есть герой.")]
+        [SerializeField] bool fogOfWar = true;
+        [Tooltip("Цвет тумана над неоткрытыми регионами.")]
+        [SerializeField] Color fogColor = new(0.17f, 0.19f, 0.24f);
+        [Tooltip("Сколько деревьев и камней остаётся в заглушке далёкого региона (дома — все).")]
+        [Range(0f, 0.6f)] [SerializeField] float stubDensity = 0.16f;
+
         [Header("Исследование")]
         [Tooltip("Герой на карте: ходить WASD / стрелками / стиком, Shift — бег. Камера следует за ним.")]
         [SerializeField] bool explore = true;
@@ -338,8 +346,10 @@ namespace Wayfarer.View
 
             var styleOf = ResolveStyles(World);
             styles_ = styleOf;
+            MakeRegionViews();
             BuildTerrain(styleOf);
             BuildMarkers(styleOf);
+            SortMarkersIntoRegions();
             Built?.Invoke(World);
             if (explore)
             {
@@ -438,21 +448,44 @@ namespace Wayfarer.View
             }
 
             var atlas = new ColorAtlas();
-            var chunks = TerrainMesher.Build(w, chunkSize, corners, Offset, Col, atlas);
-            var tex = Own(atlas.ToTexture());
             var mat = Own(MakeMaterial(Color.white));
-            mat.SetTexture(BaseMapId, tex);
-
             var terrain = new GameObject("Terrain").transform;
             terrain.SetParent(root, false);
-            foreach (var (mesh, rect) in chunks)
+            void Add(Mesh mesh, Transform parent, Material m)
             {
                 Own(mesh);
                 var go = new GameObject(mesh.name);
-                go.transform.SetParent(terrain, false);
+                go.transform.SetParent(parent, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
-                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                go.AddComponent<MeshRenderer>().sharedMaterial = m;
             }
+            if (views == null)
+                foreach (var (mesh, rect) in TerrainMesher.Build(w, chunkSize, corners, Offset, Col, atlas)) Add(mesh, terrain, mat);
+            else
+            {
+                // every region its own ground, and a cloak of fog over the same relief to hide it
+                var fogAtlas = new ColorAtlas();
+                var fogMat = Own(MakeMaterial(Color.white));
+                Color32 FogCol(int x, int y)
+                {
+                    var c = fogColor * (0.94f + 0.12f * Mathf.Floor(Hash01(x / 3, y / 3) * 3f) / 2f);
+                    c.a = 1f;
+                    return c;
+                }
+                for (int r = 0; r < views.Length; r++)
+                {
+                    var tiles = regionTiles[r];
+                    if (tiles.Count == 0) continue;
+                    var ground = TerrainMesher.BuildTiles(w, tiles, corners, Offset, Col, atlas);
+                    ground.name = $"Ground {r}";
+                    Add(ground, views[r].Ground.transform, mat);
+                    var cloak = TerrainMesher.BuildTiles(w, tiles, corners, (x, y) => Mathf.Max(0f, Offset(x, y)) + 0.45f, FogCol, fogAtlas);
+                    cloak.name = $"Fog {r}";
+                    Add(cloak, views[r].Fog.transform, fogMat);
+                }
+                fogMat.SetTexture(BaseMapId, Own(fogAtlas.ToTexture()));
+            }
+            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
             BuildModels(model, rim);
             BuildFortress(rim);
             if (outskirts && coloring == Coloring.Materials) BuildOutskirts(grass);
@@ -523,15 +556,18 @@ namespace Wayfarer.View
 
             var buildings = FindBuildings(w, model);
             var atlas = new ColorAtlas();
-            var meshes = new List<Mesh>();
-            var props = new List<PropMesher.Placement>();
-            var here = new List<PropMesher.Building>();
-            for (int y0 = 0; y0 < w.Height; y0 += chunkSize)
-            for (int x0 = 0; x0 < w.Width; x0 += chunkSize)
+            // models go in groups: by chunk, or by region under the fog of war (with a sparse stub as well)
+            int cols = (w.Width + chunkSize - 1) / chunkSize;
+            int Key(int x, int y) => views != null ? tileGroup[w.Index(x, y)] : y / chunkSize * cols + x / chunkSize;
+            var groups = new SortedDictionary<int, (List<PropMesher.Placement> props, List<PropMesher.Building> buildings)>();
+            (List<PropMesher.Placement> props, List<PropMesher.Building> buildings) Group(int key)
             {
-                props.Clear();
-                for (int y = y0; y < Mathf.Min(y0 + chunkSize, w.Height); y++)
-                for (int x = x0; x < Mathf.Min(x0 + chunkSize, w.Width); x++)
+                if (!groups.TryGetValue(key, out var g)) groups[key] = g = (new(), new());
+                return g;
+            }
+            {
+                for (int y = 0; y < w.Height; y++)
+                for (int x = 0; x < w.Width; x++)
                 {
                     var kind = KindAt(x, y);
                     if (kind is PropKind.None or PropKind.House or PropKind.Tower || rim[w.Index(x, y)]) continue;
@@ -574,33 +610,42 @@ namespace Wayfarer.View
                     float tx = x + 0.5f + jx, ty = y + 0.5f + jy;
                     // walls and fences stand on the tile's lowest corner, plants and stones sink a little into a slope
                     float ground = kind is PropKind.StoneWall or PropKind.Fence ? TileLow(x, y) : Surface(tx, ty) - 0.05f;
-                    props.Add(new(kind, w.ToWorld(tx, ty, ground), seed, links));
+                    Group(Key(x, y)).props.Add(new(kind, w.ToWorld(tx, ty, ground), seed, links));
                 }
-                here.Clear();
-                foreach (var b in buildings)   // a building goes into the chunk holding its first corner
+                foreach (var b in buildings)   // a building goes with the tile of its first corner
                 {
                     var t = w.ToTile(new Vector3(b.Min.x + 0.01f, 0f, b.Max.y - 0.01f));
-                    if (t.x >= x0 && t.x < x0 + chunkSize && t.y >= y0 && t.y < y0 + chunkSize) here.Add(b);
+                    Group(Key(Mathf.Clamp(t.x, 0, w.Width - 1), Mathf.Clamp(t.y, 0, w.Height - 1))).buildings.Add(b);
                 }
-                if (props.Count == 0 && here.Count == 0) continue;
-                var mesh = PropMesher.Build(props, here, palette, atlas);
-                mesh.name = $"Models {x0},{y0}";
-                meshes.Add(mesh);
             }
-            if (meshes.Count == 0) return;
+            if (groups.Count == 0) return;
 
             var mat = Own(MakeMaterial(Color.white));
-            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
             var parent = new GameObject("Models").transform;
             parent.SetParent(root, false);
-            foreach (var mesh in meshes)
+            void Add(Mesh mesh, Transform where)
             {
                 Own(mesh);
                 var go = new GameObject(mesh.name);
-                go.transform.SetParent(parent, false);
+                go.transform.SetParent(where, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = mat;
             }
+            foreach (var (key, g) in groups)
+            {
+                bool region = views != null && key >= 0;
+                var mesh = PropMesher.Build(g.props, g.buildings, palette, atlas);
+                mesh.name = region ? $"Models {key}" : $"Models {key}";
+                Add(mesh, region ? views[key].Full.transform : parent);
+                if (!region) continue;
+                // the stub: every building, and a few of the trees and stones, enough to read the place
+                var few = g.props.FindAll(p => p.Kind is not (PropKind.Fence or PropKind.Rubble) &&
+                                               Hash01(p.Seed % 9973, p.Seed / 9973 % 9973) < stubDensity);
+                var stub = PropMesher.Build(few, g.buildings, palette, atlas);
+                stub.name = $"Stub {key}";
+                Add(stub, views[key].Stub.transform);
+            }
+            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
         }
 
         PropPalette Palette() => new()
@@ -719,7 +764,7 @@ namespace Wayfarer.View
             var mat = Own(MakeMaterial(Color.white));
             mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
             var go = new GameObject("Fortress");
-            go.transform.SetParent(root, false);
+            go.transform.SetParent(views != null ? views[World.FinishRegion].Ground.transform : root, false);
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial = mat;
         }
@@ -822,33 +867,39 @@ namespace Wayfarer.View
         void BuildWater(int water)
         {
             var w = World;
-            var verts = new List<Vector3>();
-            var tris = new List<int>();
+            // one surface, or one per region under the fog of war
+            var parts = new SortedDictionary<int, (List<Vector3> verts, List<int> tris)>();
             for (int y = 0; y < w.Height; y++)
             for (int x = 0; x < w.Width; x++)
             {
                 if (w.Tiles[w.Index(x, y)] != water) continue;
+                int key = views != null ? tileGroup[w.Index(x, y)] : -1;
+                if (!parts.TryGetValue(key, out var part)) parts[key] = part = (new List<Vector3>(), new List<int>());
                 float h = w.ElevationAt(x, y) - 0.07f;
-                int i = verts.Count;
-                verts.Add(w.ToWorld(x, y + 1, h)); verts.Add(w.ToWorld(x, y, h));
-                verts.Add(w.ToWorld(x + 1, y, h)); verts.Add(w.ToWorld(x + 1, y + 1, h));
-                tris.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });   // clockwise seen from above
+                int i = part.verts.Count;
+                part.verts.Add(w.ToWorld(x, y + 1, h)); part.verts.Add(w.ToWorld(x, y, h));
+                part.verts.Add(w.ToWorld(x + 1, y, h)); part.verts.Add(w.ToWorld(x + 1, y + 1, h));
+                part.tris.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3 });   // clockwise seen from above
             }
-            if (verts.Count == 0) return;
-            var mesh = Own(new Mesh { name = "Water", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 });
-            mesh.SetVertices(verts);
-            mesh.SetTriangles(tris, 0);
-            var normals = new Vector3[verts.Count];
-            Array.Fill(normals, Vector3.up);
-            mesh.normals = normals;
-            mesh.RecalculateBounds();
+            if (parts.Count == 0) return;
+            var waterMat = Own(MakeWaterMaterial());
+            foreach (var (key, part) in parts)
+            {
+                var mesh = Own(new Mesh { name = $"Water {key}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 });
+                mesh.SetVertices(part.verts);
+                mesh.SetTriangles(part.tris, 0);
+                var normals = new Vector3[part.verts.Count];
+                Array.Fill(normals, Vector3.up);
+                mesh.normals = normals;
+                mesh.RecalculateBounds();
 
-            var go = new GameObject("Water");
-            go.transform.SetParent(root, false);
-            go.AddComponent<MeshFilter>().sharedMesh = mesh;
-            var r = go.AddComponent<MeshRenderer>();
-            r.sharedMaterial = Own(MakeWaterMaterial());
-            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+                var go = new GameObject(mesh.name);
+                go.transform.SetParent(views != null && key >= 0 ? views[key].Ground.transform : root, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                var r = go.AddComponent<MeshRenderer>();
+                r.sharedMaterial = waterMat;
+                r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
         }
 
         Material MakeWaterMaterial()
@@ -936,6 +987,104 @@ namespace Wayfarer.View
                 w.ToWorld(w.Goal.x + 0.5f, w.Goal.y + 0.5f, Surface(w.Goal.x + 0.5f, w.Goal.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), goalMat);
         }
 
+        // ---------- the fog of war ----------
+
+        /// A region's pieces: its ground (with water and its fortress), every model ("full"), a
+        /// sparse set of them ("stub"), and the fog that hides it.
+        sealed class RegionView { public GameObject Ground, Full, Stub, Fog; }
+
+        RegionView[] views;          // null: no fog, the world is built as one
+        int[] tileGroup;             // the region a tile is shown with (a wall tile goes with a neighbouring region)
+        List<Vector2Int>[] regionTiles;
+        readonly HashSet<int> clearedDoors = new();
+
+        bool FogOn => fogOfWar && explore && World != null && World.Rules != null && coloring == Coloring.Materials;
+
+        void MakeRegionViews()
+        {
+            views = null;
+            clearedDoors.Clear();
+            if (!FogOn) return;
+            var w = World;
+            int n = w.Regions.Count == 0 ? 0 : w.Regions.Max(r => r.Id) + 1;
+            views = new RegionView[n];
+            regionTiles = new List<Vector2Int>[n];
+            for (int r = 0; r < n; r++)
+            {
+                var go = new GameObject($"Region {r}").transform;
+                go.SetParent(root, false);
+                GameObject Part(string name)
+                {
+                    var p = new GameObject(name);
+                    p.transform.SetParent(go, false);
+                    return p;
+                }
+                views[r] = new RegionView { Ground = Part("Ground"), Full = Part("Full"), Stub = Part("Stub"), Fog = Part("Fog") };
+                regionTiles[r] = new List<Vector2Int>();
+            }
+            // a wall cell is shown with the nearest region next to it (a door with either side)
+            var cellGroup = new int[w.CellWidth * w.CellHeight];
+            for (int cy = 0; cy < w.CellHeight; cy++)
+            for (int cx = 0; cx < w.CellWidth; cx++)
+            {
+                int own = w.CellRegion[cy * w.CellWidth + cx];
+                if (own == WorldData.Wall)
+                    for (int d = 1; d <= 3 && own == WorldData.Wall; d++)
+                    for (int dy = -d; dy <= d && own == WorldData.Wall; dy++)
+                    for (int dx = -d; dx <= d && own == WorldData.Wall; dx++)
+                    {
+                        int nx = cx + dx, ny = cy + dy;
+                        if (nx >= 0 && ny >= 0 && nx < w.CellWidth && ny < w.CellHeight) own = w.CellRegion[ny * w.CellWidth + nx];
+                    }
+                cellGroup[cy * w.CellWidth + cx] = own;
+            }
+            tileGroup = new int[w.Tiles.Length];
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                int g = cellGroup[(y / w.CellSize) * w.CellWidth + x / w.CellSize];
+                tileGroup[w.Index(x, y)] = g;
+                if (g >= 0 && g < n) regionTiles[g].Add(new Vector2Int(x, y));
+            }
+        }
+
+        /// People, animals, items, spots and the spawn and goal discs go with the region they stand in;
+        /// doors stay apart (shown when either side is).
+        void SortMarkersIntoRegions()
+        {
+            if (views == null) return;
+            var markers = root.Find("Markers");
+            if (markers == null) return;
+            var doors = new HashSet<GameObject>(doorMarkers.Values);
+            var children = new List<Transform>();
+            foreach (Transform c in markers) if (!doors.Contains(c.gameObject)) children.Add(c);
+            foreach (var c in children)
+            {
+                var t = World.ToTile(c.position);
+                if (!World.InBounds(t.x, t.y)) continue;
+                int g = tileGroup[World.Index(t.x, t.y)];
+                if (g >= 0 && g < views.Length) c.SetParent(views[g].Full.transform, true);
+            }
+        }
+
+        /// What to show of every region: 0 fog (not explored), 1 a stub (explored, no passage from
+        /// here), 2 everything (here or next door). No fog: everything.
+        public void ApplyFog(Func<int, int> stateOf)
+        {
+            if (views == null) return;
+            for (int r = 0; r < views.Length; r++)
+            {
+                int s = stateOf(r);
+                views[r].Ground.SetActive(s > 0);
+                views[r].Full.SetActive(s == 2);
+                views[r].Stub.SetActive(s == 1);
+                views[r].Fog.SetActive(s == 0);
+            }
+            foreach (var d in World.Doors)
+                if (doorMarkers.TryGetValue(d.Id, out var g) && g != null && !clearedDoors.Contains(d.Id))
+                    g.SetActive(stateOf(d.A) > 0 || stateOf(d.B) > 0);
+        }
+
         // ---------- obstacles ----------
 
         ColorAtlas obstacleAtlas;
@@ -950,6 +1099,7 @@ namespace Wayfarer.View
         /// The game cleared a door: its obstacle or gate goes, in a puff of dust.
         public void ClearDoor(int id)
         {
+            clearedDoors.Add(id);
             if (!doorMarkers.TryGetValue(id, out var g) || g == null || !g.activeSelf) return;
             Battle.BattleFx.Smoke(root, g.transform.position + Vector3.up * 0.4f, 1f);
             g.SetActive(false);

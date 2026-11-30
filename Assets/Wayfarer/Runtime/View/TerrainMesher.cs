@@ -70,8 +70,24 @@ namespace Wayfarer.View
             return result;
         }
 
+        /// Only the given tiles (a region's, for the fog of war), same surface as Build.
+        public static Mesh BuildTiles(WorldData w, IEnumerable<Vector2Int> tiles, float[] corners, Func<int, int, float> offset,
+                                      Func<int, int, Color32> color, ColorAtlas atlas) =>
+            BuildMesh(w, tiles, corners, offset, color, atlas);
+
+        static IEnumerable<Vector2Int> TilesOf(RectInt r)
+        {
+            for (int y = r.yMin; y < r.yMax; y++)
+            for (int x = r.xMin; x < r.xMax; x++)
+                yield return new Vector2Int(x, y);
+        }
+
         static Mesh BuildChunk(WorldData w, RectInt r, float[] corners, Func<int, int, float> offset,
-                               Func<int, int, Color32> color, ColorAtlas atlas)
+                               Func<int, int, Color32> color, ColorAtlas atlas) =>
+            BuildMesh(w, TilesOf(r), corners, offset, color, atlas);
+
+        static Mesh BuildMesh(WorldData w, IEnumerable<Vector2Int> tiles, float[] corners, Func<int, int, float> offset,
+                              Func<int, int, Color32> color, ColorAtlas atlas)
         {
             var verts = new List<Vector3>();
             var normals = new List<Vector3>();
@@ -95,9 +111,9 @@ namespace Wayfarer.View
             }
 
             float H = w.Height;
-            for (int y = r.yMin; y < r.yMax; y++)
-            for (int x = r.xMin; x < r.xMax; x++)
+            foreach (var tile in tiles)
             {
+                int x = tile.x, y = tile.y;
                 float o = offset(x, y);
                 Color32 c = color(x, y);
                 var uv = atlas.UV(c);

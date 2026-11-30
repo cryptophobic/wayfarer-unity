@@ -67,6 +67,7 @@ namespace Wayfarer.View
                 foreach (var id in state.Opened) v.ClearDoor(id);
                 foreach (var s in state.Searched) v.MarkSearched(s);
             }
+            UpdateFog();
 
             if (mapCamera == null && Camera.main != null) mapCamera = Camera.main.GetComponent<MapCamera>();
             if (mapCamera != null) mapCamera.FollowTarget(hero, 14f);
@@ -143,6 +144,7 @@ namespace Wayfarer.View
                 {
                     region = r;
                     state?.Visit(r);
+                    UpdateFog();
                     var name = w.Regions.Find(x => x.Id == r)?.NameUk;
                     if (!string.IsNullOrEmpty(name)) ShowBanner(name);
                 }
@@ -204,6 +206,22 @@ namespace Wayfarer.View
                 hud.Say(state.Blocks(d, region));
                 return;
             }
+        }
+
+        /// Here and next door (through any passage) in full, the rest you've been to as stubs, the
+        /// rest under fog.
+        void UpdateFog()
+        {
+            if (state == null || view == null) return;
+            var w = view.World;
+            int here = region >= 0 ? region : w.StartRegion;
+            var near = new HashSet<int> { here };
+            foreach (var d in w.Doors)
+            {
+                if (d.A == here) near.Add(d.B);
+                if (d.B == here) near.Add(d.A);
+            }
+            view.ApplyFog(r => !state.Visited.Contains(r) ? 0 : near.Contains(r) ? 2 : 1);
         }
 
         // ---------- the game's keys ----------
