@@ -29,6 +29,7 @@ namespace Wayfarer.Battle
     {
         public int width, height, power;
         public CellJson[] blocked;
+        public string biome;   // optional: where the battle happens (village, forest...); "" = unknown
     }
 
     [Serializable]

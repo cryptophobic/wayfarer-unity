@@ -42,6 +42,11 @@ namespace Wayfarer.Battle
         [SerializeField] Color gridColor = new(1f, 1f, 0.92f, 0.22f);
         [Tooltip("Цвет и прозрачность (A) клеток, куда летит заклинание.")]
         [SerializeField] Color spellAreaColor = new(1f, 0.38f, 0.12f, 0.5f);
+        public enum Place { Auto, Meadow, Village, Forest, Hills, Swamp, Lake, Ruins, Tower, None }
+        [Tooltip("Где идёт бой — от этого зависят декорации вокруг поля. Auto: из файла боя или по его названию (волки — лес, тролль — холмы, стража — деревня).")]
+        [SerializeField] Place place = Place.Auto;
+        [Tooltip("Сколько декораций вокруг поля (0 — ничего).")]
+        [Range(0f, 2f)] [SerializeField] float sceneryDensity = 1f;
         [Tooltip("Имена над бойцами (иначе только полоски здоровья и состояния вроде «слухає»).")]
         [SerializeField] bool showNames;
         [Tooltip("Светящееся кольцо под тем, кто ходит (яркость выше 1 даёт свечение).")]
@@ -195,7 +200,9 @@ namespace Wayfarer.Battle
             }
             root = new GameObject("Battle").transform;
             root.SetParent(transform, false);
+            biome = place == Place.Auto ? BattleBackdrop.BiomeOf(Record.Doc) : place.ToString().ToLowerInvariant();
             BuildBoard();
+            if (place != Place.None) BuildScenery();
             BuildUnits();
             var r = Record;
             if (mapCamera != null)
@@ -245,7 +252,7 @@ namespace Wayfarer.Battle
 
             // grass around the board, so it sits in a field instead of floating in the void
             var ground = Primitive(PrimitiveType.Plane, "Ground", root, new Vector3(r.Width / 2f, -0.02f, r.Height / 2f),
-                                   new Vector3(r.Width + 80f, 1f, r.Height + 80f) / 10f, Own(MakeMaterial(groundColor)));
+                                   new Vector3(r.Width + 80f, 1f, r.Height + 80f) / 10f, Own(MakeMaterial(BattleBackdrop.Ground(biome, groundColor))));
             ground.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
             var grid = new GameObject("Grid");
@@ -265,6 +272,35 @@ namespace Wayfarer.Battle
             ringRenderer.sharedMaterial = Own(MakeTransparent(activeGlow));
             ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             activeMarker = ring.transform;
+        }
+
+        string biome = "meadow";
+
+        /// Houses, trees, rocks... around the board by the battle's biome (BattleBackdrop).
+        void BuildScenery()
+        {
+            var r = Record;
+            var props = new List<PropMesher.Placement>();
+            var buildings = new List<PropMesher.Building>();
+            BattleBackdrop.Build(biome, r.Width, r.Height, r.Doc.seed + index, sceneryDensity, props, buildings, out var pond);
+            var atlas = new ColorAtlas();
+            if (props.Count > 0 || buildings.Count > 0)
+            {
+                var mesh = Own(PropMesher.Build(props, buildings, BattleBackdrop.Palette(rockColor, mossColor), atlas));
+                mesh.name = "Scenery";
+                var mat = Own(MakeMaterial(Color.white));
+                mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+                var go = new GameObject("Scenery");
+                go.transform.SetParent(root, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            }
+            if (pond.HasValue)
+            {
+                var water = Primitive(PrimitiveType.Cylinder, "Pond", root, pond.Value + Vector3.up * 0.005f, new Vector3(10f, 0.005f, 8f),
+                                      Own(MakeTransparent(new Color(0.22f, 0.52f, 0.72f, 0.75f))));
+                water.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
         }
 
         /// A boulder on every blocked cell, bigger where blocked cells crowd together, mossy now and then.
