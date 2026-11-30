@@ -61,7 +61,7 @@ namespace Wayfarer.View
             if (w.Rules != null && w.Dialogue != null && (state == null || state.W != w))
             {
                 state = new GameState(w);
-                hud = new ExploreHud(transform, state, ItemIcon, Portrait, Party(), () => region);
+                hud = new ExploreHud(transform, state, ItemIcon, Portrait, Party(), () => region, () => hero.position);
                 hud.Say(state.Line("intro"), 7f);
             }
             if (state != null)   // a rebuild brings the obstacles back: clear what is open again
@@ -277,13 +277,15 @@ namespace Wayfarer.View
                 return true;
             }
             bool menu = kb != null && (kb.tabKey.wasPressedThisFrame || kb.iKey.wasPressedThisFrame) || pad != null && pad.startButton.wasPressedThisFrame;
-            bool journal = kb != null && kb.jKey.wasPressedThisFrame || pad != null && pad.selectButton.wasPressedThisFrame;
+            bool journal = kb != null && kb.jKey.wasPressedThisFrame;
+            bool map = kb != null && kb.mKey.wasPressedThisFrame || pad != null && pad.selectButton.wasPressedThisFrame;
             if (hud.MenuOpen)
             {
                 bool left = kb != null && (kb.qKey.wasPressedThisFrame || kb.leftArrowKey.wasPressedThisFrame) || pad != null && pad.leftShoulder.wasPressedThisFrame;
                 bool right = kb != null && (kb.eKey.wasPressedThisFrame || kb.rightArrowKey.wasPressedThisFrame) || pad != null && pad.rightShoulder.wasPressedThisFrame;
                 if (back || menu) hud.CloseMenu();
                 else if (journal) hud.ToggleMenu(ExploreHud.Page.Journal);
+                else if (map) hud.ToggleMenu(ExploreHud.Page.Map);
                 else if (left) hud.NextTab(-1);
                 else if (right) hud.NextTab(1);
                 return true;
@@ -291,6 +293,7 @@ namespace Wayfarer.View
             if (kb == null && pad == null) return false;
             if (menu) { hud.OpenMenu(ExploreHud.Page.Items); return true; }
             if (journal) { hud.OpenMenu(ExploreHud.Page.Journal); return true; }
+            if (map) { hud.OpenMenu(ExploreHud.Page.Map); return true; }
             if (pad != null && pad.rightShoulder.wasPressedThisFrame) hud.Next(1);
             if (pad != null && pad.leftShoulder.wasPressedThisFrame) hud.Next(-1);
             if (kb != null)

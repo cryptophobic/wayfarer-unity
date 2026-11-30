@@ -25,7 +25,28 @@ namespace Wayfarer.View
 
         public static string Hex(Color c) => ColorUtility.ToHtmlStringRGB(c);
 
-        static Sprite panel, slot, slotLit, button, tab, tabLit;
+        static Sprite panel, slot, slotLit, button, tab, tabLit, dot;
+
+        /// A gold dot with a dark ring: "you are here".
+        public static Sprite Dot => dot ??= MakeDot(32);
+
+        static Sprite MakeDot(int size)
+        {
+            var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
+            var px = new Color[size * size];
+            float c = (size - 1) * 0.5f;
+            for (int y = 0; y < size; y++)
+            for (int x = 0; x < size; x++)
+            {
+                float d = Mathf.Sqrt((x - c) * (x - c) + (y - c) * (y - c)) / c;   // 0 centre, 1 edge
+                var col = d < 0.62f ? Color.Lerp(Color.Lerp(Gold, Color.white, 0.35f), Gold, d / 0.62f) : new Color(0.08f, 0.10f, 0.07f);
+                col.a = Mathf.Clamp01((1f - d) * size * 0.5f);
+                px[y * size + x] = col;
+            }
+            tex.SetPixels(px);
+            tex.Apply(false, true);
+            return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
+        }
 
         public static Sprite Panel => panel ??= Frame(64, Pine, Wood, WoodLight, 6, rivets: true);
         public static Sprite Slot => slot ??= Frame(48, Moss, new Color(0.03f, 0.05f, 0.04f), Wood * 0.8f, 3, inset: true);

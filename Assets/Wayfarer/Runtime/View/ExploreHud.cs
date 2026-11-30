@@ -17,13 +17,16 @@ namespace Wayfarer.View
     /// party.json; the pictures from our own models (IconFactory).
     sealed class ExploreHud
     {
-        public enum Page { Items, Party, Journal }
+        public enum Page { Items, Party, Journal, Map }
 
         readonly GameState state;
         readonly Func<string, Sprite> itemIcon;
         readonly Func<string, Sprite> portrait;
         readonly PartyJson party;
         readonly Func<int> region;
+        readonly Func<Vector3> heroAt;     // the hero's position, for the map
+        Texture2D mapTexture;
+        RectTransform mapImage, heroMark;
         readonly bool en;
 
         readonly RectTransform canvas;
@@ -32,7 +35,7 @@ namespace Wayfarer.View
         readonly GameObject messagePanel, talkPanel, menuPanel;
         readonly TextMeshProUGUI message, talkTitle, talkBody;
         readonly RectTransform talkTopics, talkLine, menuBody;
-        readonly Image[] tabs = new Image[3];
+        readonly Image[] tabs = new Image[4];
         float messageTime = -1f;
 
         public int Selected;
@@ -46,8 +49,9 @@ namespace Wayfarer.View
         string inspected;   // the item shown in the menu's detail pane
 
         public ExploreHud(Transform parent, GameState state, Func<string, Sprite> itemIcon, Func<string, Sprite> portrait,
-                          PartyJson party, Func<int> region)
+                          PartyJson party, Func<int> region, Func<Vector3> heroAt)
         {
+            this.heroAt = heroAt;
             this.state = state;
             this.itemIcon = itemIcon;
             this.portrait = portrait;
@@ -85,8 +89,8 @@ namespace Wayfarer.View
             keysPlate = keys.gameObject;
             var hint = UiKit.Text(keys.transform, "Text", 21, UiKit.Cream, TextAlignmentOptions.MidlineLeft);
             UiKit.Fill(hint.rectTransform, new Vector4(18, 0, 12, 0));
-            hint.text = en ? "Space: search / talk / use     Tab: menu     J: journal     C: make     1-8: item"
-                           : "Space — обшукати / говорити / застосувати     Tab — меню     J — щоденник     C — зробити     1-8 — предмет";
+            hint.text = en ? "Space: search / talk / use     Tab: menu     M: map     J: journal     C: make     1-8: item"
+                           : "Space — обшукати / говорити / застосувати     Tab — меню     M — мапа     J — щоденник     C — зробити     1-8 — предмет";
 
             // a message, bottom middle
             var msg = UiKit.Box(canvas, "Message", UiKit.Panel, new Vector2(0.5f, 0), new Vector2(1240, 130), new Vector2(0, 40));
@@ -111,8 +115,8 @@ namespace Wayfarer.View
 
             // the menu: tabs on top, a page below
             var menu = UiKit.Box(canvas, "Menu", UiKit.Panel, new Vector2(0.5f, 0.5f), new Vector2(1500, 820), new Vector2(0, -20));
-            string[] names = en ? new[] { "Items", "Party", "Journal" } : new[] { "Предмети", "Загін", "Щоденник" };
-            for (int i = 0; i < 3; i++)
+            string[] names = en ? new[] { "Items", "Party", "Journal", "Map" } : new[] { "Предмети", "Загін", "Щоденник", "Мапа" };
+            for (int i = 0; i < 4; i++)
             {
                 tabs[i] = UiKit.Box(menu.transform, $"Tab {i}", UiKit.Tab, new Vector2(0, 1), new Vector2(240, 64), new Vector2(40 + i * 252, -28));
                 var t = UiKit.Text(tabs[i].transform, "Label", 28, UiKit.Cream, TextAlignmentOptions.Center, bold: true);
@@ -146,6 +150,7 @@ namespace Wayfarer.View
 
         public void Tick(float dt)
         {
+            if (MenuOpen && page == Page.Map) PlaceHero();
             if (messageTime < 0f) return;
             messageTime -= dt;
             if (messageTime < 0f) messagePanel.SetActive(false);
@@ -273,16 +278,17 @@ namespace Wayfarer.View
             else OpenMenu(p);
         }
 
-        public void NextTab(int step) => ShowPage((Page)(((int)page + step + 3) % 3));
+        public void NextTab(int step) => ShowPage((Page)(((int)page + step + 4) % 4));
 
         void ShowPage(Page p)
         {
             page = p;
-            for (int i = 0; i < 3; i++) tabs[i].sprite = i == (int)p ? UiKit.TabLit : UiKit.Tab;
+            for (int i = 0; i < 4; i++) tabs[i].sprite = i == (int)p ? UiKit.TabLit : UiKit.Tab;
             Clear(menuBody);
             if (p == Page.Items) ItemsPage();
             else if (p == Page.Party) PartyPage();
-            else JournalPage();
+            else if (p == Page.Journal) JournalPage();
+            else MapPage();
         }
 
         void ItemsPage()
@@ -472,6 +478,69 @@ namespace Wayfarer.View
             var list = Scroll(page.transform, new Vector4(30, 24, 30, 24));
             var t = UiKit.Text(list, "Entries", 26, UiKit.Cream);
             Grow(t, sb.ToString());
+        }
+
+        /// The map: where you have been in full, next door faded, the region names, you.
+        void MapPage()
+        {
+            var w = state.W;
+            int Known(int r)
+            {
+                if (state.Visited.Contains(r)) return 2;
+                foreach (var d in w.Doors)
+                    if (d.A == r && state.Visited.Contains(d.B) || d.B == r && state.Visited.Contains(d.A)) return 1;
+                return 0;
+            }
+            if (mapTexture != null) UnityEngine.Object.Destroy(mapTexture);
+            mapTexture = WorldMap.Paint(w, Known);
+
+            // as big as the page allows, the world's shape kept
+            const float pageW = 1420f, pageH = 672f, pad = 14f;
+            float scale = Mathf.Min((pageW - 2 * pad) / w.Width, (pageH - 2 * pad) / w.Height);
+            var size = new Vector2(w.Width * scale, w.Height * scale);
+            var frame = UiKit.Box(menuBody, "Map", UiKit.Slot, new Vector2(0.5f, 0.5f), size + Vector2.one * 2 * pad, Vector2.zero);
+            mapImage = UiKit.Rect(frame.transform, "World", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), size, Vector2.zero);
+            var raw = mapImage.gameObject.AddComponent<RawImage>();
+            raw.texture = mapTexture;
+            raw.raycastTarget = false;
+
+            foreach (var r in w.Regions)
+            {
+                int k = Known(r.Id);
+                if (k == 0) continue;
+                var label = UiKit.Text(mapImage, $"Name {r.Id}", k == 2 ? 22 : 18, k == 2 ? UiKit.Cream : UiKit.Stone,
+                                       TextAlignmentOptions.Center, bold: k == 2);
+                var rt = label.rectTransform;
+                rt.anchorMin = rt.anchorMax = Vector2.zero;
+                rt.pivot = new Vector2(0.5f, 0.5f);
+                rt.sizeDelta = new Vector2(260, 40);
+                rt.anchoredPosition = new Vector2((r.Center.x + 0.5f) * scale, (w.Height - r.Center.y - 0.5f) * scale);
+                label.textWrappingMode = TextWrappingModes.NoWrap;
+                label.outlineWidth = 0.25f;
+                label.text = k == 2 ? state.RegionName(r.Id) : state.RegionName(r.Id) + "?";
+            }
+
+            var mark = UiKit.Box(mapImage, "You", UiKit.Dot, Vector2.zero, new Vector2(22, 22), Vector2.zero, new Vector2(0.5f, 0.5f));
+            mark.type = Image.Type.Simple;
+            heroMark = mark.rectTransform;
+            PlaceHero();
+
+            var legend = UiKit.Text(menuBody, "Hint", 20, UiKit.Stone, TextAlignmentOptions.BottomRight);
+            UiKit.Fill(legend.rectTransform, new Vector4(0, 0, 8, 0));
+            legend.text = en ? "<color=#" + UiKit.Hex(UiKit.Gold) + ">●</color> you     faded: not been there yet"
+                             : "<color=#" + UiKit.Hex(UiKit.Gold) + ">●</color> ви тут     бляклим — де ще не були";
+        }
+
+        void PlaceHero()
+        {
+            if (heroMark == null || mapImage == null) return;
+            var w = state.W;
+            var p = heroAt();
+            var size = mapImage.sizeDelta;
+            // world x = tile x, world z = Height - tile y: the map's bottom-left is (0, 0)
+            heroMark.anchoredPosition = new Vector2(p.x / w.Width * size.x, p.z / w.Height * size.y);
+            float pulse = 1f + 0.18f * Mathf.Sin(Time.unscaledTime * 5f);
+            heroMark.localScale = Vector3.one * pulse;
         }
 
         // ---------- small helpers ----------
