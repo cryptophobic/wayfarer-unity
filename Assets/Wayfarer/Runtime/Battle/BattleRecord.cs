@@ -46,6 +46,26 @@ namespace Wayfarer.Battle
         /// on the battle screen (row 0 at the far edge), the same mapping as WorldData.ToWorld.
         public Vector3 CellCenter(float x, float y, float h = 0f) => new(x + 0.5f, h, Height - y - 0.5f);
 
+        /// More steps of a live battle (tools/serve.py), checked like the document's own.
+        public void Append(StepJson[] more, ResultJson result)
+        {
+            if (more == null || more.Length == 0) { if (result != null) Doc.result = result; return; }
+            var p = new List<string>();
+            for (int i = 0; i < more.Length; i++)
+            {
+                var s = more[i];
+                if (s == null || s.state?.units == null || s.state.units.Length != Doc.units.Length) p.Add($"live step {i + 1}: bad state");
+                else if (!units.ContainsKey(s.actor)) p.Add($"live step {i + 1}: unknown actor {s.actor}");
+                else s.events ??= Array.Empty<EventJson>();
+            }
+            if (p.Count > 0) throw new BattleFormatException("live battle", p);
+            var all = new StepJson[Doc.steps.Length + more.Length];
+            Doc.steps.CopyTo(all, 0);
+            more.CopyTo(all, Doc.steps.Length);
+            Doc.steps = all;
+            if (result != null) Doc.result = result;
+        }
+
         public static BattleRecord Parse(string json, string source = "battle")
         {
             var p = new List<string>();
@@ -53,6 +73,12 @@ namespace Wayfarer.Battle
             try { d = JsonUtility.FromJson<BattleJson>(json); }
             catch (Exception e) { p.Add($"not JSON ({e.Message})"); }
             if (d == null) { if (p.Count == 0) p.Add("empty document"); throw new BattleFormatException(source, p); }
+            return Check(d, source);
+        }
+
+        public static BattleRecord Check(BattleJson d, string source)
+        {
+            var p = new List<string>();
 
             if (d.format != Format) p.Add($"format is '{d.format}', expected '{Format}'");
             if (!SupportedVersions.Contains(d.version)) p.Add($"version {d.version} is not supported");

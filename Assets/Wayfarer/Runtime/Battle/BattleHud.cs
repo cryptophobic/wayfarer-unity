@@ -92,7 +92,7 @@ namespace Wayfarer.Battle
             speedLabel.text = view.SpeedLabel;
             cameraLabel.text = view.FreeCameraOn ? "Камера: вільна" : "Камера: карта";
             if (r == null) return;
-            title.text = $"{view.BattleIndex + 1}/{view.BattleCount}   {r.Doc.source}";
+            title.text = view.Live ? r.Doc.source : $"{view.BattleIndex + 1}/{view.BattleCount}   {r.Doc.source}";
             var s = r.Frame(view.CurrentFrame);
             var line = $"раунд {s.round}   крок {view.CurrentFrame}/{r.Frames - 1}";
             if (s.winner >= 0) line += $"   {BattleText.Winner(s.winner)}";

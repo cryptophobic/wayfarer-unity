@@ -26,6 +26,17 @@ namespace Wayfarer.Battle
         [SerializeField] bool autoplay = true;
         [SerializeField] float gap = 0.25f;           // seconds between steps at speed 1
 
+        [Header("Живой бой (Python)")]
+        [Tooltip("Играть не записанные бои, а живой: правила считает Python (tools/serve.py). [ ] — новый бой (Python перезапускается, правки в нём подхватываются).")]
+        [SerializeField] bool live;
+        [Tooltip("Папка Python-проекта; путь от папки Unity-проекта или полный.")]
+        [SerializeField] string pythonProject = "../../PycharmProjects/Wayfarer";
+        [Tooltip("Python внутри неё (виртуальное окружение).")]
+        [SerializeField] string pythonExe = ".venv/Scripts/python.exe";
+        [Tooltip("Сценарий из tactics/data/scenarios.json.")]
+        [SerializeField] string liveScenario = "knight_rogue_vs_troll";
+        [SerializeField] int liveSeed;
+
         // The look of the board. Tweak in the Inspector, then |< / >| reopens the battle with it.
         [Header("Вид поля (после правки нажми |< или >| в игре)")]
         [Tooltip("Цвет травы на клетках поля.")]
@@ -85,16 +96,28 @@ namespace Wayfarer.Battle
             if (EventSystem.current == null)
                 new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
             hud = new BattleHud(transform, this);
-            Open(index);
+            if (live) OpenLive();
+            else Open(index);
         }
 
-        void OnDestroy() => Clear();
+        void OnDestroy()
+        {
+            Clear();
+            engine?.Dispose();
+        }
 
         void Update()
         {
             Keys();
+            engine?.Pump(LiveFailed);
             if (!Playing || anim != null || Record == null) return;
-            if (CurrentFrame >= Record.Frames - 1) { Playing = false; hud.Refresh(); return; }
+            if (CurrentFrame >= Record.Frames - 1)
+            {
+                if (live && !LiveOver) { AskPython(); return; }   // the next turn comes from Python
+                Playing = false;
+                hud.Refresh();
+                return;
+            }
             wait -= Time.deltaTime;
             if (wait <= 0f) anim = StartCoroutine(PlayStep(CurrentFrame + 1));
         }
@@ -128,6 +151,7 @@ namespace Wayfarer.Battle
         // ---------- controls (the HUD calls these) ----------
 
         public int BattleCount => battles.Count;
+        public bool Live => live;
         public int BattleIndex => index;
         public string SpeedLabel => $"x{Speed:0.#}";
 
@@ -157,6 +181,7 @@ namespace Wayfarer.Battle
 
         public void NextBattle(int delta)
         {
+            if (live) { liveSeed += delta; OpenLive(); return; }
             if (battles.Count == 0) return;
             Open(((index + delta) % battles.Count + battles.Count) % battles.Count);
         }
@@ -198,6 +223,62 @@ namespace Wayfarer.Battle
                 hud.Say(e.Message);
                 return;
             }
+            BuildScene();
+        }
+
+        // ---------- a live battle: the rules in Python ----------
+
+        PythonEngine engine;
+        ActionJson[] legal = Array.Empty<ActionJson>();
+        bool LiveOver => Record?.Doc.result != null && Record.Doc.result.winner >= 0 || legal.Length == 0;
+
+        /// A new battle from Python: a fresh process each time, so changes to the rules are picked up.
+        public void OpenLive()
+        {
+            StopAnim();
+            Clear();
+            Record = null;
+            engine?.Dispose();
+            engine = null;
+            try { engine = new PythonEngine(pythonExe, pythonProject); }
+            catch (Exception e) { LiveFailed(e.Message); return; }
+            hud.Say($"Python: {liveScenario}, seed {liveSeed}…");
+            engine.Start(liveScenario, liveSeed, json =>
+            {
+                var a = JsonUtility.FromJson<LiveStartJson>(json);
+                a.battle.source = $"live: {liveScenario} #{liveSeed}";
+                try { Record = BattleRecord.Check(a.battle, "live battle"); }
+                catch (BattleFormatException e) { LiveFailed(e.Message); return; }
+                legal = a.legal ?? Array.Empty<ActionJson>();
+                BuildScene();
+            });
+        }
+
+        /// The heroes' turn, for now chosen by Python's planner too; then the enemies' answer.
+        void AskPython()
+        {
+            if (engine == null || engine.Busy) return;
+            engine.Auto(json =>
+            {
+                var t = JsonUtility.FromJson<LiveTurnJson>(json);
+                try { Record.Append(t.steps, t.result); }
+                catch (BattleFormatException e) { LiveFailed(e.Message); return; }
+                legal = t.legal ?? Array.Empty<ActionJson>();
+                hud.Refresh();
+            });
+        }
+
+        void LiveFailed(string message)
+        {
+            Debug.LogError("[python] " + message);
+            hud.Say("Python: " + message);
+            Playing = false;
+        }
+
+        // ---------- building the scene ----------
+
+        void BuildScene()
+        {
             root = new GameObject("Battle").transform;
             root.SetParent(transform, false);
             biome = place == Place.Auto ? BattleBackdrop.BiomeOf(Record.Doc) : place.ToString().ToLowerInvariant();
