@@ -879,6 +879,7 @@ namespace Wayfarer.View
             var w = World;
             var markers = new GameObject("Markers").transform;
             markers.SetParent(root, false);
+            doorMarkers.Clear();
 
             obstacleAtlas = null;   // a rebuild starts over (the old material and mesh went with Clear)
             accessoryAtlas = null;
@@ -897,6 +898,7 @@ namespace Wayfarer.View
                 var g = new GameObject(label).transform;
                 g.SetParent(markers, false);
                 g.position = c;
+                doorMarkers[d.Id] = g.gameObject;
                 // an open passage needs no marker (the path shows it); a shortcut is a gate barred
                 // from the other side until opened there (no ring: it is not a puzzle)
                 if (d.HasObstacle) BuildObstacle(d, g, c, horizontalWall);
@@ -942,6 +944,25 @@ namespace Wayfarer.View
 
         /// The obstacle blocking a passage: a rough model across the passage (the greedy guard is a
         /// KayKit knight) and a red-orange ring under it, to stand out on the map.
+        readonly Dictionary<int, GameObject> doorMarkers = new();   // door id -> its obstacle or gate
+        readonly List<TMPro.TextMeshPro> spotLabels = new();         // by spot index
+
+        /// The game cleared a door: its obstacle or gate goes, in a puff of dust.
+        public void ClearDoor(int id)
+        {
+            if (!doorMarkers.TryGetValue(id, out var g) || g == null || !g.activeSelf) return;
+            Battle.BattleFx.Smoke(root, g.transform.position + Vector3.up * 0.4f, 1f);
+            g.SetActive(false);
+        }
+
+        /// A spot was searched: its name fades.
+        public void MarkSearched(int spot)
+        {
+            if (spot < 0 || spot >= spotLabels.Count || spotLabels[spot] == null) return;
+            spotLabels[spot].color = new Color(0.6f, 0.6f, 0.62f, 0.7f);
+            spotLabels[spot].fontSize *= 0.85f;
+        }
+
         void BuildObstacle(Door d, Transform parent, Vector3 at, bool wallAlongX, string model = null, bool ring = true)
         {
             model ??= d.Obstacle;
@@ -1161,6 +1182,7 @@ namespace Wayfarer.View
         {
             var w = World;
             labels.Clear();
+            spotLabels.Clear();
             if (w.Spots.Count == 0) return;
             var atlas = new ColorAtlas();
             var mat = Own(MakeMaterial(Color.white));
@@ -1191,6 +1213,7 @@ namespace Wayfarer.View
                 tmp.outlineWidth = 0.25f;
                 tmp.outlineColor = new Color32(40, 28, 16, 255);
                 labels.Add(label.transform);
+                spotLabels.Add(tmp);
             }
             mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
         }

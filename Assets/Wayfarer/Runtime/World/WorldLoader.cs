@@ -20,13 +20,16 @@ namespace Wayfarer.World
     /// document's text, or null if there is none (files on disk, TextAssets, a download...).
     public static class WorldLoader
     {
-        public const string Manifest = "manifest", Geometry = "geometry", Entities = "entities";
+        public const string Manifest = "manifest", Geometry = "geometry", Entities = "entities",
+                            Rules = "rules", Dialogue = "dialogue";
 
         static readonly Dictionary<string, int[]> SupportedVersions = new()
         {
             [Manifest] = new[] { 1 },
             [Geometry] = new[] { 1 },
             [Entities] = new[] { 1 },
+            [Rules] = new[] { 1 },
+            [Dialogue] = new[] { 1 },
         };
 
         public static WorldData LoadFolder(string folder)
@@ -68,7 +71,12 @@ namespace Wayfarer.World
             ValidateEntities(entities, geometry, p);
             if (p.Count > 0) throw new WorldFormatException(p);
 
-            return Build(manifest.seed, geometry, entities);
+            var world = Build(manifest.seed, geometry, entities);
+            // rules and dialogue are optional (older worlds): without them the world is only to look at
+            if (paths.ContainsKey(Rules)) world.Rules = Doc<RulesJson>(Rules);
+            if (paths.ContainsKey(Dialogue)) world.Dialogue = Doc<DialogueJson>(Dialogue);
+            if (p.Count > 0) throw new WorldFormatException(p);
+            return world;
         }
 
         // ---------- manifest and headers ----------

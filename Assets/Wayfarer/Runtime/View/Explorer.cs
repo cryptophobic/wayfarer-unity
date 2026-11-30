@@ -29,6 +29,11 @@ namespace Wayfarer.View
         int region = int.MinValue;
         TextMeshProUGUI banner;
         float bannerTime;
+        GameState state;      // the rules, when the world has rules.json / dialogue.json
+        ExploreHud hud;
+        int bumped = -1;      // the barred door just bumped into (said once)
+
+        public GameState State => state;
 
         public Transform Hero => hero;
 
@@ -50,6 +55,18 @@ namespace Wayfarer.View
 
             if (hero == null) Spawn(w);
             else hero.position = Ground(hero.position);   // the relief may have changed
+
+            if (w.Rules != null && w.Dialogue != null && (state == null || state.W != w))
+            {
+                state = new GameState(w);
+                hud = new ExploreHud(transform, state);
+                hud.Say(state.Line("intro"), 7f);
+            }
+            if (state != null)   // a rebuild brings the obstacles back: clear what is open again
+            {
+                foreach (var id in state.Opened) v.ClearDoor(id);
+                foreach (var s in state.Searched) v.MarkSearched(s);
+            }
 
             if (mapCamera == null && Camera.main != null) mapCamera = Camera.main.GetComponent<MapCamera>();
             if (mapCamera != null) mapCamera.FollowTarget(hero, 14f);
@@ -86,8 +103,13 @@ namespace Wayfarer.View
         void Update()
         {
             if (hero == null || view == null || view.World == null) return;
-            var input = ReadMove(out bool run);
             var w = view.World;
+            if (hud != null)
+            {
+                hud.Tick(Time.deltaTime);
+                if (GameKeys()) { SetWalking(false, 1f); FadeBanner(); return; }   // talking or reading: no walking
+            }
+            var input = ReadMove(out bool run);
 
             if (input.sqrMagnitude > 0.01f)
             {
@@ -97,8 +119,10 @@ namespace Wayfarer.View
                 var step = dir.normalized * speed * Time.deltaTime;
                 // one axis at a time, so the hero slides along walls instead of sticking to them
                 var p = hero.position;
-                if (Free(p.x + step.x, p.z)) p.x += step.x;
-                if (Free(p.x, p.z + step.z)) p.z += step.z;
+                bool moved = false;
+                if (Free(p.x + step.x, p.z)) { p.x += step.x; moved = true; } else Bump(p.x + step.x, p.z);
+                if (Free(p.x, p.z + step.z)) { p.z += step.z; moved = true; } else Bump(p.x, p.z + step.z);
+                if (moved && Mathf.Abs(step.x) + Mathf.Abs(step.z) > 0f && bumped >= 0 && Clear(p)) bumped = -1;
                 hero.position = Ground(p);
                 var look = Quaternion.LookRotation(dir, Vector3.up);
                 hero.rotation = Quaternion.RotateTowards(hero.rotation, look, TurnSpeed * Time.deltaTime);
@@ -110,9 +134,15 @@ namespace Wayfarer.View
             if (w.InBounds(tile.x, tile.y))
             {
                 int r = w.RegionAt(tile.x, tile.y);
+                if (state != null)
+                {
+                    var won = state.Arrive(tile.x, tile.y);
+                    if (won != null) hud.Say(won, 30f);
+                }
                 if (r != WorldData.Wall && r != region)
                 {
                     region = r;
+                    state?.Visit(r);
                     var name = w.Regions.Find(x => x.Id == r)?.NameUk;
                     if (!string.IsNullOrEmpty(name)) ShowBanner(name);
                 }
@@ -151,9 +181,121 @@ namespace Wayfarer.View
             {
                 float cx = x + (i % 2 == 0 ? -Radius : Radius), cz = z + (i < 2 ? -Radius : Radius);
                 var t = w.ToTile(new Vector3(cx, 0f, cz));
-                if (!w.InBounds(t.x, t.y) || !w.IsWalkable(t.x, t.y) || solid.Contains(w.Index(t.x, t.y))) return false;
+                if (state != null ? state.Solid(t.x, t.y)
+                    : !w.InBounds(t.x, t.y) || !w.IsWalkable(t.x, t.y) || solid.Contains(w.Index(t.x, t.y))) return false;
             }
             return true;
+        }
+
+        bool Clear(Vector3 p) => Free(p.x + Radius * 0.5f, p.z) && Free(p.x - Radius * 0.5f, p.z) &&
+                                 Free(p.x, p.z + Radius * 0.5f) && Free(p.x, p.z - Radius * 0.5f);
+
+        /// Walking into a barred door tells you what it is, once.
+        void Bump(float x, float z)
+        {
+            if (state == null) return;
+            var w = view.World;
+            for (int i = 0; i < 4; i++)
+            {
+                var t = w.ToTile(new Vector3(x + (i % 2 == 0 ? -Radius : Radius), 0f, z + (i < 2 ? -Radius : Radius)));
+                var d = state.DoorAt(t.x, t.y);
+                if (d == null || !state.Barred(d) || d.Id == bumped) continue;
+                bumped = d.Id;
+                hud.Say(state.Blocks(d, region));
+                return;
+            }
+        }
+
+        // ---------- the game's keys ----------
+
+        /// Talk, journal, items, search / use. Returns true while a window is open (no walking).
+        bool GameKeys()
+        {
+            var kb = Keyboard.current;
+            var pad = Gamepad.current;
+            bool act = kb != null && (kb.spaceKey.wasPressedThisFrame || kb.enterKey.wasPressedThisFrame)
+                       || pad != null && pad.buttonSouth.wasPressedThisFrame;
+            bool back = kb != null && kb.escapeKey.wasPressedThisFrame || pad != null && pad.buttonEast.wasPressedThisFrame;
+            if (hud.Talking >= 0)
+            {
+                int move = 0;
+                if (kb != null && (kb.upArrowKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame)) move = -1;
+                if (kb != null && (kb.downArrowKey.wasPressedThisFrame || kb.sKey.wasPressedThisFrame)) move = 1;
+                if (pad != null && pad.dpad.up.wasPressedThisFrame) move = -1;
+                if (pad != null && pad.dpad.down.wasPressedThisFrame) move = 1;
+                hud.TalkKey(move, act, back);
+                return true;
+            }
+            if (hud.JournalOpen)
+            {
+                if (back || kb != null && kb.jKey.wasPressedThisFrame) hud.ToggleJournal();
+                return true;
+            }
+            if (kb == null && pad == null) return false;
+            if (kb != null && kb.jKey.wasPressedThisFrame || pad != null && pad.selectButton.wasPressedThisFrame)
+            {
+                hud.ToggleJournal();
+                return true;
+            }
+            if (kb != null && kb.tabKey.wasPressedThisFrame || pad != null && pad.rightShoulder.wasPressedThisFrame)
+                hud.Next(kb != null && kb.shiftKey.isPressed ? -1 : 1);
+            if (pad != null && pad.leftShoulder.wasPressedThisFrame) hud.Next(-1);
+            if (kb != null)
+                for (int i = 0; i < 9; i++)
+                    if (kb[(UnityEngine.InputSystem.Key)((int)UnityEngine.InputSystem.Key.Digit1 + i)].wasPressedThisFrame && i < state.Inventory.Count)
+                    {
+                        hud.Selected = i;
+                        hud.Refresh();
+                    }
+            if (kb != null && kb.cKey.wasPressedThisFrame || pad != null && pad.buttonNorth.wasPressedThisFrame)
+            {
+                var (made, text) = state.Craft(region);
+                if (made != null) hud.Selected = state.Inventory.IndexOf(made);
+                hud.Refresh();
+                hud.Say(text);
+            }
+            if (act) Interact();
+            return false;
+        }
+
+        /// The nearest thing in front of the hero: a person to talk to, a spot to search, a barred
+        /// door to use the selected item on (or a gate to open from its side).
+        void Interact()
+        {
+            var w = view.World;
+            var front = hero.position + hero.forward * 0.6f;
+            float Dist(Vector2Int topLeft)
+            {
+                var c = w.ToWorld(topLeft.x + 1, topLeft.y + 1);
+                return Vector2.Distance(new Vector2(front.x, front.z), new Vector2(c.x, c.z));
+            }
+            float best = 1.5f;
+            int npc = -1, spot = -1;
+            Door door = null;
+            for (int i = 0; i < w.Npcs.Count; i++)
+                if (Dist(w.Npcs[i].Tile) < best) { best = Dist(w.Npcs[i].Tile); npc = i; spot = -1; door = null; }
+            for (int i = 0; i < w.Spots.Count; i++)
+                if (Dist(w.Spots[i].Tile) < best) { best = Dist(w.Spots[i].Tile); spot = i; npc = -1; door = null; }
+            foreach (var d in w.Doors)
+                if (state.Barred(d) && Dist(d.Tile) < best + 0.5f) { best = Dist(d.Tile) - 0.5f; door = d; npc = -1; spot = -1; }
+
+            if (npc >= 0) { hud.OpenTalk(npc); return; }
+            if (spot >= 0)
+            {
+                hud.Say(state.Search(spot));
+                view.MarkSearched(spot);
+                if (state.Inventory.Count > 0) hud.Selected = state.Inventory.Count - 1;
+                hud.Refresh();
+                return;
+            }
+            if (door == null) return;
+            bool cleared;
+            string text;
+            if (!door.HasObstacle) (cleared, text) = state.OpenShortcut(door, region);
+            else if (hud.SelectedItem == null) (cleared, text) = (false, state.Blocks(door, region));
+            else (cleared, text) = state.Use(hud.SelectedItem, door);
+            if (cleared) view.ClearDoor(door.Id);
+            hud.Say(text);
         }
 
         Vector3 Ground(Vector3 p) => new(p.x, view.GroundAt(p), p.z);

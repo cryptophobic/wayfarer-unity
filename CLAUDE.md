@@ -62,6 +62,11 @@ low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не
   в углах клеток. Параметры — раздел «Рельеф» у объекта *World*. Крутые склоны красятся
   травой и глиной (раздел «Склоны»); по бровке плато идёт крепостная стена с башнями
   (раздел «Крепостная стена», код — `FortressRim`/`BuildFortress` в `WorldView.cs`).
+- Игра в мире: `Explorer.cs` (герой, клавиши) + `World/GameState.cs` (правила, перенос Python
+  `game/state.py`, всё читает из `rules.json` / `dialogue.json` мира — ни правил, ни фраз в C# не
+  придумываем) + `View/ExploreHud.cs` (сообщения, инвентарь, разговор, журнал). Новые документы
+  мира — из Python `tools/export.py`; карту (`geometry.json`) маленького мира не перезаписывать
+  без нужды: в ней ручная полянка у башни.
 - Пост-обработка: `Assets/Wayfarer/Look/BattleLook.asset` (Volume Profile), создаётся
   меню *Apply Look (Battle and World)* (`Assets/Wayfarer/Editor/BattleLookSetup.cs`).
 - Модели юнитов: `Assets/ThirdParty/KayKit` (люди), `Assets/ThirdParty/Quaternius` (звери, CC0).

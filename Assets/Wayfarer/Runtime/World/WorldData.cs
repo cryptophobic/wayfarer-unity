@@ -81,6 +81,10 @@ namespace Wayfarer.World
         public List<Item> Items = new();
         public List<Npc> Npcs = new();
         public List<Spot> Spots = new();
+        /// The rules and what everyone says (rules.json, dialogue.json); null in older worlds.
+        /// GameState plays by them.
+        public RulesJson Rules;
+        public DialogueJson Dialogue;
 
         public bool InBounds(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height;
         public int Index(int x, int y) => y * Width + x;

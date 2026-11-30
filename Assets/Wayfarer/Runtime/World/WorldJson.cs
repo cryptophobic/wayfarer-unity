@@ -100,4 +100,89 @@ namespace Wayfarer.World
         public string name, nameUk, kind;
         public int region, x, y;     // top-left tile of its 2x2 cell
     }
+
+    // ---------- rules.json and dialogue.json: optional, older worlds have neither ----------
+
+    [Serializable]
+    public class RulesJson : DocumentJson
+    {
+        public RuleItemJson[] items;
+        public LockJson[] locks;
+        public NoEffectJson[] noEffect;
+        public RecipeJson[] recipes;
+        public WalkStepJson[] walkthrough;
+    }
+
+    [Serializable]
+    public class RuleItemJson
+    {
+        public string name, nameEn, nameUk;
+        public string[] emits;              // messages it sends to an obstacle (FIRE, CUT...)
+        public string foundEn, foundUk;     // "You found a rope!" (when it lies in the open)
+    }
+
+    [Serializable]
+    public class LockJson
+    {
+        public int door;
+        public string obstacle;
+        public string[] handles;
+        public ReactionJson[] reactions;    // the first whose messages meet the item's emits clears it
+        public string blocksEn, blocksUk, blocksEmptyEn, blocksEmptyUk;
+    }
+
+    [Serializable] public class ReactionJson { public string[] messages; public string en, uk; }
+
+    [Serializable] public class NoEffectJson { public string item; public int door; public string en, uk; }
+
+    [Serializable]
+    public class RecipeJson
+    {
+        public string item;
+        public string[] ingredients;        // used up
+        public string station;              // "" = anywhere
+        public string[] stationBiomes;
+        public string madeEn, madeUk, needStationEn, needStationUk;
+    }
+
+    [Serializable]
+    public class WalkStepJson
+    {
+        public int round;
+        public string kind;                 // "get" | "craft" | "open"
+        public string item;
+        public int region, door;
+        public string[] items;              // craft: ingredients; open: the items that clear it
+    }
+
+    [Serializable]
+    public class DialogueJson : DocumentJson
+    {
+        public LineJson[] lines;
+        public NpcTalkJson[] npcs;
+        public SpotTalkJson[] spots;
+    }
+
+    [Serializable] public class LineJson { public string key, en, uk; }
+
+    [Serializable]
+    public class NpcTalkJson
+    {
+        public int npc;                     // index into entities' npcs
+        public string nameEn, nameUk, greetingEn, greetingUk, whoEn, whoUk, wayEn, wayUk;
+        public int wayNext;                 // the region "where should I go?" names, -1 = none
+        public FactJson[] facts;
+    }
+
+    [Serializable]
+    public class FactJson
+    {
+        public string kind;                 // "obstacle" | "item" | "recipe"
+        public string item;
+        public int region, door, near, far;
+        public string topicEn, topicUk, textEn, textUk;
+    }
+
+    [Serializable]
+    public class SpotTalkJson { public int spot; public string foundEn, foundUk, emptyEn, emptyUk; }
 }
