@@ -106,6 +106,20 @@ namespace Wayfarer.World
         /// Whether an item still lies where the world put it (in the open or in a spot).
         public bool Lying(string item) => !taken.ContainsKey(item) && W.Items.Exists(i => i.Name == item);
 
+        /// Where an item came from, for the menu: "у човні, Тихі поля", "Тихі поля", or null if it
+        /// was made (or never found).
+        public string FoundWhere(string item)
+        {
+            if (!taken.TryGetValue(item, out var how)) return null;
+            if (how == "searched")
+            {
+                var s = W.Spots.Find(x => x.Item == item);
+                return s == null ? null : $"{T(s.WhereEn, s.WhereUk)}, {RegionName(s.Region)}";
+            }
+            var it = W.Items.Find(i => i.Name == item);
+            return it == null ? null : RegionName(it.Region);
+        }
+
         /// Pick up an item lying in the open (not hidden in a spot). Returns the line, or null.
         public string PickUp(string item)
         {
