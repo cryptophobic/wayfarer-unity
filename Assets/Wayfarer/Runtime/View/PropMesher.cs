@@ -675,14 +675,20 @@ namespace Wayfarer.View
                     b.Blob(new Vector3(0.05f, 0.8f, 0f), new Vector3(0.28f, 0.12f, 0.2f), GiantSkin, rng, 0.1f);   // hands on the belly
                     break;
                 case "locked gate":
+                case "bolted gate":
                     b.Prism(new Vector3(-1.05f, 0f, 0f), id, 6, 0.1f, 0.09f, 1.5f, Bark);
                     b.Prism(new Vector3(1.05f, 0f, 0f), id, 6, 0.1f, 0.09f, 1.5f, Bark);
                     for (int i = 0; i < 7; i++)   // planks
                         b.Box(new Vector3(-0.9f + i * 0.3f, 0.65f, 0f), new Vector3(0.26f, 1.2f + (i % 2) * 0.08f, 0.06f), id, Wood * (0.92f + 0.12f * R()));
                     foreach (float y in new[] { 0.3f, 1.0f })
                         b.Box(new Vector3(0f, y, -0.05f), new Vector3(2.05f, 0.12f, 0.05f), id, DarkWood);
-                    b.Box(new Vector3(0f, 0.65f, -0.07f), new Vector3(0.14f, 0.16f, 0.06f), id, Gold);   // the lock
-                    b.Box(new Vector3(0f, 0.76f, -0.07f), new Vector3(0.08f, 0.08f, 0.03f), id, Iron);
+                    if (name == "locked gate")
+                    {
+                        b.Box(new Vector3(0f, 0.65f, -0.07f), new Vector3(0.14f, 0.16f, 0.06f), id, Gold);   // the lock
+                        b.Box(new Vector3(0f, 0.76f, -0.07f), new Vector3(0.08f, 0.08f, 0.03f), id, Iron);
+                    }
+                    else   // barred from the far side: a beam across it there
+                        b.Box(new Vector3(0f, 0.7f, 0.08f), new Vector3(2.2f, 0.14f, 0.1f), Quaternion.Euler(0f, 0f, 3f), DarkWood);
                     break;
                 default:
                     b.Box(new Vector3(-0.4f, 0.25f, 0f), new Vector3(0.5f, 0.5f, 0.5f), Quaternion.Euler(0f, 8f, 0f), Wood);

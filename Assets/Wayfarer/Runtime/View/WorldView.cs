@@ -125,6 +125,12 @@ namespace Wayfarer.View
         [Tooltip("Каменные стены в руинах — обрушенные, разной высоты. Выключи — будут целые.")]
         [SerializeField] bool ruinWalls = true;
 
+        [Header("Исследование")]
+        [Tooltip("Герой на карте: ходить WASD / стрелками / стиком, Shift — бег. Камера следует за ним.")]
+        [SerializeField] bool explore = true;
+        [Tooltip("Кем ходить: вид из UnitModels (rogue — Рен, knight — Гарт, mage — Каел, monk — Елі).")]
+        [SerializeField] string heroKind = "rogue";
+
         [Header("Жители")]
         [Tooltip("Какие модели у жителей (пастух, дроворуб...): тот же список, что у бойцов. Пусто — капсулы.")]
         [SerializeField] Battle.UnitModels people;
@@ -275,6 +281,14 @@ namespace Wayfarer.View
         /// Ground height at a point in tile coordinates (y down).
         float Surface(float tx, float ty) => Relief.Surface(World, corners, tx, ty);
 
+        // for the Explorer
+        public Battle.UnitModels People => people;
+        public float PeopleScale => peopleScale;
+        public string HeroKind => heroKind;
+
+        /// Where feet stand at a world position (the relief and the tile's own surface).
+        public float GroundAt(Vector3 world) => Footing(world.x, World.Height - world.z);
+
         TileStyle[] styles_;   // of the world being shown
 
         /// Where feet stand at a point: the ground plus how far the tile's own surface is raised or
@@ -297,7 +311,7 @@ namespace Wayfarer.View
                 if (r is SkinnedMeshRenderer s)
                 {
                     s.BakeMesh(baked, true);
-                    var toWorld = Matrix4x4.TRS(s.transform.position, s.transform.rotation, Vector3.one);
+                    var toWorld = BakedToWorld(s);
                     foreach (var v in baked.vertices) low = Mathf.Min(low, toWorld.MultiplyPoint3x4(v).y);
                 }
                 else low = Mathf.Min(low, r.bounds.min.y);
@@ -323,6 +337,11 @@ namespace Wayfarer.View
             BuildTerrain(styleOf);
             BuildMarkers(styleOf);
             Built?.Invoke(World);
+            if (explore)
+            {
+                if (!TryGetComponent<Explorer>(out var explorer)) explorer = gameObject.AddComponent<Explorer>();
+                explorer.OnWorldBuilt(this);
+            }
         }
 
         void Clear()
@@ -857,8 +876,6 @@ namespace Wayfarer.View
             var markers = new GameObject("Markers").transform;
             markers.SetParent(root, false);
 
-            var doorMat = Own(MakeMaterial(new Color(0.55f, 0.35f, 0.15f)));
-            var shortcutMat = Own(MakeMaterial(new Color(0.55f, 0.3f, 0.75f)));
             obstacleAtlas = null;   // a rebuild starts over (the old material and mesh went with Clear)
             accessoryAtlas = null;
             var npcMat = Own(MakeMaterial(new Color(0.2f, 0.6f, 0.95f)));
@@ -871,18 +888,15 @@ namespace Wayfarer.View
             {
                 var c = w.ToWorld(d.Tile.x + 1, d.Tile.y + 1, Ground(d.Tile));
                 var label = $"Door {d.Id} {d.Kind} {d.A}-{d.B}" + (d.HasObstacle ? $" [{d.Obstacle}]" : "");
-                var frame = d.Kind == "shortcut" ? shortcutMat : doorMat;
-                // Two posts along the wall line make the gap readable from any angle.
+                // the wall runs along x when the passage goes north-south
                 bool horizontalWall = w.IsWalkable(d.Tile.x, d.Tile.y - 1) || w.IsWalkable(d.Tile.x + 1, d.Tile.y - 1);
                 var g = new GameObject(label).transform;
                 g.SetParent(markers, false);
                 g.position = c;
-                for (int s = -1; s <= 1; s += 2)
-                {
-                    var off = horizontalWall ? new Vector3(s * 1.1f, 0.8f, 0) : new Vector3(0, 0.8f, s * 1.1f);
-                    Primitive(PrimitiveType.Cube, "post", g, c + off, new Vector3(0.2f, 1.6f, 0.2f), frame);
-                }
+                // an open passage needs no marker (the path shows it); a shortcut is a gate barred
+                // from the other side until opened there (no ring: it is not a puzzle)
                 if (d.HasObstacle) BuildObstacle(d, g, c, horizontalWall);
+                else if (d.Kind == "shortcut") BuildObstacle(d, g, c, horizontalWall, "bolted gate", ring: false);
             }
             if (obstacleAtlas != null) obstacleMat.SetTexture(BaseMapId, Own(obstacleAtlas.ToTexture()));
             BuildItems(markers);
@@ -923,8 +937,9 @@ namespace Wayfarer.View
 
         /// The obstacle blocking a passage: a rough model across the passage (the greedy guard is a
         /// KayKit knight) and a red-orange ring under it, to stand out on the map.
-        void BuildObstacle(Door d, Transform parent, Vector3 at, bool wallAlongX)
+        void BuildObstacle(Door d, Transform parent, Vector3 at, bool wallAlongX, string model = null, bool ring = true)
         {
+            model ??= d.Obstacle;
             if (obstacleAtlas == null)
             {
                 obstacleAtlas = new ColorAtlas();
@@ -933,12 +948,12 @@ namespace Wayfarer.View
                 obstacleRingMat = Own(Battle.BattleView.MakeTransparent(new Color(1f, 0.35f, 0.12f, 0.6f)));
             }
             var across = Quaternion.Euler(0f, wallAlongX ? 0f : 90f, 0f);   // models are built across x
-            var go = new GameObject($"Obstacle {d.Obstacle}");
+            var go = new GameObject($"Obstacle {model}");
             go.transform.SetParent(parent, false);
             go.transform.SetPositionAndRotation(at, across);
             go.transform.localScale = Vector3.one * obstacleScale;
 
-            var guard = d.Obstacle == "greedy guard" && people != null ? people.For("knight") : null;
+            var guard = model == "greedy guard" && people != null ? people.For("knight") : null;
             if (guard != null && guard.controller != null)
             {
                 var knight = Instantiate(guard.model, go.transform, false).transform;
@@ -953,15 +968,16 @@ namespace Wayfarer.View
             }
             else
             {
-                go.AddComponent<MeshFilter>().sharedMesh = Own(PropMesher.BuildObstacle(d.Obstacle, d.Id * 31 + World.Seed, obstacleAtlas));
+                go.AddComponent<MeshFilter>().sharedMesh = Own(PropMesher.BuildObstacle(model, d.Id * 31 + World.Seed, obstacleAtlas));
                 go.AddComponent<MeshRenderer>().sharedMaterial = obstacleMat;   // its atlas texture is set once all are built
             }
 
-            var ring = new GameObject("Ring");
-            ring.transform.SetParent(go.transform, false);
-            ring.transform.localPosition = Vector3.up * 0.03f;
-            ring.AddComponent<MeshFilter>().sharedMesh = obstacleRing;
-            var mr = ring.AddComponent<MeshRenderer>();
+            if (!ring) return;
+            var marker = new GameObject("Ring");
+            marker.transform.SetParent(go.transform, false);
+            marker.transform.localPosition = Vector3.up * 0.03f;
+            marker.AddComponent<MeshFilter>().sharedMesh = obstacleRing;
+            var mr = marker.AddComponent<MeshRenderer>();
             mr.sharedMaterial = obstacleRingMat;
             mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
         }
@@ -993,7 +1009,9 @@ namespace Wayfarer.View
             float low = float.MaxValue, high = float.MinValue;
             foreach (var r in renderers)
                 foreach (var v in Posed(r)) { low = Mathf.Min(low, v.y); high = Mathf.Max(high, v.y); }
-            float height = high - low;
+            // the person's height: from the model's settings (the posed meshes measured too tall);
+            // only a model sized by fitLength has no such number
+            float height = entry.fitLength > 0f ? high - low : entry.height / Mathf.Max(0.01f, entry.scale) * person.lossyScale.y;
             Renderer head = null;
             foreach (var r in renderers) if (r.name.Contains("Head")) head = r;
             var bones = person.GetComponentsInChildren<Transform>();
@@ -1088,6 +1106,15 @@ namespace Wayfarer.View
             }
         }
 
+        /// From a mesh baked with BakeMesh(mesh, true) to the world. That bake applies the renderer's
+        /// own scale but not its parents' (the person's size), so the parents' scale is put back here;
+        /// measured: without it heads and fists came out 1 / 0.36 times too big.
+        static Matrix4x4 BakedToWorld(SkinnedMeshRenderer s)
+        {
+            var parent = s.transform.parent != null ? s.transform.parent.lossyScale : Vector3.one;
+            return Matrix4x4.TRS(s.transform.position, s.transform.rotation, parent);
+        }
+
         /// A renderer's vertices in the world as it is posed now (a skinned mesh is baked first).
         static Vector3[] Posed(Renderer r)
         {
@@ -1095,7 +1122,7 @@ namespace Wayfarer.View
             {
                 var baked = new Mesh();
                 s.BakeMesh(baked, true);
-                var toWorld = Matrix4x4.TRS(s.transform.position, s.transform.rotation, Vector3.one);
+                var toWorld = BakedToWorld(s);
                 var vs = baked.vertices;
                 for (int i = 0; i < vs.Length; i++) vs[i] = toWorld.MultiplyPoint3x4(vs[i]);
                 Destroy(baked);

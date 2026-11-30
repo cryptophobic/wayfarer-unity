@@ -24,6 +24,18 @@ namespace Wayfarer.View
         Vector3 target;
         Rect bounds = new(0, 0, 1000, 1000);
         Camera cam;
+        Transform follow;   // the hero, when exploring: the camera keeps it in the middle
+
+        public float Yaw => yaw;
+
+        /// Keep `who` in the middle of the view from `dist` (null: free again). While following,
+        /// WASD and dragging belong to the hero; rotating and zooming still work.
+        public void FollowTarget(Transform who, float dist)
+        {
+            if (who != null && follow != who) distance = Mathf.Clamp(dist, distanceRange.x, distanceRange.y);
+            follow = who;
+            if (who != null) Focus(who.position);
+        }
 
         void Awake() => cam = GetComponent<Camera>();
 
@@ -46,7 +58,7 @@ namespace Wayfarer.View
         void OnWorldBuilt(WorldData w)
         {
             bounds = new Rect(0, 0, w.Width, w.Height);
-            Focus(w.TileCenter(w.Spawn.x, w.Spawn.y));
+            if (follow == null) Focus(w.TileCenter(w.Spawn.x, w.Spawn.y));
         }
 
         /// Look at `point` from `dist`, keeping the target inside `area` (x, z on the ground):
@@ -85,8 +97,10 @@ namespace Wayfarer.View
         {
             var touches = ETouch.activeTouches;
             if (touches.Count >= 2) TwoFingers(touches[0], touches[1]);
-            else if (touches.Count == 1) Pan(touches[0].screenPosition - touches[0].delta, touches[0].screenPosition);
+            else if (touches.Count == 1 && follow == null) Pan(touches[0].screenPosition - touches[0].delta, touches[0].screenPosition);
             else MouseAndKeyboard();
+            if (follow != null)   // ease after the hero, so steps don't jolt the view
+                target = Vector3.Lerp(target, follow.position, 1f - Mathf.Exp(-8f * Time.unscaledDeltaTime));
             Apply();
         }
 
@@ -106,7 +120,7 @@ namespace Wayfarer.View
             if (mouse != null)
             {
                 Vector2 pos = mouse.position.ReadValue(), delta = mouse.delta.ReadValue();
-                if (mouse.leftButton.isPressed) Pan(pos - delta, pos);
+                if (mouse.leftButton.isPressed && follow == null) Pan(pos - delta, pos);
                 if (mouse.rightButton.isPressed)
                 {
                     yaw += delta.x * rotateSpeed;
@@ -118,6 +132,9 @@ namespace Wayfarer.View
 
             var kb = Keyboard.current;
             if (kb == null) return;
+            if (kb.qKey.isPressed) yaw -= 90f * Time.unscaledDeltaTime;
+            if (kb.eKey.isPressed) yaw += 90f * Time.unscaledDeltaTime;
+            if (follow != null) return;   // the keys walk the hero
             Vector2 move = Vector2.zero;
             if (kb.wKey.isPressed) move.y += 1;
             if (kb.sKey.isPressed) move.y -= 1;
@@ -128,8 +145,6 @@ namespace Wayfarer.View
                 var rot = Quaternion.Euler(0f, yaw, 0f);
                 target += rot * new Vector3(move.x, 0f, move.y) * (keyPanSpeed * distance * Time.unscaledDeltaTime);
             }
-            if (kb.qKey.isPressed) yaw -= 90f * Time.unscaledDeltaTime;
-            if (kb.eKey.isPressed) yaw += 90f * Time.unscaledDeltaTime;
         }
 
         void Zoom(float factor) =>
