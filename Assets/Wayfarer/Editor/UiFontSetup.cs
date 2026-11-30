@@ -24,7 +24,7 @@ namespace Wayfarer.Editor
             for (char c = (char)0xA0; c <= 0xFF; c++) sb.Append(c);            // Latin-1: « » · ° ...
             for (char c = (char)0x400; c <= 0x45F; c++) sb.Append(c);          // Cyrillic: А-я, Ё, Є, І, Ї ...
             sb.Append("ҐґЎў");
-            sb.Append("–—‘’‚“”„…•′″€№™−→←↑↓");
+            sb.Append("–—‘’‚“”„…•′″€№™−→←↑↓↔■□●○♦◊♥");   // WGL4 signs the menus use
             return sb.ToString();
         }
 

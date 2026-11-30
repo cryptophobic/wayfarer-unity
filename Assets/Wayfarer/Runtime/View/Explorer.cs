@@ -10,7 +10,7 @@ namespace Wayfarer.View
 {
     /// Step 1 of docs/exploration-plan.md: a hero walking the world. WASD / arrows / the left stick
     /// move it relative to the camera (Shift or the right trigger runs); it walks only where the
-    /// game lets it (walkable tiles; not through people, nor passages that are barred by an obstacle
+    /// game lets it (walkable tiles, past people; not through passages that are barred by an obstacle
     /// or a shortcut not yet opened), stands on the relief, and the map camera follows it. Entering
     /// a region shows its name for a moment. WorldView adds this component when "Исследование" is on.
     public sealed class Explorer : MonoBehaviour
@@ -31,6 +31,12 @@ namespace Wayfarer.View
         float bannerTime;
         GameState state;      // the rules, when the world has rules.json / dialogue.json
         ExploreHud hud;
+        IconFactory icons;
+        readonly Dictionary<string, Sprite> itemIcons = new(), portraits = new();
+        PartyJson partyDoc;
+
+        [Tooltip("party.json из Python (tools/export_party.py): герои отряда для меню")]
+        [SerializeField] TextAsset party;
         int bumped = -1;      // the barred door just bumped into (said once)
 
         public GameState State => state;
@@ -48,10 +54,6 @@ namespace Wayfarer.View
                     for (int dy = 0; dy < 2; dy++)
                     for (int dx = 0; dx < 2; dx++)
                         solid.Add(w.Index(d.Tile.x + dx, d.Tile.y + dy));
-            foreach (var n in w.Npcs)    // people take up their 2x2 spot
-                for (int dy = 0; dy < 2; dy++)
-                for (int dx = 0; dx < 2; dx++)
-                    if (w.InBounds(n.Tile.x + dx, n.Tile.y + dy)) solid.Add(w.Index(n.Tile.x + dx, n.Tile.y + dy));
 
             if (hero == null) Spawn(w);
             else hero.position = Ground(hero.position);   // the relief may have changed
@@ -59,7 +61,7 @@ namespace Wayfarer.View
             if (w.Rules != null && w.Dialogue != null && (state == null || state.W != w))
             {
                 state = new GameState(w);
-                hud = new ExploreHud(transform, state);
+                hud = new ExploreHud(transform, state, ItemIcon, Portrait, Party(), () => region);
                 hud.Say(state.Line("intro"), 7f);
             }
             if (state != null)   // a rebuild brings the obstacles back: clear what is open again
@@ -183,7 +185,7 @@ namespace Wayfarer.View
             {
                 float cx = x + (i % 2 == 0 ? -Radius : Radius), cz = z + (i < 2 ? -Radius : Radius);
                 var t = w.ToTile(new Vector3(cx, 0f, cz));
-                if (state != null ? state.Solid(t.x, t.y)
+                if (state != null ? state.Solid(t.x, t.y, people: false)
                     : !w.InBounds(t.x, t.y) || !w.IsWalkable(t.x, t.y) || solid.Contains(w.Index(t.x, t.y))) return false;
             }
             return true;
@@ -224,6 +226,36 @@ namespace Wayfarer.View
             view.ApplyFog(r => !state.Visited.Contains(r) ? 0 : near.Contains(r) ? 2 : 1);
         }
 
+        // ---------- pictures for the menus ----------
+
+        Sprite ItemIcon(string item)
+        {
+            if (item == null) return null;
+            if (itemIcons.TryGetValue(item, out var s)) return s;
+            icons ??= new IconFactory();
+            return itemIcons[item] = icons.Snap(view.ItemModel(item), new Vector3(0.45f, -0.75f, 0.55f), 0.85f);
+        }
+
+        Sprite Portrait(string kind)
+        {
+            if (portraits.TryGetValue(kind, out var s)) return s;
+            var model = view.PersonModel(kind);
+            icons ??= new IconFactory();
+            // from the front, a little from above: head and shoulders
+            return portraits[kind] = model == null ? null : icons.Snap(model, new Vector3(0.25f, -0.2f, -1f), 0.95f, 0.22f, 0.55f);
+        }
+
+        PartyJson Party()
+        {
+#if UNITY_EDITOR
+            if (party == null) party = UnityEditor.AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/Wayfarer/Party/party.json");
+#endif
+            if (partyDoc == null && party != null) partyDoc = JsonUtility.FromJson<PartyJson>(party.text);
+            return partyDoc;
+        }
+
+        void OnDestroy() => icons?.Dispose();
+
         // ---------- the game's keys ----------
 
         /// Talk, journal, items, search / use. Returns true while a window is open (no walking).
@@ -244,22 +276,25 @@ namespace Wayfarer.View
                 hud.TalkKey(move, act, back);
                 return true;
             }
-            if (hud.JournalOpen)
+            bool menu = kb != null && (kb.tabKey.wasPressedThisFrame || kb.iKey.wasPressedThisFrame) || pad != null && pad.startButton.wasPressedThisFrame;
+            bool journal = kb != null && kb.jKey.wasPressedThisFrame || pad != null && pad.selectButton.wasPressedThisFrame;
+            if (hud.MenuOpen)
             {
-                if (back || kb != null && kb.jKey.wasPressedThisFrame) hud.ToggleJournal();
+                bool left = kb != null && (kb.qKey.wasPressedThisFrame || kb.leftArrowKey.wasPressedThisFrame) || pad != null && pad.leftShoulder.wasPressedThisFrame;
+                bool right = kb != null && (kb.eKey.wasPressedThisFrame || kb.rightArrowKey.wasPressedThisFrame) || pad != null && pad.rightShoulder.wasPressedThisFrame;
+                if (back || menu) hud.CloseMenu();
+                else if (journal) hud.ToggleMenu(ExploreHud.Page.Journal);
+                else if (left) hud.NextTab(-1);
+                else if (right) hud.NextTab(1);
                 return true;
             }
             if (kb == null && pad == null) return false;
-            if (kb != null && kb.jKey.wasPressedThisFrame || pad != null && pad.selectButton.wasPressedThisFrame)
-            {
-                hud.ToggleJournal();
-                return true;
-            }
-            if (kb != null && kb.tabKey.wasPressedThisFrame || pad != null && pad.rightShoulder.wasPressedThisFrame)
-                hud.Next(kb != null && kb.shiftKey.isPressed ? -1 : 1);
+            if (menu) { hud.OpenMenu(ExploreHud.Page.Items); return true; }
+            if (journal) { hud.OpenMenu(ExploreHud.Page.Journal); return true; }
+            if (pad != null && pad.rightShoulder.wasPressedThisFrame) hud.Next(1);
             if (pad != null && pad.leftShoulder.wasPressedThisFrame) hud.Next(-1);
             if (kb != null)
-                for (int i = 0; i < 9; i++)
+                for (int i = 0; i < 8; i++)
                     if (kb[(UnityEngine.InputSystem.Key)((int)UnityEngine.InputSystem.Key.Digit1 + i)].wasPressedThisFrame && i < state.Inventory.Count)
                     {
                         hud.Selected = i;

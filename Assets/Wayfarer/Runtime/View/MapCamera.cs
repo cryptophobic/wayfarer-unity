@@ -28,6 +28,8 @@ namespace Wayfarer.View
         [Range(0.2f, 5f)] [SerializeField] float behindLag = 1.2f;
         [Tooltip("Сколько секунд не крутить камеру самой после того, как её повернули вручную.")]
         [Range(0f, 10f)] [SerializeField] float manualPause = 3f;
+        [Tooltip("Насколько герой ниже середины экрана: 0 — в центре, 0.5 — на полпути к нижнему краю, 1 — у самого края. Видно больше того, что впереди.")]
+        [Range(0f, 0.9f)] [SerializeField] float heroLow = 0.45f;
 
         Vector3 target;
         Rect bounds = new(0, 0, 1000, 1000);
@@ -205,7 +207,10 @@ namespace Wayfarer.View
             target.x = Mathf.Clamp(target.x, bounds.xMin, bounds.xMax);
             target.z = Mathf.Clamp(target.z, bounds.yMin, bounds.yMax);
             var rot = Quaternion.Euler(pitch, yaw, 0f);
-            transform.SetPositionAndRotation(target - rot * Vector3.forward * distance, rot);
+            var at = target - rot * Vector3.forward * distance;
+            if (follow != null && cam != null && !cam.orthographic)   // lift the view: the hero sits lower on screen
+                at += rot * Vector3.up * (heroLow * distance * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad));
+            transform.SetPositionAndRotation(at, rot);
         }
     }
 }

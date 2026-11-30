@@ -3,13 +3,13 @@
  "version": 1,
  "seed": 42,
  "items": [
-  {"name":"bread","nameEn":"bread","nameUk":"хліб","emits":["FOOD"],"foundEn":"You found some bread!","foundUk":"Ви знайшли хліб!"},
-  {"name":"bucket","nameEn":"bucket","nameUk":"відро","emits":[],"foundEn":"You found a bucket!","foundUk":"Ви знайшли відро!"},
-  {"name":"bucket of water","nameEn":"bucket of water","nameUk":"відро води","emits":["WATER"],"foundEn":"You found a bucket of water!","foundUk":"Ви знайшли відро води!"},
-  {"name":"key 1","nameEn":"key 1","nameUk":"ключ 1","emits":["UNLOCK_1"],"foundEn":"You found the key 1!","foundUk":"Ви знайшли ключ 1!"},
-  {"name":"rope","nameEn":"rope","nameUk":"мотузка","emits":["CLIMB"],"foundEn":"You found a rope!","foundUk":"Ви знайшли мотузку!"},
-  {"name":"shovel","nameEn":"shovel","nameUk":"лопата","emits":["DIG"],"foundEn":"You found a shovel!","foundUk":"Ви знайшли лопату!"},
-  {"name":"torch","nameEn":"torch","nameUk":"смолоскип","emits":["FIRE","LIGHT"],"foundEn":"You found a torch!","foundUk":"Ви знайшли смолоскип!"}
+  {"name":"bread","nameEn":"bread","nameUk":"хліб","emits":["FOOD"],"foundEn":"You found some bread!","foundUk":"Ви знайшли хліб!","usesEn":["feed"],"usesUk":["нагодувати"]},
+  {"name":"bucket","nameEn":"bucket","nameUk":"відро","emits":[],"foundEn":"You found a bucket!","foundUk":"Ви знайшли відро!","usesEn":[],"usesUk":[]},
+  {"name":"bucket of water","nameEn":"bucket of water","nameUk":"відро води","emits":["WATER"],"foundEn":"You found a bucket of water!","foundUk":"Ви знайшли відро води!","usesEn":["put out a fire"],"usesUk":["залити водою"]},
+  {"name":"key 1","nameEn":"key 1","nameUk":"ключ 1","emits":["UNLOCK_1"],"foundEn":"You found the key 1!","foundUk":"Ви знайшли ключ 1!","usesEn":["unlock a gate"],"usesUk":["відімкнути браму"]},
+  {"name":"rope","nameEn":"rope","nameUk":"мотузка","emits":["CLIMB"],"foundEn":"You found a rope!","foundUk":"Ви знайшли мотузку!","usesEn":["climb"],"usesUk":["здолати з мотузкою"]},
+  {"name":"shovel","nameEn":"shovel","nameUk":"лопата","emits":["DIG"],"foundEn":"You found a shovel!","foundUk":"Ви знайшли лопату!","usesEn":["dig"],"usesUk":["розкопати"]},
+  {"name":"torch","nameEn":"torch","nameUk":"смолоскип","emits":["FIRE","LIGHT"],"foundEn":"You found a torch!","foundUk":"Ви знайшли смолоскип!","usesEn":["burn","light the way"],"usesUk":["спалити","освітити"]}
  ],
  "locks": [
   {"door":8,"obstacle":"roaring bonfire","handles":["WATER"],"reactions":[{"messages":["WATER"],"en":"The roaring bonfire hisses and goes out.","uk":"Ревуче вогнище шипить і гасне."}],"blocksEn":"A roaring bonfire blocks the way. (Space: use your selected item)","blocksUk":"Ревуче вогнище перегороджує шлях. (Space: застосувати вибраний предмет)","blocksEmptyEn":"A roaring bonfire blocks the way. You have nothing to use on it.","blocksEmptyUk":"Ревуче вогнище перегороджує шлях. Поки що вам нічим тут зарадити."},

@@ -1,83 +1,142 @@
+using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using TMPro;
 using UnityEngine;
+using UnityEngine.EventSystems;
+using UnityEngine.InputSystem.UI;
 using UnityEngine.UI;
 using Wayfarer.World;
 
 namespace Wayfarer.View
 {
-    /// The explorer's screen, plain and working (the looks come later, our own style): a message
-    /// box, the inventory along the bottom with the keys, a talk window with topics, the journal.
-    /// Built in code like the battle HUD; every line it shows comes from GameState.
+    /// The explorer's screens in our own style (UiKit): a hotbar of the first eight items at the
+    /// top left, a message box, the talk window, and the menu with three tabs (items with what
+    /// they do and what can be made, the party, the journal). Every line comes from GameState or
+    /// party.json; the pictures from our own models (IconFactory).
     sealed class ExploreHud
     {
+        public enum Page { Items, Party, Journal }
+
         readonly GameState state;
-        readonly TextMeshProUGUI message, inventory, keys, talkTitle, talkBody, talkTopics, journal;
-        readonly GameObject messagePanel, talkPanel, journalPanel;
+        readonly Func<string, Sprite> itemIcon;
+        readonly Func<string, Sprite> portrait;
+        readonly PartyJson party;
+        readonly Func<int> region;
+        readonly bool en;
+
+        readonly RectTransform canvas;
+        readonly Image[] hotSlots = new Image[8];
+        readonly Image[] hotIcons = new Image[8];
+        readonly GameObject messagePanel, talkPanel, menuPanel;
+        readonly TextMeshProUGUI message, talkTitle, talkBody;
+        readonly RectTransform talkTopics, talkLine, menuBody;
+        readonly Image[] tabs = new Image[3];
         float messageTime = -1f;
 
-        public int Selected;                 // index into the inventory
-        public int Talking { get; private set; } = -1;   // npc index, -1 = not talking
-        public bool JournalOpen => journalPanel.activeSelf;
-        public bool Busy => Talking >= 0 || JournalOpen;
-        int topic;
+        public int Selected;
+        public int Talking { get; private set; } = -1;
+        public bool MenuOpen => menuPanel.activeSelf;
+        public bool Busy => Talking >= 0 || MenuOpen;
+        Page page;
+        int topic, hero;
         List<GameState.Topic> topics = new();
+        string inspected;   // the item shown in the menu's detail pane
 
-        static readonly Color Panel = new(0.07f, 0.08f, 0.11f, 0.82f);
-        static readonly Color Gold = new(1f, 0.86f, 0.5f);
-
-        public ExploreHud(Transform parent, GameState state)
+        public ExploreHud(Transform parent, GameState state, Func<string, Sprite> itemIcon, Func<string, Sprite> portrait,
+                          PartyJson party, Func<int> region)
         {
             this.state = state;
-            var canvasGo = new GameObject("Explore Game HUD", typeof(Canvas), typeof(CanvasScaler));
+            this.itemIcon = itemIcon;
+            this.portrait = portrait;
+            this.party = party;
+            this.region = region;
+            en = state.Lang == "en";
+            if (EventSystem.current == null)
+                new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
+
+            var canvasGo = new GameObject("Explore HUD", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
             canvasGo.transform.SetParent(parent, false);
-            var canvas = canvasGo.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 10;
+            var c = canvasGo.GetComponent<Canvas>();
+            c.renderMode = RenderMode.ScreenSpaceOverlay;
+            c.sortingOrder = 10;
             var scaler = canvasGo.GetComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
             scaler.referenceResolution = new Vector2(1920, 1080);
             scaler.matchWidthOrHeight = 0.5f;
-            var c = canvasGo.transform;
+            canvas = (RectTransform)canvasGo.transform;
 
-            // the inventory and the keys along the bottom
-            var bottom = Box(c, "Inventory", new Vector2(0.5f, 0f), new Vector2(1500, 110), new Vector2(0, 14));
-            inventory = Text(bottom, 30, TextAlignmentOptions.TopLeft, new Vector2(24, 44), new Vector2(-24, -12));
-            keys = Text(bottom, 22, TextAlignmentOptions.BottomLeft, new Vector2(24, 10), new Vector2(-24, -66));
-            keys.color = new Color(0.8f, 0.82f, 0.86f);
-            keys.text = state.Lang == "en"
-                ? "Space: search / talk / use     Tab: next item     C: make     J: journal     Q/E: turn the view"
-                : "Space — обшукати / говорити / застосувати     Tab — інший предмет     C — зробити     J — щоденник     Q/E — повернути огляд";
+            // the hotbar: the first eight items, numbered, top left
+            var bar = UiKit.Box(canvas, "Hotbar", UiKit.Panel, new Vector2(0, 1), new Vector2(8 * 92 + 28, 120), new Vector2(24, -24));
+            for (int i = 0; i < 8; i++)
+            {
+                hotSlots[i] = UiKit.Box(bar.transform, $"Slot {i + 1}", UiKit.Slot, new Vector2(0, 1), new Vector2(84, 84),
+                                        new Vector2(16 + i * 92, -18));
+                int index = i;
+                UiKit.Clickable(hotSlots[i], () => { if (index < state.Inventory.Count) { Selected = index; Refresh(); } });
+                hotIcons[i] = UiKit.Icon(hotSlots[i].transform, null, new Vector4(8, 8, 8, 8));
+                var n = UiKit.Text(hotSlots[i].transform, "Key", 18, UiKit.Cream * 0.85f);
+                UiKit.Fill(n.rectTransform, new Vector4(6, 0, 0, 2));
+                n.text = (i + 1).ToString();
+            }
+            var keys = UiKit.Box(canvas, "Keys", UiKit.Tab, new Vector2(0, 1), new Vector2(1180, 46), new Vector2(24, -150));
+            var hint = UiKit.Text(keys.transform, "Text", 21, UiKit.Cream, TextAlignmentOptions.MidlineLeft);
+            UiKit.Fill(hint.rectTransform, new Vector4(18, 0, 12, 0));
+            hint.text = en ? "Space: search / talk / use     Tab: menu     J: journal     C: make     1-8: item"
+                           : "Space — обшукати / говорити / застосувати     Tab — меню     J — щоденник     C — зробити     1-8 — предмет";
 
-            // a message over it
-            messagePanel = Box(c, "Message", new Vector2(0.5f, 0f), new Vector2(1300, 120), new Vector2(0, 140)).gameObject;
-            message = Text(messagePanel.transform, 30, TextAlignmentOptions.Center, new Vector2(28, 12), new Vector2(-28, -12));
+            // a message, bottom middle
+            var msg = UiKit.Box(canvas, "Message", UiKit.Panel, new Vector2(0.5f, 0), new Vector2(1240, 130), new Vector2(0, 40));
+            message = UiKit.Text(msg.transform, "Text", 30, UiKit.Cream, TextAlignmentOptions.Center);
+            UiKit.Fill(message.rectTransform, new Vector4(36, 18, 36, 18));
+            messagePanel = msg.gameObject;
             messagePanel.SetActive(false);
 
-            // talking
-            talkPanel = Box(c, "Talk", new Vector2(0.5f, 0.5f), new Vector2(1200, 640), new Vector2(0, 60)).gameObject;
-            talkTitle = Text(talkPanel.transform, 34, TextAlignmentOptions.TopLeft, new Vector2(36, 560), new Vector2(-36, -24));
-            talkTitle.color = Gold;
-            talkBody = Text(talkPanel.transform, 30, TextAlignmentOptions.TopLeft, new Vector2(36, 300), new Vector2(-36, -90));
-            talkTopics = Text(talkPanel.transform, 28, TextAlignmentOptions.TopLeft, new Vector2(36, 24), new Vector2(-36, -350));
-            talkTopics.richText = true;
+            // talking, bottom middle above the message line
+            // its height follows what is said and how many topics there are (FitTalk)
+            var talk = UiKit.Box(canvas, "Talk", UiKit.Panel, new Vector2(0.5f, 0), new Vector2(1300, 400), new Vector2(0, 40));
+            talkTitle = UiKit.Text(talk.transform, "Who", 36, UiKit.Gold, TextAlignmentOptions.TopLeft, bold: true);
+            Strip(talkTitle.rectTransform, true, 30, 50);
+            talkBody = UiKit.Text(talk.transform, "Says", 30, UiKit.Cream);
+            Strip(talkBody.rectTransform, true, 88, 80);
+            talkLine = UiKit.Box(talk.transform, "Line", UiKit.Tab, new Vector2(0.5f, 0), new Vector2(1200, 6), Vector2.zero).rectTransform;
+            talkLine.GetComponent<Image>().color = UiKit.Wood;
+            talkTopics = UiKit.Rect(talk.transform, "Topics", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            Strip(talkTopics, false, 24, 100);
+            talkPanel = talk.gameObject;
             talkPanel.SetActive(false);
 
-            // the journal
-            journalPanel = Box(c, "Journal", new Vector2(0.5f, 0.5f), new Vector2(1300, 760), new Vector2(0, 40)).gameObject;
-            journal = Text(journalPanel.transform, 26, TextAlignmentOptions.TopLeft, new Vector2(36, 24), new Vector2(-36, -24));
-            journal.richText = true;
-            journalPanel.SetActive(false);
+            // the menu: tabs on top, a page below
+            var menu = UiKit.Box(canvas, "Menu", UiKit.Panel, new Vector2(0.5f, 0.5f), new Vector2(1500, 820), new Vector2(0, -20));
+            string[] names = en ? new[] { "Items", "Party", "Journal" } : new[] { "Предмети", "Загін", "Щоденник" };
+            for (int i = 0; i < 3; i++)
+            {
+                tabs[i] = UiKit.Box(menu.transform, $"Tab {i}", UiKit.Tab, new Vector2(0, 1), new Vector2(240, 64), new Vector2(40 + i * 252, -28));
+                var t = UiKit.Text(tabs[i].transform, "Label", 28, UiKit.Cream, TextAlignmentOptions.Center, bold: true);
+                UiKit.Fill(t.rectTransform, Vector4.zero);
+                t.text = names[i];
+                var p = (Page)i;
+                UiKit.Clickable(tabs[i], () => ShowPage(p));
+            }
+            var close = UiKit.Box(menu.transform, "Close", UiKit.Button, new Vector2(1, 1), new Vector2(56, 56), new Vector2(-32, -32));
+            var x = UiKit.Text(close.transform, "X", 30, UiKit.Cream, TextAlignmentOptions.Center, bold: true);
+            UiKit.Fill(x.rectTransform, Vector4.zero);
+            x.text = "×";
+            UiKit.Clickable(close, CloseMenu);
+            menuBody = UiKit.Rect(menu.transform, "Page", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            UiKit.Fill(menuBody, new Vector4(40, 36, 40, 112));
+            menuPanel = menu.gameObject;
+            menuPanel.SetActive(false);
 
             Refresh();
         }
 
-        // ---------- what the explorer calls ----------
+        // ---------- messages and the hotbar ----------
 
         public void Say(string text, float seconds = 5f)
         {
-            if (string.IsNullOrEmpty(text)) return;
+            if (string.IsNullOrEmpty(text) || Talking >= 0) return;
             message.text = text;
             messagePanel.SetActive(true);
             messageTime = seconds;
@@ -93,25 +152,23 @@ namespace Wayfarer.View
         public void Refresh()
         {
             var inv = state.Inventory;
-            if (inv.Count == 0) Selected = 0;
-            else Selected = (Selected % inv.Count + inv.Count) % inv.Count;
-            var sb = new StringBuilder(state.Lang == "en" ? "Items: " : "Предмети: ");
-            if (inv.Count == 0) sb.Append(state.Lang == "en" ? "nothing yet" : "поки нічого");
-            for (int i = 0; i < inv.Count; i++)
+            Selected = inv.Count == 0 ? 0 : Mathf.Clamp(Selected, 0, inv.Count - 1);
+            for (int i = 0; i < 8; i++)
             {
-                if (i > 0) sb.Append("   ");
-                var name = state.ItemName(inv[i]);
-                sb.Append(i == Selected ? $"<color=#FFDB80>[{name}]</color>" : name);
+                bool has = i < inv.Count;
+                hotSlots[i].sprite = has && i == Selected ? UiKit.SlotLit : UiKit.Slot;
+                hotIcons[i].sprite = has ? itemIcon(inv[i]) : null;
+                hotIcons[i].enabled = has && hotIcons[i].sprite != null;
             }
-            inventory.richText = true;
-            inventory.text = sb.ToString();
+            if (MenuOpen) ShowPage(page);
         }
 
-        public string SelectedItem => state.Inventory.Count > 0 ? state.Inventory[Selected % state.Inventory.Count] : null;
+        public string SelectedItem => state.Inventory.Count > 0 ? state.Inventory[Mathf.Clamp(Selected, 0, state.Inventory.Count - 1)] : null;
 
         public void Next(int step)
         {
-            Selected += step;
+            if (state.Inventory.Count == 0) return;
+            Selected = (Selected + step + state.Inventory.Count) % state.Inventory.Count;
             Refresh();
         }
 
@@ -121,10 +178,10 @@ namespace Wayfarer.View
         {
             Talking = npc;
             topic = 0;
+            messagePanel.SetActive(false);
             talkTitle.text = state.NpcName(npc);
             talkBody.text = state.Greeting(npc);
             talkPanel.SetActive(true);
-            messagePanel.SetActive(false);
             ShowTopics();
         }
 
@@ -132,24 +189,52 @@ namespace Wayfarer.View
         {
             topics = state.Topics(Talking);
             topic = Mathf.Clamp(topic, 0, topics.Count - 1);
-            var sb = new StringBuilder();
+            Clear(talkTopics);
+            FitTalk();
             for (int i = 0; i < topics.Count; i++)
             {
                 var t = topics[i];
-                var label = t.Asked && t.Key != "bye" ? $"<color=#9AA0A8>{t.Label}</color>" : t.Label;
-                sb.AppendLine(i == topic ? $"<color=#FFDB80>> {t.Label}</color>" : "   " + label);
+                var row = UiKit.Box(talkTopics, $"Topic {i}", i == topic ? UiKit.TabLit : UiKit.Tab, new Vector2(0, 1),
+                                    new Vector2(1180, 50), new Vector2(0, -i * 56));
+                var label = UiKit.Text(row.transform, "Label", 26, i == topic ? UiKit.Gold : t.Asked && t.Key != "bye" ? UiKit.Stone : UiKit.Cream,
+                                       TextAlignmentOptions.MidlineLeft);
+                UiKit.Fill(label.rectTransform, new Vector4(22, 0, 16, 0));
+                label.text = (i == topic ? "♦  " : "◊  ") + t.Label;
+                int index = i;
+                UiKit.Clickable(row, () => { topic = index; TalkKey(0, true, false); });
             }
-            talkTopics.text = sb.ToString();
         }
 
-        /// Up / down through the topics, Enter to ask, Esc to leave. Returns true when it closed.
+        /// The talk window as tall as it needs: the name, what was said, a line, every topic.
+        void FitTalk()
+        {
+            float bodyH = Mathf.Max(80f, talkBody.GetPreferredValues(talkBody.text, 1300f - 88f, 0f).y + 8f);
+            float topicsH = topics.Count * 56f;
+            Strip(talkBody.rectTransform, true, 88, bodyH);
+            Strip(talkTopics, false, 24, topicsH);
+            talkLine.anchoredPosition = new Vector2(0, 24 + topicsH + 14);
+            var panel = (RectTransform)talkPanel.transform;
+            panel.sizeDelta = new Vector2(1300, 88 + bodyH + 24 + 6 + 14 + topicsH + 24);
+        }
+
+        /// Stretch across the parent (44 in from each side), `height` tall, `from` the top or the bottom.
+        static void Strip(RectTransform rt, bool top, float from, float height)
+        {
+            float y = top ? 1f : 0f;
+            rt.anchorMin = new Vector2(0, y);
+            rt.anchorMax = new Vector2(1, y);
+            rt.pivot = new Vector2(0.5f, y);
+            rt.sizeDelta = new Vector2(-88, height);
+            rt.anchoredPosition = new Vector2(0, top ? -from : from);
+        }
+
+        /// Up / down through the topics, ask, leave. Returns true when the window closed.
         public bool TalkKey(int move, bool ask, bool leave)
         {
             if (leave) { CloseTalk(); return true; }
             if (move != 0) { topic = (topic + move + topics.Count) % topics.Count; ShowTopics(); }
             if (!ask) return false;
-            var key = topics[topic].Key;
-            var answer = state.Ask(Talking, key);
+            var answer = state.Ask(Talking, topics[topic].Key);
             if (answer == null) { CloseTalk(); return true; }
             talkBody.text = answer;
             ShowTopics();
@@ -162,54 +247,262 @@ namespace Wayfarer.View
             talkPanel.SetActive(false);
         }
 
-        // ---------- the journal ----------
+        // ---------- the menu ----------
 
-        public void ToggleJournal()
+        public void OpenMenu(Page p)
         {
-            if (JournalOpen) { journalPanel.SetActive(false); return; }
-            var sb = new StringBuilder(state.Lang == "en" ? "<color=#FFDB80>Journal</color>\n\n" : "<color=#FFDB80>Щоденник</color>\n\n");
+            CloseTalk();
+            menuPanel.SetActive(true);
+            messagePanel.SetActive(false);
+            inspected = SelectedItem;
+            ShowPage(p);
+        }
+
+        public void CloseMenu() => menuPanel.SetActive(false);
+
+        public void ToggleMenu(Page p)
+        {
+            if (MenuOpen && page == p) CloseMenu();
+            else OpenMenu(p);
+        }
+
+        public void NextTab(int step) => ShowPage((Page)(((int)page + step + 3) % 3));
+
+        void ShowPage(Page p)
+        {
+            page = p;
+            for (int i = 0; i < 3; i++) tabs[i].sprite = i == (int)p ? UiKit.TabLit : UiKit.Tab;
+            Clear(menuBody);
+            if (p == Page.Items) ItemsPage();
+            else if (p == Page.Party) PartyPage();
+            else JournalPage();
+        }
+
+        void ItemsPage()
+        {
+            var inv = state.Inventory;
+            // the bag: a grid of slots
+            const int cols = 6, rows = 4;
+            var bag = UiKit.Rect(menuBody, "Bag", new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(cols * 106, rows * 106), new Vector2(0, -4));
+            for (int i = 0; i < cols * rows; i++)
+            {
+                bool has = i < inv.Count;
+                var s = UiKit.Box(bag, $"Slot {i}", has && inv[i] == inspected ? UiKit.SlotLit : UiKit.Slot, new Vector2(0, 1),
+                                  new Vector2(98, 98), new Vector2(i % cols * 106, -(i / cols) * 106));
+                if (!has) continue;
+                UiKit.Icon(s.transform, itemIcon(inv[i]), new Vector4(9, 9, 9, 9));
+                var item = inv[i];
+                int index = i;
+                UiKit.Clickable(s, () => { inspected = item; Selected = index; Refresh(); });
+            }
+            if (inv.Count == 0)
+            {
+                var empty = UiKit.Text(bag, "Empty", 26, UiKit.Stone, TextAlignmentOptions.Center);
+                UiKit.Fill(empty.rectTransform, Vector4.zero);
+                empty.text = en ? "Nothing yet: search the boats, sheds and hollow trees." : "Поки нічого: обшукуйте човни, сараї й дупла.";
+            }
+
+            // what can be made: under the bag
+            var known = state.KnownRecipes();
+            var makeTitle = UiKit.Text(menuBody, "Make", 28, UiKit.Gold, bold: true);
+            Place(makeTitle.rectTransform, new Vector2(0, -rows * 106 - 14), new Vector2(640, 40));
+            makeTitle.text = en ? "What you can make" : "Що можна зробити";
+            if (known.Count == 0)
+            {
+                var none = UiKit.Text(menuBody, "None", 22, UiKit.Stone);
+                Place(none.rectTransform, new Vector2(0, -rows * 106 - 58), new Vector2(640, 60));
+                none.text = en ? "Nothing yet. People tell you how things are made." : "Поки нічого. Люди розкажуть, як що зробити.";
+            }
+            for (int i = 0; i < known.Count && i < 3; i++)
+            {
+                var r = known[i];
+                var row = UiKit.Box(menuBody, $"Recipe {r.item}", UiKit.Tab, new Vector2(0, 1), new Vector2(640, 66),
+                                    new Vector2(0, -rows * 106 - 60 - i * 72));
+                UiKit.Icon(UiKit.Rect(row.transform, "I", new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f),
+                                      new Vector2(56, 56), new Vector2(6, 0)), itemIcon(r.item), Vector4.zero);
+                var label = UiKit.Text(row.transform, "Label", 22, UiKit.Cream, TextAlignmentOptions.MidlineLeft);
+                UiKit.Fill(label.rectTransform, new Vector4(70, 4, 170, 4));
+                var parts = string.Join(" + ", r.ingredients.Select(x => (state.Inventory.Contains(x) ? "" : $"<color=#{UiKit.Hex(UiKit.Stone)}>")
+                                                                         + state.ItemName(x) + (state.Inventory.Contains(x) ? "" : "</color>")));
+                label.text = $"<color=#{UiKit.Hex(UiKit.Gold)}>{state.ItemName(r.item)}</color>  ←  {parts}";
+                bool can = state.CanCraft(r, region());
+                var btn = UiKit.Box(row.transform, "Make", can ? UiKit.Button : UiKit.Tab, new Vector2(1, 0.5f), new Vector2(150, 50), new Vector2(-8, 0));
+                var bl = UiKit.Text(btn.transform, "L", 22, can ? UiKit.Cream : UiKit.Stone, TextAlignmentOptions.Center, bold: true);
+                UiKit.Fill(bl.rectTransform, Vector4.zero);
+                bl.text = en ? "Make" : "Зробити";
+                var recipe = r;
+                UiKit.Clickable(btn, () =>
+                {
+                    var (made, text) = state.Craft(recipe, region());
+                    if (made) { inspected = recipe.item; Selected = state.Inventory.IndexOf(recipe.item); }
+                    Refresh();
+                    Flash(text);
+                });
+            }
+
+            // the detail pane: the item looked at
+            var pane = UiKit.Box(menuBody, "Detail", UiKit.Slot, new Vector2(1, 1), new Vector2(720, 680), new Vector2(0, -4));
+            if (inspected == null || !inv.Contains(inspected)) inspected = SelectedItem;
+            if (inspected == null) return;
+            var big = UiKit.Rect(pane.transform, "Picture", new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1), new Vector2(220, 220), new Vector2(24, -24));
+            UiKit.Icon(big, itemIcon(inspected), Vector4.zero);
+            var name = UiKit.Text(pane.transform, "Name", 40, UiKit.Gold, bold: true);
+            Place(name.rectTransform, new Vector2(264, -40), new Vector2(420, 60));
+            name.text = Capital(state.ItemName(inspected));
+            var uses = state.Uses(inspected);
+            var sb = new StringBuilder();
+            if (uses.Length > 0)
+                sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}>{(en ? "Can" : "Уміє")}:</color> {string.Join(", ", uses)}\n\n");
+            var recipeOf = state.RecipeFor(inspected);
+            if (recipeOf != null)
+                sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}>{(en ? "Made from" : "Зроблено з")}:</color> {string.Join(" + ", recipeOf.ingredients.Select(state.ItemName))}\n\n");
+            bool part = state.W.Rules.recipes.Any(r => r.ingredients.Contains(inspected));
+            if (part)
+                sb.Append(en ? "<color=#B8C2A8>It goes into making something else.</color>" : "<color=#B8C2A8>Знадобиться, щоб щось зробити.</color>");
+            var about = UiKit.Text(pane.transform, "About", 26, UiKit.Cream);
+            Place(about.rectTransform, new Vector2(264, -110), new Vector2(420, 400));
+            about.text = sb.ToString();
+            var useHint = UiKit.Text(pane.transform, "Use", 22, UiKit.Stone, TextAlignmentOptions.BottomLeft);
+            UiKit.Fill(useHint.rectTransform, new Vector4(28, 24, 28, 520));
+            useHint.text = en ? "Pick it (1-8 or click) and press Space at an obstacle." : "Виберіть його (1-8 або клацніть) і натисніть Space біля перешкоди.";
+        }
+
+        void PartyPage()
+        {
+            if (party == null || party.heroes == null || party.heroes.Length == 0)
+            {
+                var none = UiKit.Text(menuBody, "None", 26, UiKit.Stone, TextAlignmentOptions.Center);
+                UiKit.Fill(none.rectTransform, Vector4.zero);
+                none.text = en ? "No party.json." : "Немає party.json.";
+                return;
+            }
+            hero = Mathf.Clamp(hero, 0, party.heroes.Length - 1);
+            for (int i = 0; i < party.heroes.Length; i++)
+            {
+                var h = party.heroes[i];
+                var card = UiKit.Box(menuBody, $"Hero {h.kind}", i == hero ? UiKit.SlotLit : UiKit.Slot, new Vector2(0, 1),
+                                     new Vector2(360, 150), new Vector2(0, -i * 162));
+                UiKit.Icon(UiKit.Rect(card.transform, "Face", new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(0, 0.5f),
+                                      new Vector2(130, 130), new Vector2(10, 0)), portrait(h.kind), Vector4.zero);
+                var n = UiKit.Text(card.transform, "Name", 32, i == hero ? UiKit.Gold : UiKit.Cream, bold: true);
+                UiKit.Fill(n.rectTransform, new Vector4(150, 70, 10, 20));
+                n.text = en ? h.nameEn : h.nameUk;
+                var hp = UiKit.Text(card.transform, "HP", 22, UiKit.Grass);
+                UiKit.Fill(hp.rectTransform, new Vector4(150, 20, 10, 80));
+                hp.text = (en ? "Health " : "Здоров'я ") + new string('■', h.hp);
+                int index = i;
+                UiKit.Clickable(card, () => { hero = index; ShowPage(Page.Party); });
+            }
+
+            var me = party.heroes[hero];
+            var pane = UiKit.Box(menuBody, "Detail", UiKit.Slot, new Vector2(1, 1), new Vector2(1010, 680), new Vector2(0, -4));
+            UiKit.Icon(UiKit.Rect(pane.transform, "Portrait", new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 1),
+                                  new Vector2(250, 250), new Vector2(20, -20)), portrait(me.kind), Vector4.zero);
+            var name = UiKit.Text(pane.transform, "Name", 44, UiKit.Gold, bold: true);
+            Place(name.rectTransform, new Vector2(290, -30), new Vector2(700, 60));
+            name.text = en ? me.nameEn : me.nameUk;
+            var role = UiKit.Text(pane.transform, "Role", 24, UiKit.Cream);
+            Place(role.rectTransform, new Vector2(290, -94), new Vector2(690, 110));
+            role.text = en && !string.IsNullOrEmpty(me.aboutEn) ? me.aboutEn : me.roleUk;
+            var stats = UiKit.Text(pane.transform, "Numbers", 24, UiKit.Cream);
+            Place(stats.rectTransform, new Vector2(290, -206), new Vector2(690, 60));
+            string Stat(string uk, string e, int v, Color c) => $"<color=#{UiKit.Hex(UiKit.Stone)}>{(en ? e : uk)}</color> <color=#{UiKit.Hex(c)}><b>{v}</b></color>     ";
+            stats.text = Stat("Здоров'я", "Health", me.hp, UiKit.Grass) + Stat("Хід", "Move", me.move, UiKit.Cream)
+                       + Stat("Ініціатива", "Initiative", me.initiative, UiKit.Cream)
+                       + (me.shield > 0 ? Stat("Щит", "Shield", me.shield, new Color(0.55f, 0.78f, 1f)) : "");
+
+            var sb = new StringBuilder();
+            foreach (var a in me.abilities)
+            {
+                var numbers = new List<string>();
+                if (a.damage > 0) numbers.Add((en ? "damage " : "шкода ") + a.damage + (a.hits > 1 ? " ×" + a.hits : ""));
+                if (a.range > 1) numbers.Add((en ? "range " : "дальність ") + a.range);
+                if (a.area > 0) numbers.Add((en ? "area " : "площа ") + (a.area * 2 + 1) + "×" + (a.area * 2 + 1));
+                sb.Append($"<color=#{UiKit.Hex(UiKit.Gold)}><b>{Capital(en ? a.nameEn : a.nameUk)}</b></color>");
+                if (numbers.Count > 0) sb.Append($"  <color=#{UiKit.Hex(UiKit.Stone)}>({string.Join(", ", numbers)})</color>");
+                sb.Append('\n');
+                sb.Append(en ? a.aboutEn : a.whatUk).Append('\n');
+                if (!en && !string.IsNullOrEmpty(a.whenUk)) sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}><i>Коли: {a.whenUk}</i></color>\n");
+                sb.Append('\n');
+            }
+            var list = Scroll(pane.transform, new Vector4(24, 20, 24, 290));
+            var text = UiKit.Text(list, "Abilities", 22, UiKit.Cream);
+            Grow(text, sb.ToString());
+        }
+
+        void JournalPage()
+        {
             var entries = state.JournalEntries();
-            if (entries.Count == 0) sb.Append(state.Lang == "en" ? "Nothing written yet. Talk to people!" : "Поки нічого не записано. Поговоріть з людьми!");
-            foreach (var (who, text, done) in entries)
-                sb.AppendLine(done ? $"<color=#80868E><s>{who}: {text}</s></color>\n" : $"<color=#FFDB80>{who}:</color> {text}\n");
-            journal.text = sb.ToString();
-            journalPanel.SetActive(true);
+            var sb = new StringBuilder();
+            if (entries.Count == 0)
+                sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}>{(en ? "Nothing written yet. Talk to people!" : "Поки нічого не записано. Поговоріть з людьми!")}</color>");
+            foreach (var group in entries.GroupBy(e => e.who))
+            {
+                sb.Append($"<color=#{UiKit.Hex(UiKit.Gold)}><b>{group.Key}</b></color>\n");
+                foreach (var (_, text, done) in group)
+                    sb.Append(done ? $"<color=#{UiKit.Hex(UiKit.Stone)}><s>{text}</s></color>\n" : $"♦ {text}\n");
+                sb.Append('\n');
+            }
+            var page = UiKit.Box(menuBody, "Pages", UiKit.Slot, new Vector2(0.5f, 0.5f), new Vector2(1420, 670), Vector2.zero);
+            var list = Scroll(page.transform, new Vector4(30, 24, 30, 24));
+            var t = UiKit.Text(list, "Entries", 26, UiKit.Cream);
+            Grow(t, sb.ToString());
         }
 
-        // ---------- building blocks ----------
+        // ---------- small helpers ----------
 
-        static RectTransform Box(Transform parent, string name, Vector2 anchor, Vector2 size, Vector2 offset)
+        void Flash(string text)
         {
-            var go = new GameObject(name, typeof(RectTransform), typeof(Image));
-            go.transform.SetParent(parent, false);
-            var rt = (RectTransform)go.transform;
-            rt.anchorMin = rt.anchorMax = anchor;
-            rt.pivot = new Vector2(0.5f, anchor.y);
+            if (string.IsNullOrEmpty(text)) return;
+            messageTime = 4f;
+            message.text = text;
+            messagePanel.SetActive(true);
+            messagePanel.transform.SetAsLastSibling();
+        }
+
+        static void Clear(Transform t)
+        {
+            for (int i = t.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(t.GetChild(i).gameObject);
+        }
+
+        static void Place(RectTransform rt, Vector2 topLeft, Vector2 size)
+        {
+            rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0, 1);
             rt.sizeDelta = size;
-            rt.anchoredPosition = offset;
-            var img = go.GetComponent<Image>();
-            img.color = Panel;
-            img.raycastTarget = false;
-            return rt;
+            rt.anchoredPosition = topLeft;
         }
 
-        static TextMeshProUGUI Text(Transform parent, float size, TextAlignmentOptions align, Vector2 min, Vector2 max)
+        /// A scrolling area inside `parent` (inset by pad); returns the content to fill.
+        static RectTransform Scroll(Transform parent, Vector4 pad)
         {
-            var go = new GameObject("Text", typeof(RectTransform), typeof(TextMeshProUGUI));
-            go.transform.SetParent(parent, false);
-            var rt = (RectTransform)go.transform;
-            rt.anchorMin = Vector2.zero;
-            rt.anchorMax = Vector2.one;
-            rt.offsetMin = min;
-            rt.offsetMax = max;
-            var t = go.GetComponent<TextMeshProUGUI>();
-            t.fontSize = size;
-            t.alignment = align;
-            t.richText = false;
-            t.raycastTarget = false;
-            t.color = Color.white;
-            t.textWrappingMode = TextWrappingModes.Normal;
-            return t;
+            var view = UiKit.Rect(parent, "Scroll", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            UiKit.Fill(view, pad);
+            view.gameObject.AddComponent<RectMask2D>();
+            var hit = view.gameObject.AddComponent<Image>();
+            hit.color = new Color(0, 0, 0, 0);   // catches the wheel
+            var content = UiKit.Rect(view, "Content", new Vector2(0, 1), new Vector2(1, 1), new Vector2(0.5f, 1), Vector2.zero, Vector2.zero);
+            var scroll = view.gameObject.AddComponent<ScrollRect>();
+            scroll.content = content;
+            scroll.horizontal = false;
+            scroll.movementType = ScrollRect.MovementType.Clamped;
+            scroll.scrollSensitivity = 30f;
+            return content;
         }
+
+        static void Grow(TextMeshProUGUI t, string text)
+        {
+            t.text = text;
+            var rt = t.rectTransform;
+            rt.anchorMin = new Vector2(0, 1);
+            rt.anchorMax = new Vector2(1, 1);
+            rt.pivot = new Vector2(0.5f, 1);
+            rt.anchoredPosition = Vector2.zero;
+            var content = (RectTransform)rt.parent;
+            float h = t.GetPreferredValues(text, content.rect.width > 0 ? content.rect.width : 1300f, 0f).y + 20f;
+            rt.sizeDelta = new Vector2(0, h);
+            content.sizeDelta = new Vector2(0, h);
+        }
+
+        static string Capital(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpper(s[0]) + s.Substring(1);
     }
 }

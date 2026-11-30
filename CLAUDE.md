@@ -67,6 +67,12 @@ low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не
   придумываем) + `View/ExploreHud.cs` (сообщения, инвентарь, разговор, журнал). Новые документы
   мира — из Python `tools/export.py`; карту (`geometry.json`) маленького мира не перезаписывать
   без нужды: в ней ручная полянка у башни.
+- Интерфейс в своём стиле: `View/UiKit.cs` — палитра наших мест (хвоя, дерево заборов, сливочный,
+  золото звезды, терракота крыш) и рамки, нарисованные кодом; устройство как в Valheim, цвета не оттуда.
+  Иконки предметов и портреты героев — снимки наших моделей (`View/IconFactory.cs`). Меню (Tab/I):
+  предметы, отряд (`Assets/Wayfarer/Party/party.json` из Python `tools/export_party.py`), щоденник.
+  Шрифт — статичный `Wayfarer UI SDF` (меню *Build UI Font*); нового знака в нём нет — добавь его
+  в `UiFontSetup.cs` и пересобери, иначе вместо него пробел и предупреждение.
 - Пост-обработка: `Assets/Wayfarer/Look/BattleLook.asset` (Volume Profile), создаётся
   меню *Apply Look (Battle and World)* (`Assets/Wayfarer/Editor/BattleLookSetup.cs`).
 - Модели юнитов: `Assets/ThirdParty/KayKit` (люди), `Assets/ThirdParty/Quaternius` (звери, CC0).

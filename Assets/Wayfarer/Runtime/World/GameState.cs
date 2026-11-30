@@ -81,9 +81,11 @@ namespace Wayfarer.World
             W.Npcs.FindIndex(n => x >= n.Tile.x && x < n.Tile.x + 2 && y >= n.Tile.y && y < n.Tile.y + 2);
 
         /// Whether the player cannot stand on tile (x, y): not walkable, a person, or a barred door.
-        public bool Solid(int x, int y)
+        /// Closed to the hero. `people`: whether people stand in the way (the grid game: yes; the 3D
+        /// walk lets you pass them, so nobody blocks a narrow way).
+        public bool Solid(int x, int y, bool people = true)
         {
-            if (!W.InBounds(x, y) || !W.IsWalkable(x, y) || NpcAt(x, y) >= 0) return true;
+            if (!W.InBounds(x, y) || !W.IsWalkable(x, y) || people && NpcAt(x, y) >= 0) return true;
             var d = DoorAt(x, y);
             return d != null && Barred(d);
         }
@@ -158,6 +160,36 @@ namespace Wayfarer.World
             if (region != d.OpensFrom) return (false, Line("gateOtherSide"));
             Opened.Add(d.Id);
             return (true, Line("gateOpened"));
+        }
+
+        /// What an item can do: "спалити", "освітити".
+        public string[] Uses(string item) =>
+            items.TryGetValue(item, out var it) ? (Lang == "en" ? it.usesEn : it.usesUk) ?? Array.Empty<string>() : Array.Empty<string>();
+
+        public RecipeJson RecipeFor(string item) => Array.Find(W.Rules.recipes, r => r.item == item);
+
+        /// The recipes worth showing: not made yet, and either someone told you or you carry a part of it.
+        public List<RecipeJson> KnownRecipes() =>
+            W.Rules.recipes.Where(r => !Made.Contains(r.item) && !Inventory.Contains(r.item) &&
+                                       (r.ingredients.Any(Inventory.Contains) || HeardOfRecipe(r.item))).ToList();
+
+        bool HeardOfRecipe(string item) =>
+            Journal.Any(e => { var f = W.Dialogue.npcs[e.npc].facts[e.fact]; return f.kind == "recipe" && f.item == item; });
+
+        /// Whether this recipe can be made here and now.
+        public bool CanCraft(RecipeJson r, int region) =>
+            !Inventory.Contains(r.item) && r.ingredients.All(Inventory.Contains) &&
+            (string.IsNullOrEmpty(r.station) || region != WorldData.Wall && r.stationBiomes.Contains(Biome(region)));
+
+        /// Make this one (the menu's button). Returns (made?, the line).
+        public (bool made, string text) Craft(RecipeJson r, int region)
+        {
+            if (!r.ingredients.All(Inventory.Contains)) return (false, Line("nothingToCraft"));
+            if (!CanCraft(r, region)) return (false, T(r.needStationEn, r.needStationUk));
+            foreach (var i in r.ingredients) Inventory.Remove(i);
+            Inventory.Add(r.item);
+            Made.Add(r.item);
+            return (true, T(r.madeEn, r.madeUk));
         }
 
         /// Recipes whose ingredients you carry.

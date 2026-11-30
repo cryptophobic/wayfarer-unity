@@ -119,6 +119,34 @@ namespace Wayfarer.World
         public string name, nameEn, nameUk;
         public string[] emits;              // messages it sends to an obstacle (FIRE, CUT...)
         public string foundEn, foundUk;     // "You found a rope!" (when it lies in the open)
+        public string[] usesEn, usesUk;     // what it can do: "burn", "спалити" (one per emit)
+    }
+
+    // ---------- party.json (tools/export_party.py): the heroes, for the menu ----------
+
+    [System.Serializable]
+    public class PartyJson
+    {
+        public string format;
+        public int version;
+        public HeroJson[] heroes;
+    }
+
+    [System.Serializable]
+    public class HeroJson
+    {
+        public string kind, nameUk, nameEn;
+        public int hp, move, initiative, shield, spirit;
+        public string roleUk, aboutEn;
+        public HeroAbilityJson[] abilities;
+    }
+
+    [System.Serializable]
+    public class HeroAbilityJson
+    {
+        public string key, nameUk, nameEn;
+        public int damage, hits, range, area;
+        public string whatUk, whenUk, aboutEn;
     }
 
     [Serializable]

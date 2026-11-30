@@ -3,14 +3,14 @@
  "version": 1,
  "seed": 42,
  "items": [
-  {"name":"apple","nameEn":"apple","nameUk":"яблуко","emits":["FOOD"],"foundEn":"You found an apple!","foundUk":"Ви знайшли яблуко!"},
-  {"name":"bucket","nameEn":"bucket","nameUk":"відро","emits":[],"foundEn":"You found a bucket!","foundUk":"Ви знайшли відро!"},
-  {"name":"bucket of water","nameEn":"bucket of water","nameUk":"відро води","emits":["WATER"],"foundEn":"You found a bucket of water!","foundUk":"Ви знайшли відро води!"},
-  {"name":"key 1","nameEn":"key 1","nameUk":"ключ 1","emits":["UNLOCK_1"],"foundEn":"You found the key 1!","foundUk":"Ви знайшли ключ 1!"},
-  {"name":"rag","nameEn":"rag","nameUk":"ганчірка","emits":[],"foundEn":"You found a rag!","foundUk":"Ви знайшли ганчірку!"},
-  {"name":"rope","nameEn":"rope","nameUk":"мотузка","emits":["CLIMB"],"foundEn":"You found a rope!","foundUk":"Ви знайшли мотузку!"},
-  {"name":"stick","nameEn":"stick","nameUk":"палиця","emits":["HIT"],"foundEn":"You found a stick!","foundUk":"Ви знайшли палицю!"},
-  {"name":"torch","nameEn":"torch","nameUk":"смолоскип","emits":["FIRE","LIGHT"],"foundEn":"You found a torch!","foundUk":"Ви знайшли смолоскип!"}
+  {"name":"apple","nameEn":"apple","nameUk":"яблуко","emits":["FOOD"],"foundEn":"You found an apple!","foundUk":"Ви знайшли яблуко!","usesEn":["feed"],"usesUk":["нагодувати"]},
+  {"name":"bucket","nameEn":"bucket","nameUk":"відро","emits":[],"foundEn":"You found a bucket!","foundUk":"Ви знайшли відро!","usesEn":[],"usesUk":[]},
+  {"name":"bucket of water","nameEn":"bucket of water","nameUk":"відро води","emits":["WATER"],"foundEn":"You found a bucket of water!","foundUk":"Ви знайшли відро води!","usesEn":["put out a fire"],"usesUk":["залити водою"]},
+  {"name":"key 1","nameEn":"key 1","nameUk":"ключ 1","emits":["UNLOCK_1"],"foundEn":"You found the key 1!","foundUk":"Ви знайшли ключ 1!","usesEn":["unlock a gate"],"usesUk":["відімкнути браму"]},
+  {"name":"rag","nameEn":"rag","nameUk":"ганчірка","emits":[],"foundEn":"You found a rag!","foundUk":"Ви знайшли ганчірку!","usesEn":[],"usesUk":[]},
+  {"name":"rope","nameEn":"rope","nameUk":"мотузка","emits":["CLIMB"],"foundEn":"You found a rope!","foundUk":"Ви знайшли мотузку!","usesEn":["climb"],"usesUk":["здолати з мотузкою"]},
+  {"name":"stick","nameEn":"stick","nameUk":"палиця","emits":["HIT"],"foundEn":"You found a stick!","foundUk":"Ви знайшли палицю!","usesEn":["hit"],"usesUk":["вдарити"]},
+  {"name":"torch","nameEn":"torch","nameUk":"смолоскип","emits":["FIRE","LIGHT"],"foundEn":"You found a torch!","foundUk":"Ви знайшли смолоскип!","usesEn":["burn","light the way"],"usesUk":["спалити","освітити"]}
  ],
  "locks": [
   {"door":11,"obstacle":"hungry troll","handles":["FOOD"],"reactions":[{"messages":["FOOD"],"en":"The hungry troll gobbles it up and lumbers off, happy.","uk":"Голодний троль жадібно все з'їдає й задоволено йде геть."}],"blocksEn":"A hungry troll blocks the way. (Space: use your selected item)","blocksUk":"Голодний троль перегороджує шлях. (Space: застосувати вибраний предмет)","blocksEmptyEn":"A hungry troll blocks the way. You have nothing to use on it.","blocksEmptyUk":"Голодний троль перегороджує шлях. Поки що вам нічим тут зарадити."},

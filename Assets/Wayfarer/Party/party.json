@@ -1,0 +1,230 @@
+{
+ "format": "wayfarer-party",
+ "version": 1,
+ "heroes": [
+  {
+   "kind": "knight",
+   "nameUk": "Гарт",
+   "nameEn": "Gart",
+   "hp": 6,
+   "move": 3,
+   "initiative": 10,
+   "shield": 3,
+   "spirit": 0,
+   "roleUk": "Передня лінія. Єдиний, хто може довго стояти під ударами, і єдиний, хто тягне ворогів на себе.",
+   "aboutEn": "",
+   "abilities": [
+    {
+     "key": "sword",
+     "nameUk": "меч",
+     "nameEn": "sword",
+     "damage": 2,
+     "hits": 1,
+     "range": 1,
+     "area": 0,
+     "whatUk": "шкода; не з атаки — половина, і Гарт переходить в атаку; ціль знову вразлива до виклику",
+     "whenUk": "добити, або вийти з оборони з відновленим щитом",
+     "aboutEn": ""
+    },
+    {
+     "key": "block",
+     "nameUk": "блок",
+     "nameEn": "block",
+     "damage": 0,
+     "hits": 1,
+     "range": 1,
+     "area": 0,
+     "whatUk": "оборона: щит тримає шкоду від усіх",
+     "whenUk": "коли ворогів більше, ніж встигнуть добити, або під хвилею мага",
+     "aboutEn": "The defense stance: the shield soaks up damage until it is empty; any melee blow (an opportunity hit too) makes it whole again."
+    },
+    {
+     "key": "challenge",
+     "nameUk": "виклик",
+     "nameEn": "challenge",
+     "damage": 0,
+     "hits": 1,
+     "range": 1,
+     "area": 0,
+     "whatUk": "атака; усі вороги в межах 2 повертаються до Гарта; лише вразливі до виклику, і виклик знімає вразливість",
+     "whenUk": "прикрити товариша від ворогів, які зважають на увагу (люди, троль)",
+     "aboutEn": "The knight takes the attack stance (the shield is down and not mended: only a melee blow mends it) and every enemy within 2 that is open to a challenge turns to him and is open no more; his sword opens them again."
+    },
+    {
+     "key": "heavy",
+     "nameUk": "важкий удар",
+     "nameEn": "heavy blow",
+     "damage": 4,
+     "hits": 1,
+     "range": 1,
+     "area": 0,
+     "whatUk": "шкода вдвічі більша за меч, на повну з будь-якої стійки; лише з-за щита (попередній хід закінчив в обороні, навіть якщо щит потім пробили); потім хід без ударів (блок і виклик можна)",
+     "whenUk": "вийти з блоку сильно, коли наступний хід однаково підеш у блок (RULES_HISTORY §18, знахідка 31)",
+     "aboutEn": "The blow from behind the shield: only if Gart ended his last turn in the defense stance (however long he stood there, broken since or not), full damage from any stance. After it Gart catches his breath for a turn: no blows (no opportunity hits either), but he may block or challenge."
+    }
+   ]
+  },
+  {
+   "kind": "rogue",
+   "nameUk": "Рен",
+   "nameEn": "Rhen",
+   "hp": 3,
+   "move": 5,
+   "initiative": 15,
+   "shield": 0,
+   "spirit": 0,
+   "roleUk": "Найсильніший удар у загоні й найкрихкіше тіло (3 HP). Шкоду дає зі спини. Його задача — вдарити й не стояти під ударом у відповідь.",
+   "aboutEn": "",
+   "abilities": [
+    {
+     "key": "bow",
+     "nameUk": "лук",
+     "nameEn": "bow",
+     "damage": 1,
+     "hits": 1,
+     "range": 5,
+     "area": 0,
+     "whatUk": "шкода з відстані до 5",
+     "whenUk": "коли до спини не дістати; добити здалеку",
+     "aboutEn": ""
+    },
+    {
+     "key": "backstab",
+     "nameUk": "удар у спину",
+     "nameEn": "backstab",
+     "damage": 4,
+     "hits": 1,
+     "range": 1,
+     "area": 0,
+     "whatUk": "велика шкода, лише з клітинки прямо за ціллю; ціль повертається до Рена",
+     "whenUk": "ворог дивиться на когось іншого",
+     "aboutEn": "Only from the cell right behind the target; knowing its weak spots, also from the rear diagonals for 3/4 damage. The target turns to the rogue."
+    },
+    {
+     "key": "dagger",
+     "nameUk": "кинджал",
+     "nameEn": "dagger",
+     "damage": 1,
+     "hits": 2,
+     "range": 1,
+     "area": 0,
+     "whatUk": "два швидкі удари по 1",
+     "whenUk": "ворог дивиться на Рена, а відходити не можна; повернути хитрість",
+     "aboutEn": "Two quick blows."
+    },
+    {
+     "key": "wait",
+     "nameUk": "вичікувати",
+     "nameEn": "wait",
+     "damage": 0,
+     "hits": 1,
+     "range": 1,
+     "area": 0,
+     "whatUk": "хід — у кінець раунду; лише поки нічого не зробив",
+     "whenUk": "дочекатися, поки Гарт поверне ворога (виклик), і вдарити в спину останнім",
+     "aboutEn": "A trick: Rhen gives his place, he moves at the end of this round and in his own place again the next. Only before doing anything this turn."
+    },
+    {
+     "key": "slip",
+     "nameUk": "вислизнути",
+     "nameEn": "slip",
+     "damage": 0,
+     "hits": 1,
+     "range": 1,
+     "area": 0,
+     "whatUk": "ривок, і цього ходу ніхто не б'є навздогін",
+     "whenUk": "втекти після удару, вийти з оточення",
+     "aboutEn": "A trick: a dash (the action, as many moves again), and nobody hits Rhen as he leaves for the rest of the turn."
+    }
+   ]
+  },
+  {
+   "kind": "mage",
+   "nameUk": "Каел",
+   "nameEn": "Kael",
+   "hp": 3,
+   "move": 3,
+   "initiative": 8,
+   "shield": 0,
+   "spirit": 0,
+   "roleUk": "Простір. Каел не б'є одного, а накриває місце: квадрат 3×3, де опиниться той, хто там стоятиме, коли закляття впаде, свій чи чужий. Найкрихкіше тіло разом із Реном (3 HP), найповільніший у загоні (ініціатива 8, ходить останнім) і єдиний, чия сила залежить від місця бою.",
+   "aboutEn": "Fragile and slow; draws on the strength of the place. The fire wave takes a turn to land and needs someone to keep the enemies off.",
+   "abilities": [
+    {
+     "key": "fire_wave",
+     "nameUk": "вогняна хвиля",
+     "nameEn": "fire wave",
+     "damage": 2,
+     "hits": 1,
+     "range": 4,
+     "area": 1,
+     "whatUk": "каст на будь-яку клітинку в дальності; падає на квадрат 3×3, однаково всім, і своїм теж; росте з силою місця; удар по Каелу збиває закляття",
+     "whenUk": "зграя, що збилась докупи; пастка, куди заманює супутник",
+     "aboutEn": "Cast on any cell in range; lands on everyone within 1 of it (3x3), allies too, at the start of the mage's next turn or at the end of a chosen ally's turn once ready. A blow that hurts the mage breaks it. After it lands the mage's next turn is without it (a bolt is fine). +1 per point of power."
+    },
+    {
+     "key": "lightning",
+     "nameUk": "блискавка",
+     "nameEn": "lightning",
+     "damage": 1,
+     "hits": 1,
+     "range": 4,
+     "area": 0,
+     "whatUk": "швидкий постріл, як із лука; трохи росте з силою місця",
+     "whenUk": "добити; зламати дух; коли хвилю кидати нікуди",
+     "aboutEn": "A quick bolt, like an arrow; stronger where the place is strong (+1 per 2 power)."
+    }
+   ]
+  },
+  {
+   "kind": "monk",
+   "nameUk": "Елі",
+   "nameEn": "Eli",
+   "hp": 5,
+   "move": 3,
+   "initiative": 11,
+   "shield": 0,
+   "spirit": 0,
+   "roleUk": "Милосердя й контроль. Елі не б'є ніколи: він зупиняє ворога словом. Дух у нас — друге здоров'я: ворог вибуває, щойно на нулі здоров'я *або* дух. Тож Елі по суті б'є, лише по іншій шкалі. А коли хтось інший (вогонь Каела) довершує ворога, якого надломив Елі, той здається, а не гине.",
+   "aboutEn": "Never strikes: draws attention, calms, shields himself.",
+   "abilities": [
+    {
+     "key": "calm",
+     "nameUk": "заспокоїти",
+     "nameEn": "calm",
+     "damage": 0,
+     "hits": 1,
+     "range": 3,
+     "area": 0,
+     "whatUk": "шкода духу (× страх цілі), дальність 3; лише коли Елі перед ціллю; на тому самому щоразу на 1 менше (3, 2, 1, 1)",
+     "whenUk": "ворог іде на Елі; добити дух того, кого надломила хвиля",
+     "aboutEn": "No damage: the target loses 3 x its fear of spirit, 1 less for every earlier calm on it (3, 2, 1, 1...). Only on someone looking at you (you are in front of it: straight ahead or a front diagonal)."
+    },
+    {
+     "key": "sermon",
+     "nameUk": "проповідь",
+     "nameEn": "sermon",
+     "damage": 0,
+     "hits": 1,
+     "range": 1,
+     "area": 0,
+     "whatUk": "вороги в радіусі, що ще не чули, сідають слухати: повертаються до Елі, пропускають хід, у наступному раунді ходять останніми; удар піднімає",
+     "whenUk": "зграя поруч, а Каел уже кастує",
+     "aboutEn": "Every enemy within 2 that hasn't heard one yet sits down to listen: it turns to the monk, sits out its next turn (no step, no blow) and goes last in the round after. A blow that hurts it gets it up. Once per enemy per battle."
+    },
+    {
+     "key": "defend",
+     "nameUk": "захист",
+     "nameEn": "defend",
+     "damage": 0,
+     "hits": 1,
+     "range": 1,
+     "area": 0,
+     "whatUk": "пів шкоди до свого ходу",
+     "whenUk": "коли Елі під ударами й нема що сказати",
+     "aboutEn": "Half damage until your next turn."
+    }
+   ]
+  }
+ ]
+}

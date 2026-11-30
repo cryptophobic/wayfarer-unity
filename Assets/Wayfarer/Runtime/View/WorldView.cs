@@ -1572,6 +1572,37 @@ namespace Wayfarer.View
 
         // ---------- helpers ----------
 
+        /// An item's model on its own, for a menu picture (the caller destroys it; its mesh,
+        /// texture and material go with the world).
+        public GameObject ItemModel(string name)
+        {
+            var atlas = new ColorAtlas();
+            var go = new GameObject($"Item {name}");
+            go.AddComponent<MeshFilter>().sharedMesh = Own(PropMesher.BuildItem(name, 0, atlas));
+            var mat = Own(MakeMaterial(Color.white));
+            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            return go;
+        }
+
+        /// A hero's model standing still, for a portrait (null if the models aren't built).
+        public GameObject PersonModel(string kind)
+        {
+            var entry = people != null ? people.For(kind) : null;
+            if (entry == null) return null;
+            var model = Instantiate(entry.model);
+            Battle.UnitModels.Dress(model.transform, entry, 1);
+            Battle.UnitModels.KeepProps(model.transform, entry.props);
+            model.transform.rotation = Quaternion.Euler(0f, entry.yaw, 0f);
+            if (entry.controller != null)   // the idle pose, not the bind pose
+            {
+                if (!model.TryGetComponent(out Animator a)) a = model.AddComponent<Animator>();
+                a.runtimeAnimatorController = entry.controller;
+                a.Update(0f);
+            }
+            return model;
+        }
+
         Material MakeMaterial(Color color)
         {
             Material m;
