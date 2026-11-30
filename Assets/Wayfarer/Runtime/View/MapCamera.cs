@@ -21,10 +21,21 @@ namespace Wayfarer.View
         [SerializeField] float keyPanSpeed = 1.2f;    // fraction of distance per second
         [SerializeField] float rotateSpeed = 0.25f;   // degrees per pixel
 
+        [Header("За спиной героя")]
+        [Tooltip("Камера сама заходит герою за спину, когда он идёт (только поворот; наклон и расстояние не трогает).")]
+        [SerializeField] bool behindHero = true;
+        [Tooltip("Насколько вяло камера догоняет направление героя, секунд (больше — плавнее).")]
+        [Range(0.2f, 5f)] [SerializeField] float behindLag = 1.2f;
+        [Tooltip("Сколько секунд не крутить камеру самой после того, как её повернули вручную.")]
+        [Range(0f, 10f)] [SerializeField] float manualPause = 3f;
+
         Vector3 target;
         Rect bounds = new(0, 0, 1000, 1000);
         Camera cam;
         Transform follow;   // the hero, when exploring: the camera keeps it in the middle
+        Vector3 lastFollow;
+        float yawVelocity;
+        float manualTurnAt = -100f;   // when the camera was last turned by hand
 
         public float Yaw => yaw;
 
@@ -34,7 +45,11 @@ namespace Wayfarer.View
         {
             if (who != null && follow != who) distance = Mathf.Clamp(dist, distanceRange.x, distanceRange.y);
             follow = who;
-            if (who != null) Focus(who.position);
+            if (who != null)
+            {
+                lastFollow = who.position;
+                Focus(who.position);
+            }
         }
 
         void Awake() => cam = GetComponent<Camera>();
@@ -100,8 +115,24 @@ namespace Wayfarer.View
             else if (touches.Count == 1 && follow == null) Pan(touches[0].screenPosition - touches[0].delta, touches[0].screenPosition);
             else MouseAndKeyboard();
             if (follow != null)   // ease after the hero, so steps don't jolt the view
+            {
                 target = Vector3.Lerp(target, follow.position, 1f - Mathf.Exp(-8f * Time.unscaledDeltaTime));
+                Behind();
+            }
             Apply();
+        }
+
+        /// While the hero walks, swing round behind it, lagging; only the yaw, and not for a while
+        /// after the player turned the view by hand.
+        void Behind()
+        {
+            var moved = follow.position - lastFollow;
+            lastFollow = follow.position;
+            moved.y = 0f;
+            if (!behindHero || Time.unscaledTime - manualTurnAt < manualPause) { yawVelocity = 0f; return; }
+            if (moved.sqrMagnitude < 1e-6f) { yawVelocity = 0f; return; }   // standing still: leave the view be
+            yaw = Mathf.SmoothDampAngle(yaw, follow.eulerAngles.y, ref yawVelocity, behindLag,
+                                        float.PositiveInfinity, Time.unscaledDeltaTime);
         }
 
         void TwoFingers(ETouch a, ETouch b)
@@ -111,7 +142,9 @@ namespace Wayfarer.View
             float d0 = Vector2.Distance(a0, b0), d1 = Vector2.Distance(a1, b1);
             if (d0 > 1f && d1 > 1f) Zoom(d0 / d1);
             Pan((a0 + b0) * 0.5f, (a1 + b1) * 0.5f);
-            yaw += Vector2.SignedAngle(b1 - a1, b0 - a0);
+            float twist = Vector2.SignedAngle(b1 - a1, b0 - a0);
+            yaw += twist;
+            if (Mathf.Abs(twist) > 0.01f) manualTurnAt = Time.unscaledTime;
         }
 
         void MouseAndKeyboard()
@@ -123,6 +156,7 @@ namespace Wayfarer.View
                 if (mouse.leftButton.isPressed && follow == null) Pan(pos - delta, pos);
                 if (mouse.rightButton.isPressed)
                 {
+                    if (delta.sqrMagnitude > 0f) manualTurnAt = Time.unscaledTime;
                     yaw += delta.x * rotateSpeed;
                     pitch = Mathf.Clamp(pitch - delta.y * rotateSpeed, pitchRange.x, pitchRange.y);
                 }
@@ -132,8 +166,8 @@ namespace Wayfarer.View
 
             var kb = Keyboard.current;
             if (kb == null) return;
-            if (kb.qKey.isPressed) yaw -= 90f * Time.unscaledDeltaTime;
-            if (kb.eKey.isPressed) yaw += 90f * Time.unscaledDeltaTime;
+            if (kb.qKey.isPressed) { yaw -= 90f * Time.unscaledDeltaTime; manualTurnAt = Time.unscaledTime; }
+            if (kb.eKey.isPressed) { yaw += 90f * Time.unscaledDeltaTime; manualTurnAt = Time.unscaledTime; }
             if (follow != null) return;   // the keys walk the hero
             Vector2 move = Vector2.zero;
             if (kb.wKey.isPressed) move.y += 1;

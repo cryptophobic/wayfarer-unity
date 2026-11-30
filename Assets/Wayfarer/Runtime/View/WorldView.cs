@@ -764,7 +764,7 @@ namespace Wayfarer.View
             var mat = Own(MakeMaterial(Color.white));
             mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
             var go = new GameObject("Fortress");
-            go.transform.SetParent(views != null ? views[World.FinishRegion].Ground.transform : root, false);
+            go.transform.SetParent(root, false);   // always in sight, over the fog too: the goal
             go.AddComponent<MeshFilter>().sharedMesh = mesh;
             go.AddComponent<MeshRenderer>().sharedMaterial = mat;
         }
@@ -989,13 +989,18 @@ namespace Wayfarer.View
 
         // ---------- the fog of war ----------
 
-        /// A region's pieces: its ground (with water and its fortress), every model ("full"), a
-        /// sparse set of them ("stub"), and the fog that hides it.
-        sealed class RegionView { public GameObject Ground, Full, Stub, Fog; }
+        /// A piece of the map shown as one: a region's inside, or a stretch of wall (or a door)
+        /// between regions. Its ground (with water), every model ("full"), a sparse set of them
+        /// ("stub"), and the fog that hides it. A wall piece is seen whenever any region it touches is.
+        sealed class RegionView
+        {
+            public GameObject Ground, Full, Stub, Fog;
+            public int[] Regions;    // the regions it belongs to (one for an inside, two or more for a wall)
+        }
 
         RegionView[] views;          // null: no fog, the world is built as one
-        int[] tileGroup;             // the region a tile is shown with (a wall tile goes with a neighbouring region)
-        List<Vector2Int>[] regionTiles;
+        int[] tileGroup;             // the view a tile belongs to
+        List<Vector2Int>[] regionTiles;   // tiles per view
         readonly HashSet<int> clearedDoors = new();
 
         bool FogOn => fogOfWar && explore && World != null && World.Rules != null && coloring == Coloring.Materials;
@@ -1006,12 +1011,42 @@ namespace Wayfarer.View
             clearedDoors.Clear();
             if (!FogOn) return;
             var w = World;
-            int n = w.Regions.Count == 0 ? 0 : w.Regions.Max(r => r.Id) + 1;
-            views = new RegionView[n];
-            regionTiles = new List<Vector2Int>[n];
-            for (int r = 0; r < n; r++)
+            // a cell belongs with the regions it touches: its own, or for a wall cell (doors are wall
+            // cells too) the regions of the cells around it, looking further out if none are next to it
+            var keys = new Dictionary<string, int>();
+            var members = new List<int[]>();
+            var cellGroup = new int[w.CellWidth * w.CellHeight];
+            var near = new SortedSet<int>();
+            for (int cy = 0; cy < w.CellHeight; cy++)
+            for (int cx = 0; cx < w.CellWidth; cx++)
             {
-                var go = new GameObject($"Region {r}").transform;
+                near.Clear();
+                int own = w.CellRegion[cy * w.CellWidth + cx];
+                if (own != WorldData.Wall) near.Add(own);
+                for (int d = 1; d <= 3 && near.Count == 0; d++)
+                    for (int dy = -d; dy <= d; dy++)
+                    for (int dx = -d; dx <= d; dx++)
+                    {
+                        int nx = cx + dx, ny = cy + dy;
+                        if (nx < 0 || ny < 0 || nx >= w.CellWidth || ny >= w.CellHeight) continue;
+                        int r = w.CellRegion[ny * w.CellWidth + nx];
+                        if (r != WorldData.Wall) near.Add(r);
+                    }
+                if (near.Count == 0) { cellGroup[cy * w.CellWidth + cx] = -1; continue; }
+                var key = string.Join(",", near);
+                if (!keys.TryGetValue(key, out int g))
+                {
+                    keys[key] = g = members.Count;
+                    members.Add(near.ToArray());
+                }
+                cellGroup[cy * w.CellWidth + cx] = g;
+            }
+
+            views = new RegionView[members.Count];
+            regionTiles = new List<Vector2Int>[members.Count];
+            for (int g = 0; g < members.Count; g++)
+            {
+                var go = new GameObject(members[g].Length == 1 ? $"Region {members[g][0]}" : $"Wall {string.Join("-", members[g])}").transform;
                 go.SetParent(root, false);
                 GameObject Part(string name)
                 {
@@ -1019,24 +1054,9 @@ namespace Wayfarer.View
                     p.transform.SetParent(go, false);
                     return p;
                 }
-                views[r] = new RegionView { Ground = Part("Ground"), Full = Part("Full"), Stub = Part("Stub"), Fog = Part("Fog") };
-                regionTiles[r] = new List<Vector2Int>();
-            }
-            // a wall cell is shown with the nearest region next to it (a door with either side)
-            var cellGroup = new int[w.CellWidth * w.CellHeight];
-            for (int cy = 0; cy < w.CellHeight; cy++)
-            for (int cx = 0; cx < w.CellWidth; cx++)
-            {
-                int own = w.CellRegion[cy * w.CellWidth + cx];
-                if (own == WorldData.Wall)
-                    for (int d = 1; d <= 3 && own == WorldData.Wall; d++)
-                    for (int dy = -d; dy <= d && own == WorldData.Wall; dy++)
-                    for (int dx = -d; dx <= d && own == WorldData.Wall; dx++)
-                    {
-                        int nx = cx + dx, ny = cy + dy;
-                        if (nx >= 0 && ny >= 0 && nx < w.CellWidth && ny < w.CellHeight) own = w.CellRegion[ny * w.CellWidth + nx];
-                    }
-                cellGroup[cy * w.CellWidth + cx] = own;
+                views[g] = new RegionView { Ground = Part("Ground"), Full = Part("Full"), Stub = Part("Stub"), Fog = Part("Fog"),
+                                            Regions = members[g] };
+                regionTiles[g] = new List<Vector2Int>();
             }
             tileGroup = new int[w.Tiles.Length];
             for (int y = 0; y < w.Height; y++)
@@ -1044,45 +1064,43 @@ namespace Wayfarer.View
             {
                 int g = cellGroup[(y / w.CellSize) * w.CellWidth + x / w.CellSize];
                 tileGroup[w.Index(x, y)] = g;
-                if (g >= 0 && g < n) regionTiles[g].Add(new Vector2Int(x, y));
+                if (g >= 0) regionTiles[g].Add(new Vector2Int(x, y));
             }
         }
 
-        /// People, animals, items, spots and the spawn and goal discs go with the region they stand in;
-        /// doors stay apart (shown when either side is).
+        /// People, animals, items, spots, doors and the spawn and goal discs go with the piece of
+        /// the map they stand on.
         void SortMarkersIntoRegions()
         {
             if (views == null) return;
             var markers = root.Find("Markers");
             if (markers == null) return;
-            var doors = new HashSet<GameObject>(doorMarkers.Values);
             var children = new List<Transform>();
-            foreach (Transform c in markers) if (!doors.Contains(c.gameObject)) children.Add(c);
+            foreach (Transform c in markers) children.Add(c);
             foreach (var c in children)
             {
                 var t = World.ToTile(c.position);
                 if (!World.InBounds(t.x, t.y)) continue;
                 int g = tileGroup[World.Index(t.x, t.y)];
-                if (g >= 0 && g < views.Length) c.SetParent(views[g].Full.transform, true);
+                if (g >= 0) c.SetParent(views[g].Full.transform, true);
             }
         }
 
         /// What to show of every region: 0 fog (not explored), 1 a stub (explored, no passage from
-        /// here), 2 everything (here or next door). No fog: everything.
+        /// here), 2 everything (here or next door). A wall shows as the most open region it touches,
+        /// so you always see the border and its passages. No fog: everything.
         public void ApplyFog(Func<int, int> stateOf)
         {
             if (views == null) return;
-            for (int r = 0; r < views.Length; r++)
+            foreach (var v in views)
             {
-                int s = stateOf(r);
-                views[r].Ground.SetActive(s > 0);
-                views[r].Full.SetActive(s == 2);
-                views[r].Stub.SetActive(s == 1);
-                views[r].Fog.SetActive(s == 0);
+                int s = 0;
+                foreach (var r in v.Regions) s = Mathf.Max(s, stateOf(r));
+                v.Ground.SetActive(s > 0);
+                v.Full.SetActive(s == 2);
+                v.Stub.SetActive(s == 1);
+                v.Fog.SetActive(s == 0);
             }
-            foreach (var d in World.Doors)
-                if (doorMarkers.TryGetValue(d.Id, out var g) && g != null && !clearedDoors.Contains(d.Id))
-                    g.SetActive(stateOf(d.A) > 0 || stateOf(d.B) > 0);
         }
 
         // ---------- obstacles ----------
