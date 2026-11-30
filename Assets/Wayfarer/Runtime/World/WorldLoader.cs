@@ -193,7 +193,14 @@ namespace Wayfarer.World
                     Obstacle = d.obstacle ?? "", ObstacleUk = d.obstacleUk ?? "", OpensFrom = d.opensFrom,
                 });
             foreach (var it in e.items ?? Array.Empty<ItemJson>())
-                w.Items.Add(new Item { Name = it.name, NameUk = it.nameUk, Region = it.region, Tile = new Vector2Int(it.x, it.y) });
+                w.Items.Add(new Item { Name = it.name, NameUk = it.nameUk, Region = it.region, Tile = new Vector2Int(it.x, it.y),
+                                       Spot = it.spot ?? "" });
+            foreach (var s in e.spots ?? Array.Empty<SpotJson>())
+                w.Spots.Add(new Spot
+                {
+                    Name = s.name, NameUk = s.nameUk ?? "", WhereEn = s.whereEn ?? "", WhereUk = s.whereUk ?? "",
+                    Region = s.region, Tile = new Vector2Int(s.x, s.y), Item = s.item ?? "",
+                });
             foreach (var n in e.npcs ?? Array.Empty<NpcJson>())
                 w.Npcs.Add(new Npc { Name = n.name, NameUk = n.nameUk, Kind = n.kind, Region = n.region, Tile = new Vector2Int(n.x, n.y) });
             return w;

@@ -34,6 +34,16 @@ namespace Wayfarer.World
         public string Name, NameUk;
         public int Region;
         public Vector2Int Tile;     // top-left of 2x2
+        public string Spot = "";    // the find-spot it hides in ("" = lies in the open)
+    }
+
+    /// A find-spot (a boat, a shed, a hollow tree): searched to find what is hidden in it.
+    public sealed class Spot
+    {
+        public string Name, NameUk, WhereEn, WhereUk;
+        public int Region;
+        public Vector2Int Tile;     // top-left of 2x2
+        public string Item = "";    // hidden there, "" = nothing
     }
 
     public sealed class Npc
@@ -70,6 +80,7 @@ namespace Wayfarer.World
         public List<Door> Doors = new();
         public List<Item> Items = new();
         public List<Npc> Npcs = new();
+        public List<Spot> Spots = new();
 
         public bool InBounds(int x, int y) => x >= 0 && y >= 0 && x < Width && y < Height;
         public int Index(int x, int y) => y * Width + x;

@@ -46,6 +46,7 @@ namespace Wayfarer.World
         public DoorJson[] doors;
         public ItemJson[] items;
         public NpcJson[] npcs;
+        public SpotJson[] spots;     // optional: older exports have none
     }
 
     [Serializable] public class PointJson { public int x, y; }
@@ -82,6 +83,15 @@ namespace Wayfarer.World
     {
         public string name, nameUk;
         public int region, x, y;     // top-left tile of its 2x2 cell
+        public string spot;          // the find-spot it hides in, "" = lies in the open (optional)
+    }
+
+    [Serializable]
+    public class SpotJson
+    {
+        public string name, nameUk, whereEn, whereUk;   // "boat", "човен", "in a boat", "у човні"
+        public int region, x, y;     // top-left tile of its 2x2 cell
+        public string item;          // what is hidden there, "" = nothing
     }
 
     [Serializable]

@@ -38,12 +38,12 @@
   {"id":58,"a":23,"b":24,"kind":"tree","x":176,"y":88,"obstacle":"","obstacleUk":"","opensFrom":-1}
  ],
  "items": [
-  {"name":"apple","nameUk":"яблуко","region":5,"x":22,"y":116},
-  {"name":"bucket","nameUk":"відро","region":15,"x":158,"y":8},
-  {"name":"key 1","nameUk":"ключ 1","region":16,"x":138,"y":52},
-  {"name":"rag","nameUk":"ганчірка","region":3,"x":98,"y":38},
-  {"name":"rope","nameUk":"мотузка","region":6,"x":54,"y":120},
-  {"name":"stick","nameUk":"палиця","region":20,"x":86,"y":114}
+  {"name":"apple","nameUk":"яблуко","region":5,"x":22,"y":116,"spot":"orchard"},
+  {"name":"bucket","nameUk":"відро","region":15,"x":158,"y":8,"spot":"dry_well"},
+  {"name":"key 1","nameUk":"ключ 1","region":16,"x":138,"y":52,"spot":"net_racks"},
+  {"name":"rag","nameUk":"ганчірка","region":3,"x":98,"y":38,"spot":"scarecrow"},
+  {"name":"rope","nameUk":"мотузка","region":6,"x":54,"y":120,"spot":"mine"},
+  {"name":"stick","nameUk":"палиця","region":20,"x":86,"y":114,"spot":"berry_bushes"}
  ],
  "npcs": [
   {"name":"Bram","nameUk":"Брам, пастух","kind":"shepherd","region":13,"x":148,"y":36},
@@ -51,5 +51,35 @@
   {"name":"Lise","nameUk":"Ліза, пасічниця","kind":"beekeeper","region":3,"x":110,"y":22},
   {"name":"Tamsin","nameUk":"Темсін, жаболовка","kind":"frog catcher","region":4,"x":56,"y":52},
   {"name":"Wyn","nameUk":"Вінн, пастушка","kind":"shepherd","region":8,"x":60,"y":84}
+ ],
+ "spots": [
+  {"name":"orchard","nameUk":"сад","whereEn":"in the orchard","whereUk":"у саду","region":5,"x":22,"y":116,"item":"apple"},
+  {"name":"dry_well","nameUk":"сухий колодязь","whereEn":"in a dry well","whereUk":"у сухому колодязі","region":15,"x":158,"y":8,"item":"bucket"},
+  {"name":"net_racks","nameUk":"жердини із сітями","whereEn":"on the poles where nets dry","whereUk":"на жердинах із сітями","region":16,"x":138,"y":52,"item":"key 1"},
+  {"name":"scarecrow","nameUk":"опудало","whereEn":"on a scarecrow","whereUk":"на опудалі","region":3,"x":98,"y":38,"item":"rag"},
+  {"name":"mine","nameUk":"копальня","whereEn":"in the mine","whereUk":"у копальні","region":6,"x":54,"y":120,"item":"rope"},
+  {"name":"berry_bushes","nameUk":"ягідник","whereEn":"in the berry bushes","whereUk":"в ягіднику","region":20,"x":86,"y":114,"item":"stick"},
+  {"name":"old_campfire","nameUk":"старе кострище","whereEn":"by an old campfire","whereUk":"біля старого кострища","region":1,"x":52,"y":12,"item":""},
+  {"name":"hollow_tree","nameUk":"дупло","whereEn":"in a hollow tree","whereUk":"у дуплі","region":2,"x":80,"y":22,"item":""},
+  {"name":"witch_hut","nameUk":"хатина травниці","whereEn":"in the herb witch's hut","whereUk":"у хатині травниці","region":4,"x":72,"y":50,"item":""},
+  {"name":"shepherd_hut","nameUk":"пастуший курінь","whereEn":"in a shepherd's hut","whereUk":"у пастушому курені","region":5,"x":16,"y":120,"item":""},
+  {"name":"hermit_cell","nameUk":"келія самітника","whereEn":"in a hermit's cell","whereUk":"у келії самітника","region":6,"x":58,"y":114,"item":""},
+  {"name":"bird_nest","nameUk":"пташине гніздо","whereEn":"in a bird's nest","whereUk":"у пташиному гнізді","region":7,"x":26,"y":106,"item":""},
+  {"name":"berry_bushes","nameUk":"ягідник","whereEn":"in the berry bushes","whereUk":"в ягіднику","region":7,"x":32,"y":98,"item":""},
+  {"name":"shore","nameUk":"берег","whereEn":"on the shore","whereUk":"на березі","region":9,"x":18,"y":56,"item":""},
+  {"name":"pier","nameUk":"причал","whereEn":"on the pier","whereUk":"на причалі","region":9,"x":28,"y":66,"item":""},
+  {"name":"altar","nameUk":"вівтар","whereEn":"on the altar","whereUk":"на вівтарі","region":10,"x":38,"y":64,"item":""},
+  {"name":"dry_well","nameUk":"сухий колодязь","whereEn":"in a dry well","whereUk":"у сухому колодязі","region":12,"x":6,"y":96,"item":""},
+  {"name":"fox_den","nameUk":"лисяча нора","whereEn":"in a fox's den","whereUk":"у лисячій норі","region":12,"x":6,"y":86,"item":""},
+  {"name":"shepherd_hut","nameUk":"пастуший курінь","whereEn":"in a shepherd's hut","whereUk":"у пастушому курені","region":13,"x":158,"y":28,"item":""},
+  {"name":"barn","nameUk":"клуня","whereEn":"in a barn","whereUk":"у клуні","region":14,"x":136,"y":14,"item":""},
+  {"name":"scarecrow","nameUk":"опудало","whereEn":"on a scarecrow","whereUk":"на опудалі","region":14,"x":142,"y":26,"item":""},
+  {"name":"quarry","nameUk":"каменярня","whereEn":"in the quarry","whereUk":"у каменярні","region":17,"x":114,"y":50,"item":""},
+  {"name":"apiary","nameUk":"пасіка","whereEn":"at the apiary","whereUk":"на пасіці","region":19,"x":106,"y":98,"item":""},
+  {"name":"spring","nameUk":"джерело","whereEn":"by a spring","whereUk":"біля джерела","region":19,"x":106,"y":104,"item":""},
+  {"name":"flower_patch","nameUk":"квіти","whereEn":"among the flowers","whereUk":"серед квітів","region":20,"x":72,"y":116,"item":""},
+  {"name":"shrine","nameUk":"придорожня капличка","whereEn":"at a roadside shrine","whereUk":"біля придорожньої каплички","region":23,"x":170,"y":104,"item":""},
+  {"name":"hunter_lodge","nameUk":"мисливська хатина","whereEn":"in a hunter's lodge","whereUk":"у мисливській хатині","region":24,"x":156,"y":68,"item":""},
+  {"name":"flower_patch","nameUk":"квіти","whereEn":"among the flowers","whereUk":"серед квітів","region":25,"x":132,"y":92,"item":""}
  ]
 }

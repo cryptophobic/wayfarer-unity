@@ -157,6 +157,10 @@ namespace Wayfarer.View
         [Tooltip("Золотистое кольцо под предметом, чтобы его было видно издалека.")]
         [SerializeField] bool itemGlow = true;
 
+        [Header("Места находки")]
+        [Tooltip("Размер заглушки места (лодка, сарай, дупло...: пока ящик с подписью).")]
+        [Range(0.3f, 3f)] [SerializeField] float spotScale = 1.4f;
+
         [Header("Звери")]
         [Tooltip("Коровы и кони на лугах и у деревни, олени и лисы в лесу, собаки у пастухов.")]
         [SerializeField] bool animals = true;
@@ -900,6 +904,7 @@ namespace Wayfarer.View
             }
             if (obstacleAtlas != null) obstacleMat.SetTexture(BaseMapId, Own(obstacleAtlas.ToTexture()));
             BuildItems(markers);
+            BuildSpots(markers);
             foreach (var n in w.Npcs)
             {
                 var at = w.ToWorld(n.Tile.x + 1, n.Tile.y + 1, Ground(n.Tile));
@@ -1146,6 +1151,57 @@ namespace Wayfarer.View
             return b;
         }
 
+        // ---------- find-spots ----------
+
+        readonly List<Transform> labels = new();   // turned to the camera every frame
+
+        /// Find-spots (a boat, a shed...): a placeholder crate with the spot's name over it, until
+        /// they get models of their own. What is hidden in one is not shown.
+        void BuildSpots(Transform parent)
+        {
+            var w = World;
+            labels.Clear();
+            if (w.Spots.Count == 0) return;
+            var atlas = new ColorAtlas();
+            var mat = Own(MakeMaterial(Color.white));
+            var crate = Own(PropMesher.BuildItem("crate", 0, atlas));   // an unknown item name gives the crate
+            foreach (var s in w.Spots)
+            {
+                float tx = s.Tile.x + 1, ty = s.Tile.y + 1;
+                var go = new GameObject($"Spot {s.Name}");
+                go.transform.SetParent(parent, false);
+                go.transform.SetPositionAndRotation(w.ToWorld(tx, ty, Footing(tx, ty)),
+                                                    Quaternion.Euler(0f, 360f * Hash01(s.Tile.y, s.Tile.x), 0f));
+                go.transform.localScale = Vector3.one * spotScale;
+                go.AddComponent<MeshFilter>().sharedMesh = crate;
+                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+
+                var label = new GameObject("Label", typeof(RectTransform));
+                label.transform.SetParent(parent, false);
+                label.transform.position = go.transform.position + Vector3.up * (0.45f * spotScale + 0.25f);
+                var tmp = label.AddComponent<TMPro.TextMeshPro>();
+                tmp.text = string.IsNullOrEmpty(s.NameUk) ? s.Name : s.NameUk;
+                tmp.richText = false;
+                tmp.fontSize = 2.2f;
+                tmp.alignment = TMPro.TextAlignmentOptions.Bottom;
+                tmp.rectTransform.sizeDelta = new Vector2(6f, 1f);
+                tmp.rectTransform.pivot = new Vector2(0.5f, 0f);
+                tmp.textWrappingMode = TMPro.TextWrappingModes.NoWrap;
+                tmp.color = new Color(1f, 0.96f, 0.85f);
+                tmp.outlineWidth = 0.25f;
+                tmp.outlineColor = new Color32(40, 28, 16, 255);
+                labels.Add(label.transform);
+            }
+            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+        }
+
+        void LateUpdate()
+        {
+            var cam = Camera.main;
+            if (cam == null) return;
+            foreach (var l in labels) if (l != null) l.rotation = cam.transform.rotation;
+        }
+
         // ---------- items ----------
 
         /// The quest items lying about: a small model of each (PropMesher.BuildItem) with a faint
@@ -1160,6 +1216,7 @@ namespace Wayfarer.View
             var ringMat = itemGlow ? Own(Battle.BattleView.MakeTransparent(new Color(1f, 0.85f, 0.35f, 0.45f))) : null;
             foreach (var it in w.Items)
             {
+                if (!string.IsNullOrEmpty(it.Spot)) continue;   // hidden in a find-spot: found by searching it
                 float tx = it.Tile.x + 1, ty = it.Tile.y + 1;
                 var at = w.ToWorld(tx, ty, Footing(tx, ty));
                 var go = new GameObject($"Item {it.Name}");
