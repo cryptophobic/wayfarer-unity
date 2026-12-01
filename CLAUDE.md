@@ -73,9 +73,9 @@ low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не
   предметы, отряд (`Assets/Wayfarer/Party/party.json` из Python `tools/export_party.py`), щоденник.
   Шрифт — статичный `Wayfarer UI SDF` (меню *Build UI Font*); нового знака в нём нет — добавь его
   в `UiFontSetup.cs` и пересобери, иначе вместо него пробел и предупреждение.
-- Бой из мира: подошёл к врагам — сцена Battle грузится поверх выключенного мира (),
-  бой живой: правила в Python (, его запускает ), героями
-  управляет игрок. Враги на карте **временные, для демо** (, раздел «Бои» у *World*),
+- Бой из мира: подошёл к врагам — сцена Battle грузится поверх выключенного мира (`Battle/Encounter.cs`),
+  бой живой: правила в Python (`tools/serve.py`, его запускает `Battle/PythonEngine.cs`), героями
+  управляет игрок. Враги на карте **временные, для демо** (`View/DemoEncounters.cs`, раздел «Бои» у *World*),
   пока бои не придут из JSON мира. Автосейв при входе в регион; поражение возвращает к нему.
 - Пост-обработка: `Assets/Wayfarer/Look/BattleLook.asset` (Volume Profile), создаётся
   меню *Apply Look (Battle and World)* (`Assets/Wayfarer/Editor/BattleLookSetup.cs`).
