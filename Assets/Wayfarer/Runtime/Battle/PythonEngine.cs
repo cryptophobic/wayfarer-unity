@@ -23,6 +23,7 @@ namespace Wayfarer.Battle
             public string cmd, scenario = "", path = "";
             public int seed;
             public ActionJson action;
+            public string[] dirs;
         }
 
         [Serializable] class Head { public int id; public bool ok; public string error; }
@@ -72,11 +73,13 @@ namespace Wayfarer.Battle
         public void Start(string scenario, int seed, Action<string> reply) => Send(new Request { cmd = "start", scenario = scenario, seed = seed }, reply);
         public void Act(ActionJson action, Action<string> reply) => Send(new Request { cmd = "act", action = action }, reply);
         public void Auto(Action<string> reply) => Send(new Request { cmd = "auto" }, reply);
+        public void Walk(string[] dirs, Action<string> reply) => Send(new Request { cmd = "path", dirs = dirs }, reply);
         public void Save(string path, Action<string> reply) => Send(new Request { cmd = "save", path = path }, reply);
 
         void Send(Request r, Action<string> reply)
         {
             r.id = ++nextId;
+            r.dirs ??= Array.Empty<string>();
             r.action ??= new ActionJson { kind = "", dir = "", ability = "", target = -1, x = -1, y = -1, ally = -1 };
             waiting[r.id] = reply;
             input.WriteLine(JsonUtility.ToJson(r));
@@ -117,6 +120,7 @@ namespace Wayfarer.Battle
     {
         public BattleJson battle;
         public ActionJson[] legal;
+        public ReachJson[] reach;
         public ResultJson result;
     }
 
@@ -125,6 +129,16 @@ namespace Wayfarer.Battle
     {
         public StepJson[] steps;
         public ActionJson[] legal;
+        public ReachJson[] reach;
         public ResultJson result;
+    }
+
+    /// A cell the active unit can walk to this turn, the way there, and whether it draws a blow.
+    [Serializable]
+    public class ReachJson
+    {
+        public int x, y;
+        public string[] path;
+        public bool risky;
     }
 }

@@ -25,10 +25,15 @@ namespace Wayfarer.View
 
         public static string Hex(Color c) => ColorUtility.ToHtmlStringRGB(c);
 
+        // The sprites are drawn once and kept; a second Play without a domain reload keeps these
+        // fields but Unity has destroyed their textures (a destroyed object only == null by Unity's
+        // own check, which ??= skips), so a sprite is drawn again if it or its texture is gone.
+        static bool Alive(Sprite s) => s != null && s.texture != null;
+
         static Sprite panel, slot, slotLit, button, tab, tabLit, dot;
 
         /// A gold dot with a dark ring: "you are here".
-        public static Sprite Dot => dot ??= MakeDot(32);
+        public static Sprite Dot => Alive(dot) ? dot : dot = MakeDot(32);
 
         static Sprite MakeDot(int size)
         {
@@ -48,12 +53,12 @@ namespace Wayfarer.View
             return Sprite.Create(tex, new Rect(0, 0, size, size), new Vector2(0.5f, 0.5f));
         }
 
-        public static Sprite Panel => panel ??= Frame(64, Pine, Wood, WoodLight, 6, rivets: true);
-        public static Sprite Slot => slot ??= Frame(48, Moss, new Color(0.03f, 0.05f, 0.04f), Wood * 0.8f, 3, inset: true);
-        public static Sprite SlotLit => slotLit ??= Frame(48, new Color(0.12f, 0.16f, 0.09f, 0.95f), Gold * 0.8f, Gold, 3, inset: true);
-        public static Sprite Button => button ??= Frame(48, Terracotta, Terracotta * 0.6f, Gold * 0.9f, 3);
-        public static Sprite Tab => tab ??= Frame(48, PineLight, Wood * 0.7f, Wood, 3);
-        public static Sprite TabLit => tabLit ??= Frame(48, new Color(0.20f, 0.27f, 0.17f, 0.98f), Gold * 0.7f, Gold, 3);
+        public static Sprite Panel => Alive(panel) ? panel : panel = Frame(64, Pine, Wood, WoodLight, 6, rivets: true);
+        public static Sprite Slot => Alive(slot) ? slot : slot = Frame(48, Moss, new Color(0.03f, 0.05f, 0.04f), Wood * 0.8f, 3, inset: true);
+        public static Sprite SlotLit => Alive(slotLit) ? slotLit : slotLit = Frame(48, new Color(0.12f, 0.16f, 0.09f, 0.95f), Gold * 0.8f, Gold, 3, inset: true);
+        public static Sprite Button => Alive(button) ? button : button = Frame(48, Terracotta, Terracotta * 0.6f, Gold * 0.9f, 3);
+        public static Sprite Tab => Alive(tab) ? tab : tab = Frame(48, PineLight, Wood * 0.7f, Wood, 3);
+        public static Sprite TabLit => Alive(tabLit) ? tabLit : tabLit = Frame(48, new Color(0.20f, 0.27f, 0.17f, 0.98f), Gold * 0.7f, Gold, 3);
 
         /// A 9-sliced frame: fill, a border (dark outside, light inner line), optionally brass rivets
         /// in the corners or a sunken look (darker top edge).

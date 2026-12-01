@@ -1,6 +1,7 @@
 using System;
 using System.Collections;
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.EventSystems;
@@ -36,6 +37,13 @@ namespace Wayfarer.Battle
         [Tooltip("Сценарий из tactics/data/scenarios.json.")]
         [SerializeField] string liveScenario = "knight_rogue_vs_troll";
         [SerializeField] int liveSeed;
+        [Tooltip("ИИ ходит и за героев (как в записанных боях). Выключено — героями управляете вы: клик по клетке — идти, кнопки внизу — умения.")]
+        [SerializeField] bool heroesByAi;
+        [SerializeField] Color moveColor = new(1f, 0.97f, 0.85f, 0.30f);
+        [Tooltip("Клетка, путь к которой подставляет под удар вдогонку.")]
+        [SerializeField] Color riskyMoveColor = new(1f, 0.72f, 0.30f, 0.38f);
+        [Tooltip("Цель выбранного умения.")]
+        [SerializeField] Color targetColor = new(1f, 0.45f, 0.15f, 0.55f);
 
         // The look of the board. Tweak in the Inspector, then |< / >| reopens the battle with it.
         [Header("Вид поля (после правки нажми |< или >| в игре)")]
@@ -96,6 +104,7 @@ namespace Wayfarer.Battle
             if (EventSystem.current == null)
                 new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
             hud = new BattleHud(transform, this);
+            controls = new HeroControls(transform);
             if (live) OpenLive();
             else Open(index);
         }
@@ -110,10 +119,18 @@ namespace Wayfarer.Battle
         {
             Keys();
             engine?.Pump(LiveFailed);
+            bool myTurn = HeroTurn && anim == null && CurrentFrame == Record.Frames - 1 && !engine.Busy;
+            if (myTurn)
+            {
+                if (!controls.Shown) ShowTurn();
+                HeroInput();
+                return;
+            }
+            if (controls != null && controls.Shown) EndTurnUi();
             if (!Playing || anim != null || Record == null) return;
             if (CurrentFrame >= Record.Frames - 1)
             {
-                if (live && !LiveOver) { AskPython(); return; }   // the next turn comes from Python
+                if (live && !LiveOver) { AskPython(); return; }   // the enemies' (or the AI heroes') turn comes from Python
                 Playing = false;
                 hud.Refresh();
                 return;
@@ -250,6 +267,7 @@ namespace Wayfarer.Battle
                 try { Record = BattleRecord.Check(a.battle, "live battle"); }
                 catch (BattleFormatException e) { LiveFailed(e.Message); return; }
                 legal = a.legal ?? Array.Empty<ActionJson>();
+                reach = a.reach ?? Array.Empty<ReachJson>();
                 BuildScene();
             });
         }
@@ -258,15 +276,187 @@ namespace Wayfarer.Battle
         void AskPython()
         {
             if (engine == null || engine.Busy) return;
-            engine.Auto(json =>
-            {
-                var t = JsonUtility.FromJson<LiveTurnJson>(json);
-                try { Record.Append(t.steps, t.result); }
-                catch (BattleFormatException e) { LiveFailed(e.Message); return; }
-                legal = t.legal ?? Array.Empty<ActionJson>();
-                hud.Refresh();
-            });
+            engine.Auto(Took);
         }
+
+        /// Python's answer to a turn: its steps join the battle and play on.
+        void Took(string json)
+        {
+            var t = JsonUtility.FromJson<LiveTurnJson>(json);
+            try { Record.Append(t.steps, t.result); }
+            catch (BattleFormatException e) { LiveFailed(e.Message); return; }
+            legal = t.legal ?? Array.Empty<ActionJson>();
+            reach = t.reach ?? Array.Empty<ReachJson>();
+            Playing = true;
+            wait = 0f;
+            hud.Refresh();
+        }
+
+        // ---------- a hero's turn: you choose ----------
+
+        HeroControls controls;
+        ReachJson[] reach = Array.Empty<ReachJson>();
+        string aiming;                                   // the ability whose targets are marked; null: walking
+        readonly List<GameObject> marks = new();
+        readonly Dictionary<Vector2Int, ReachJson> walks = new();
+        readonly Dictionary<Vector2Int, ActionJson> aims = new();
+        GameObject hoverMark;
+        Material moveMat, riskyMat, targetMat, hoverMat;
+
+        bool HeroTurn
+        {
+            get
+            {
+                if (!live || heroesByAi || Record == null || engine == null || LiveOver) return false;
+                var u = Record.Unit(Record.Frame(Record.Frames - 1).active);
+                return u != null && u.side == 0;
+            }
+        }
+
+        void ShowTurn()
+        {
+            var s = Record.Frame(Record.Frames - 1);
+            var me = Record.Unit(s.active);
+            var choices = new List<HeroControls.Choice>();
+            foreach (var name in me.abilities)
+            {
+                var n = name;
+                bool can = legal.Any(a => a.kind == "use" && a.ability == n && a.ally < 0);
+                var info = Record.Ability(n);
+                choices.Add(new HeroControls.Choice { Label = Capital(info?.uk ?? n), Enabled = can, Lit = aiming == n, OnClick = () => Aim(n) });
+            }
+            var dash = Array.Find(legal, a => a.kind == "dash");
+            if (dash != null) choices.Add(new HeroControls.Choice { Label = "Ривок", Enabled = true, OnClick = () => Act(dash) });
+            var end = Array.Find(legal, a => a.kind == "end");
+            if (end != null) choices.Add(new HeroControls.Choice { Label = "Кінець ходу", Enabled = true, OnClick = () => Act(end) });
+            string hintText = aiming == null
+                ? (reach.Length > 0 ? "клітинка — піти туди;  уміння — кнопкою" : "далі не пройти;  уміння — кнопкою")
+                : $"{Capital(Record.Ability(aiming)?.uk ?? aiming)}: клацніть ціль;  Esc або права кнопка — назад";
+            controls.Show($"Хід: {me.label}", hintText, choices);
+            MarkCells(s);
+        }
+
+        void Aim(string ability)
+        {
+            var options = legal.Where(a => a.kind == "use" && a.ability == ability && a.ally < 0).ToArray();
+            int me = Record.Frame(Record.Frames - 1).active;
+            if (options.Length == 1 && options[0].x < 0 && options[0].target == me) { Act(options[0]); return; }   // on oneself: at once
+            aiming = aiming == ability ? null : ability;
+            ShowTurn();
+        }
+
+        void Act(ActionJson a)
+        {
+            EndTurnUi();
+            engine.Act(a, Took);
+        }
+
+        void Walk(ReachJson r)
+        {
+            EndTurnUi();
+            engine.Walk(r.path, Took);
+        }
+
+        void EndTurnUi()
+        {
+            controls.Hide();
+            aiming = null;
+            ClearMarks();
+        }
+
+        void ClearMarks()
+        {
+            foreach (var m in marks) if (m != null) Destroy(m);
+            marks.Clear();
+            walks.Clear();
+            aims.Clear();
+            if (hoverMark != null) hoverMark.SetActive(false);
+        }
+
+        void MarkCells(StateJson s)
+        {
+            ClearMarks();
+            if (moveMat == null)
+            {
+                moveMat = Own(MakeTransparent(moveColor));
+                riskyMat = Own(MakeTransparent(riskyMoveColor));
+                targetMat = Own(MakeTransparent(targetColor));
+                hoverMat = Own(MakeTransparent(new Color(1f, 0.85f, 0.35f, 0.6f)));
+            }
+            if (aiming == null)
+                foreach (var r in reach)
+                {
+                    var c = new Vector2Int(r.x, r.y);
+                    walks[c] = r;
+                    marks.Add(CellQuad(c, r.risky ? riskyMat : moveMat, 0.05f, 0.88f));
+                }
+            else
+                foreach (var a in legal.Where(a => a.kind == "use" && a.ability == aiming && a.ally < 0))
+                {
+                    Vector2Int c;
+                    if (a.x >= 0) c = new Vector2Int(a.x, a.y);
+                    else
+                    {
+                        var t = Array.Find(s.units, u => u.id == a.target);
+                        if (t == null || !t.alive) continue;
+                        c = new Vector2Int(t.x, t.y);
+                    }
+                    if (aims.ContainsKey(c)) continue;
+                    aims[c] = a;
+                    marks.Add(CellQuad(c, targetMat, 0.05f, 0.88f));
+                }
+        }
+
+        GameObject CellQuad(Vector2Int c, Material m, float lift, float size)
+        {
+            var q = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            Destroy(q.GetComponent<Collider>());
+            q.name = "Mark";
+            q.transform.SetParent(root, true);
+            q.transform.SetPositionAndRotation(Record.CellCenter(c.x, c.y, lift), Quaternion.Euler(90f, 0f, 0f));
+            q.transform.localScale = Vector3.one * size;
+            var r = q.GetComponent<MeshRenderer>();
+            r.sharedMaterial = m;
+            r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            return q;
+        }
+
+        /// The mouse over the board: the cell under it lights up if it can be chosen; a click
+        /// walks there or uses the ability on it; Esc or the right button stops aiming.
+        void HeroInput()
+        {
+            var mouse = Mouse.current;
+            var kb = Keyboard.current;
+            if (aiming != null && (kb != null && kb.escapeKey.wasPressedThisFrame || mouse != null && mouse.rightButton.wasPressedThisFrame))
+            {
+                aiming = null;
+                ShowTurn();
+                return;
+            }
+            if (mouse == null || Camera.main == null) return;
+            bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+            Vector2Int? cell = null;
+            var ray = Camera.main.ScreenPointToRay(mouse.position.ReadValue());
+            if (!overUi && new Plane(Vector3.up, Vector3.zero).Raycast(ray, out float d))
+            {
+                var p = ray.GetPoint(d);
+                var c = new Vector2Int(Mathf.FloorToInt(p.x), Record.Height - 1 - Mathf.FloorToInt(p.z));
+                if (aiming == null ? walks.ContainsKey(c) : aims.ContainsKey(c)) cell = c;
+            }
+            if (hoverMark == null || !hoverMark.activeSelf && cell != null && hoverMark.transform.parent != root)
+            {
+                if (hoverMark != null) Destroy(hoverMark);
+                hoverMark = CellQuad(Vector2Int.zero, hoverMat, 0.06f, 0.96f);
+            }
+            hoverMark.SetActive(cell != null);
+            if (cell == null) return;
+            hoverMark.transform.position = Record.CellCenter(cell.Value.x, cell.Value.y, 0.06f);
+            if (!mouse.leftButton.wasPressedThisFrame) return;
+            if (aiming == null) Walk(walks[cell.Value]);
+            else Act(aims[cell.Value]);
+        }
+
+        static string Capital(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpper(s[0]) + s.Substring(1);
 
         void LiveFailed(string message)
         {
