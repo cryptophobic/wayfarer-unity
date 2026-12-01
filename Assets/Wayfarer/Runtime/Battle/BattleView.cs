@@ -441,7 +441,7 @@ namespace Wayfarer.Battle
             var end = Array.Find(legal, a => a.kind == "end");
             if (end != null) choices.Add(new HeroControls.Choice { Label = "Кінець ходу", Enabled = true, OnClick = () => Act(end) });
             string hintText = aiming == null
-                ? (reach.Length > 0 ? "Клітинка — піти туди.\nКнопка — уміння." : "Далі не пройти.\nКнопка — уміння.")
+                ? (reach.Length > 0 ? "Клітинка — піти туди.\nКнопка — уміння." : "Кроків більше нема.\nКнопка — уміння.")
                 : $"{Capital(Record.Ability(aiming)?.uk ?? aiming)}: клацніть ціль.\nEsc або права кнопка — назад.";
             controls.Show(CardOf(me.id, s), hintText, choices);
             MarkCells(s);
