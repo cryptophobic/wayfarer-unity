@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -37,6 +38,20 @@ namespace Wayfarer.View
 
         [Tooltip("party.json из Python (tools/export_party.py): герои отряда для меню")]
         [SerializeField] TextAsset party;
+
+        [Header("Бои (временно, для демо)")]
+        [Tooltip("Враги в регионах (0–2 группы, не в деревне): подойти близко — бой. Временно, пока бои не приходят из JSON мира.")]
+        [SerializeField] bool demoEncounters = true;
+        [Tooltip("Отряд в бою: ключи из tactics/data/units.json (knight — Гарт, rogue — Рен, mage — Каел, monk — Елі).")]
+        [SerializeField] string[] partyKinds = { "knight", "rogue" };
+
+        DemoEncounters encounters;
+        bool fighting;
+        int battlesFought;
+        // the autosave, made on crossing into a region: where a beaten party starts again
+        GameState saved;
+        Vector3 savedAt;
+        HashSet<int> savedBeaten = new();
         int bumped = -1;      // the barred door just bumped into (said once)
 
         public GameState State => state;
@@ -64,6 +79,12 @@ namespace Wayfarer.View
                 hud = new ExploreHud(transform, state, ItemIcon, Portrait, Party(), () => region, () => hero.position);
                 hud.Say(state.Line("intro"), 7f);
             }
+            if (demoEncounters && state != null)
+            {
+                encounters ??= new DemoEncounters();
+                encounters.Build(v, transform);
+            }
+            if (state != null && saved == null) Autosave();
             if (state != null)   // a rebuild brings the obstacles back: clear what is open again
             {
                 foreach (var id in state.Opened) v.ClearDoor(id);
@@ -146,12 +167,71 @@ namespace Wayfarer.View
                 {
                     region = r;
                     state?.Visit(r);
+                    if (state != null) Autosave();
                     UpdateFog();
                     var name = w.Regions.Find(x => x.Id == r)?.NameUk;
                     if (!string.IsNullOrEmpty(name)) ShowBanner(name);
                 }
             }
             FadeBanner();
+
+            if (encounters != null && state != null && !fighting)
+            {
+                var g = encounters.Touching(hero.position, r => state.Visited.Contains(r));
+                if (g != null) Fight(g);
+            }
+        }
+
+        // ---------- battles (temporary, for the demo) ----------
+
+        void Autosave()
+        {
+            saved = state.Copy();
+            savedAt = hero.position;
+            savedBeaten = new HashSet<int>(encounters?.Beaten ?? new HashSet<int>());
+        }
+
+        /// Into battle with a group: the world is switched off (not unloaded) and the Battle scene
+        /// plays it live with Python; afterwards the world comes back as it was.
+        void Fight(DemoEncounters.Group g)
+        {
+            fighting = true;
+            SetWalking(false, 1f);
+            var scene = gameObject.scene;
+            var roots = scene.GetRootGameObjects().Where(o => o.activeSelf).ToList();
+            var biome = view.World.Regions.Find(x => x.Id == g.Region)?.Biome ?? "";
+            hud.Say("Засідка!", 2f);
+            foreach (var o in roots) o.SetActive(false);
+            Encounter.Begin(new Encounter.Request
+            {
+                Heroes = partyKinds, Enemies = g.Kinds, Biome = biome, Seed = view.World.Seed * 101 + g.Id * 7 + battlesFought++,
+                Done = winner =>
+                {
+                    foreach (var o in roots) if (o != null) o.SetActive(true);
+                    UnityEngine.SceneManagement.SceneManager.SetActiveScene(scene);
+                    fighting = false;
+                    if (winner == 0)
+                    {
+                        encounters.Beat(g);
+                        hud.Say("Перемога! Загін перепочив: рани загоїлись.", 5f);
+                    }
+                    else if (winner == 1) Defeated();
+                    else g.Armed = false;   // the battle did not start: not again until you step away
+                },
+            });
+        }
+
+        /// The party fell: back to the autosave (the things, the doors, the beaten groups, the place).
+        void Defeated()
+        {
+            state.RestoreFrom(saved);
+            encounters.Beaten.Clear();
+            encounters.Beaten.UnionWith(savedBeaten);
+            hero.position = savedAt;
+            region = int.MinValue;
+            view.Rebuild();   // the doors and spots as they were then; OnWorldBuilt puts the rest back
+            hud.Refresh();
+            hud.Say("Загін розбито. Ви знову там, де ввійшли в цей край.", 6f);
         }
 
         static Vector2 ReadMove(out bool run)

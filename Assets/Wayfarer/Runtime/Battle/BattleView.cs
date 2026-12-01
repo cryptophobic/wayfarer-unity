@@ -106,6 +106,7 @@ namespace Wayfarer.Battle
             hud = new BattleHud(transform, this);
             if (live) controls = new HeroControls(hud.ActionsColumn);
             ArenaChanged();
+            if (Encounter.Pending != null) live = true;   // a battle from the world: live, the party as it is
             if (live) OpenLive();
             else Open(index);
         }
@@ -202,6 +203,7 @@ namespace Wayfarer.Battle
 
         public void NextBattle(int delta)
         {
+            if (Encounter.Pending != null) return;   // a battle from the world is fought to the end
             if (live) { liveSeed += delta; OpenLive(); return; }
             if (battles.Count == 0) return;
             Open(((index + delta) % battles.Count + battles.Count) % battles.Count);
@@ -263,17 +265,20 @@ namespace Wayfarer.Battle
             engine = null;
             try { engine = new PythonEngine(pythonExe, pythonProject); }
             catch (Exception e) { LiveFailed(e.Message); return; }
-            hud.Say($"Python: {liveScenario}, seed {liveSeed}…");
-            engine.Start(liveScenario, liveSeed, json =>
+            var enc = Encounter.Pending;
+            hud.Say(enc != null ? "Python: бій…" : $"Python: {liveScenario}, seed {liveSeed}…");
+            void Started(string json)
             {
                 var a = JsonUtility.FromJson<LiveStartJson>(json);
-                a.battle.source = $"live: {liveScenario} #{liveSeed}";
+                a.battle.source = enc != null ? $"зустріч у світі, seed {enc.Seed}" : $"live: {liveScenario} #{liveSeed}";
                 try { Record = BattleRecord.Check(a.battle, "live battle"); }
                 catch (BattleFormatException e) { LiveFailed(e.Message); return; }
                 legal = a.legal ?? Array.Empty<ActionJson>();
                 reach = a.reach ?? Array.Empty<ReachJson>();
                 BuildScene();
-            });
+            }
+            if (enc != null) engine.Start(enc.Heroes, enc.Enemies, enc.Biome, enc.Seed, Started);
+            else engine.Start(liveScenario, liveSeed, Started);
         }
 
         /// The heroes' turn, for now chosen by Python's planner too; then the enemies' answer.
@@ -351,7 +356,18 @@ namespace Wayfarer.Battle
             int key = s.active * 1000 + CurrentFrame;
             if (key == idleShown) return;
             idleShown = key;
-            if (s.winner >= 0) { controls.Idle(new HeroControls.Card { Name = BattleText.Winner(s.winner) }, ""); return; }
+            if (s.winner >= 0)
+            {
+                var end = new HeroControls.Card { Name = BattleText.Winner(s.winner) };
+                if (Encounter.Pending != null && CurrentFrame == Record.Frames - 1)
+                {
+                    int winner = s.winner;
+                    controls.Finish(end, winner == 0 ? "Поранені одужають, полеглі встануть." : "Загін розбито. Назад до місця, де ви ввійшли в цей край.",
+                                    winner == 0 ? "Далі в дорогу" : "Спробувати знову", () => Encounter.Finish(winner));
+                }
+                else controls.Idle(end, "");
+                return;
+            }
             controls.Idle(CardOf(s.active, s), s.active >= 0 && Record.Unit(s.active)?.side == 1 ? "ходить ворог…" : "");
         }
 

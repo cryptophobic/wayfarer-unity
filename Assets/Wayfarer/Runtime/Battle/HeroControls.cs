@@ -83,6 +83,14 @@ namespace Wayfarer.Battle
 
         public void Hide() => Idle(default, "");
 
+        /// The battle is over: the card, a line, and one button at the bottom.
+        public void Finish(Card who, string line, string label, Action onClick)
+        {
+            Idle(who, line);
+            Show(who, line, new[] { new Choice { Label = label, Enabled = true, OnClick = onClick } });
+            Shown = false;
+        }
+
         /// The last choice goes to the bottom (the end of the turn); the rest stack from the top.
         public void Show(Card who, string hintText, IReadOnlyList<Choice> choices)
         {

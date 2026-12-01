@@ -23,7 +23,8 @@ namespace Wayfarer.Battle
             public string cmd, scenario = "", path = "";
             public int seed;
             public ActionJson action;
-            public string[] dirs;
+            public string[] dirs, heroes, enemies;
+            public string biome = "";
         }
 
         [Serializable] class Head { public int id; public bool ok; public string error; }
@@ -71,6 +72,8 @@ namespace Wayfarer.Battle
 
         public void Hello(Action<string> reply) => Send(new Request { cmd = "hello" }, reply);
         public void Start(string scenario, int seed, Action<string> reply) => Send(new Request { cmd = "start", scenario = scenario, seed = seed }, reply);
+        public void Start(string[] heroes, string[] enemies, string biome, int seed, Action<string> reply) =>
+            Send(new Request { cmd = "start", heroes = heroes, enemies = enemies, biome = biome ?? "", seed = seed }, reply);
         public void Act(ActionJson action, Action<string> reply) => Send(new Request { cmd = "act", action = action }, reply);
         public void Auto(Action<string> reply) => Send(new Request { cmd = "auto" }, reply);
         public void Walk(string[] dirs, Action<string> reply) => Send(new Request { cmd = "path", dirs = dirs }, reply);
@@ -80,6 +83,8 @@ namespace Wayfarer.Battle
         {
             r.id = ++nextId;
             r.dirs ??= Array.Empty<string>();
+            r.heroes ??= Array.Empty<string>();
+            r.enemies ??= Array.Empty<string>();
             r.action ??= new ActionJson { kind = "", dir = "", ability = "", target = -1, x = -1, y = -1, ally = -1 };
             waiting[r.id] = reply;
             input.WriteLine(JsonUtility.ToJson(r));

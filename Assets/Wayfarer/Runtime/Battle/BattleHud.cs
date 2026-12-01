@@ -52,7 +52,7 @@ namespace Wayfarer.Battle
             title = UiKit.Text(top, "Title", 32, UiKit.Gold, TextAlignmentOptions.TopLeft, bold: true);
             UiKit.Fill(title.rectTransform, new Vector4(28, 60, 820, 16));
             title.textWrappingMode = TextWrappingModes.NoWrap;
-            title.overflowMode = TextOverflowModes.Ellipsis;
+            title.overflowMode = TextOverflowModes.Truncate;
             status = UiKit.Text(top, "Status", 26, UiKit.Cream, TextAlignmentOptions.BottomLeft);
             UiKit.Fill(status.rectTransform, new Vector4(28, 16, 820, 60));
             source = UiKit.Text(top, "Source", 17, UiKit.Stone, TextAlignmentOptions.BottomRight);

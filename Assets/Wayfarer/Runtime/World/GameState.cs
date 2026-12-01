@@ -45,6 +45,29 @@ namespace Wayfarer.World
 
         string T(string en, string uk) => Lang == "en" ? en : uk;
 
+        /// A copy of where the game stands (the autosave).
+        public GameState Copy()
+        {
+            var g = new GameState(W, Lang);
+            g.RestoreFrom(this);
+            return g;
+        }
+
+        /// Back to a saved point: every list and set as it was there.
+        public void RestoreFrom(GameState s)
+        {
+            Inventory.Clear(); Inventory.AddRange(s.Inventory);
+            Opened.Clear(); Opened.UnionWith(s.Opened);
+            Searched.Clear(); Searched.UnionWith(s.Searched);
+            Made.Clear(); Made.UnionWith(s.Made);
+            Visited.Clear(); Visited.UnionWith(s.Visited);
+            Heard.Clear(); Heard.UnionWith(s.Heard);
+            Journal.Clear(); Journal.AddRange(s.Journal);
+            asked.Clear(); asked.UnionWith(s.asked);
+            taken.Clear(); foreach (var kv in s.taken) taken[kv.Key] = kv.Value;
+            Won = s.Won;
+        }
+
         /// A fixed line by key: intro, won, searchedAlready, nothingToUseOn, gateThisSide,
         /// gateOtherSide, gateOpened, nothingToCraft, topicWho, topicWay, topicBye.
         public string Line(string key)
