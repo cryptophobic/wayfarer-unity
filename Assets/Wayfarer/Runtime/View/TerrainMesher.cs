@@ -56,14 +56,15 @@ namespace Wayfarer.View
         /// corners: ground height per tile corner, (Width+1) x (Height+1), corner (cx, cy) being the
         /// top-left of tile (cx, cy) (see Relief.Corners); null = flat. offset: a tile's height above the ground.
         public static List<(Mesh mesh, RectInt rect)> Build(
-            WorldData w, int chunkSize, float[] corners, Func<int, int, float> offset, Func<int, int, Color32> color, ColorAtlas atlas)
+            WorldData w, int chunkSize, float[] corners, Func<int, int, float> offset, Func<int, int, Color32> color, ColorAtlas atlas,
+            Func<Vector3, Vector2> topUV = null)
         {
             var result = new List<(Mesh, RectInt)>();
             for (int y0 = 0; y0 < w.Height; y0 += chunkSize)
             for (int x0 = 0; x0 < w.Width; x0 += chunkSize)
             {
                 var rect = new RectInt(x0, y0, Mathf.Min(chunkSize, w.Width - x0), Mathf.Min(chunkSize, w.Height - y0));
-                var mesh = BuildChunk(w, rect, corners, offset, color, atlas);
+                var mesh = BuildMesh(w, TilesOf(rect), corners, offset, color, atlas, topUV);
                 mesh.name = $"Terrain {x0},{y0}";
                 result.Add((mesh, rect));
             }
@@ -71,9 +72,11 @@ namespace Wayfarer.View
         }
 
         /// Only the given tiles (a region's, for the fog of war), same surface as Build.
+        /// topUV: map the faces onto a painted ground texture by position (GroundPainter) instead
+        /// of a flat colour per tile; the sides take the colour at their tile's middle.
         public static Mesh BuildTiles(WorldData w, IEnumerable<Vector2Int> tiles, float[] corners, Func<int, int, float> offset,
-                                      Func<int, int, Color32> color, ColorAtlas atlas) =>
-            BuildMesh(w, tiles, corners, offset, color, atlas);
+                                      Func<int, int, Color32> color, ColorAtlas atlas, Func<Vector3, Vector2> topUV = null) =>
+            BuildMesh(w, tiles, corners, offset, color, atlas, topUV);
 
         static IEnumerable<Vector2Int> TilesOf(RectInt r)
         {
@@ -82,12 +85,9 @@ namespace Wayfarer.View
                 yield return new Vector2Int(x, y);
         }
 
-        static Mesh BuildChunk(WorldData w, RectInt r, float[] corners, Func<int, int, float> offset,
-                               Func<int, int, Color32> color, ColorAtlas atlas) =>
-            BuildMesh(w, TilesOf(r), corners, offset, color, atlas);
 
         static Mesh BuildMesh(WorldData w, IEnumerable<Vector2Int> tiles, float[] corners, Func<int, int, float> offset,
-                              Func<int, int, Color32> color, ColorAtlas atlas)
+                              Func<int, int, Color32> color, ColorAtlas atlas, Func<Vector3, Vector2> topUV = null)
         {
             var verts = new List<Vector3>();
             var normals = new List<Vector3>();
@@ -97,7 +97,7 @@ namespace Wayfarer.View
             float G(int cx, int cy) => corners == null ? 0f : corners[cy * cw + cx];
 
             // a flat-shaded triangle facing `facing` (its winding is fixed to match)
-            void Tri(Vector3 a, Vector3 b, Vector3 c, Vector3 facing, Vector2 uv)
+            void Tri(Vector3 a, Vector3 b, Vector3 c, Vector3 facing, Vector2 uv, bool mapped = false)
             {
                 var n = Vector3.Cross(b - a, c - a);
                 if (n.sqrMagnitude < 1e-12f) return;
@@ -106,7 +106,8 @@ namespace Wayfarer.View
                 int i = verts.Count;
                 verts.Add(a); verts.Add(b); verts.Add(c);
                 normals.Add(n); normals.Add(n); normals.Add(n);
-                uvs.Add(uv); uvs.Add(uv); uvs.Add(uv);
+                if (mapped) { uvs.Add(topUV(a)); uvs.Add(topUV(b)); uvs.Add(topUV(c)); }
+                else { uvs.Add(uv); uvs.Add(uv); uvs.Add(uv); }
                 tris.Add(i); tris.Add(i + 1); tris.Add(i + 2);
             }
 
@@ -116,7 +117,8 @@ namespace Wayfarer.View
                 int x = tile.x, y = tile.y;
                 float o = offset(x, y);
                 Color32 c = color(x, y);
-                var uv = atlas.UV(c);
+                bool mapped = topUV != null;
+                var uv = mapped ? topUV(new Vector3(x + 0.5f, 0f, H - y - 0.5f)) : atlas.UV(c);
                 float x0 = x, x1 = x + 1, zS = H - y - 1, zN = H - y;
                 // corners: NW (x, y), NE (x+1, y), SW (x, y+1), SE (x+1, y+1)
                 float gNW = G(x, y), gNE = G(x + 1, y), gSW = G(x, y + 1), gSE = G(x + 1, y + 1);
@@ -124,10 +126,10 @@ namespace Wayfarer.View
                 var nw = new Vector3(x0, gNW + o, zN);
                 var ne = new Vector3(x1, gNE + o, zN);
                 var se = new Vector3(x1, gSE + o, zS);
-                Tri(sw, nw, ne, Vector3.up, uv);
-                Tri(sw, ne, se, Vector3.up, uv);
+                Tri(sw, nw, ne, Vector3.up, uv, mapped);
+                Tri(sw, ne, se, Vector3.up, uv, mapped);
 
-                Vector2 suv = atlas.UV(Shade(c, SideShade));
+                Vector2 suv = mapped ? uv : atlas.UV(Shade(c, SideShade));
                 // a wall down to the neighbour where it stands lower; p/q are the shared corners
                 void Side(int nx, int ny, float px, float pz, float gp, float qx, float qz, float gq, Vector3 n)
                 {

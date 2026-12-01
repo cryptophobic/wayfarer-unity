@@ -90,6 +90,16 @@ namespace Wayfarer.View
         [SerializeField] Color windowColor = new(0.16f, 0.18f, 0.26f);
 
         // Heights made up in Unity (Relief): the generator exports none and the rules ignore them.
+        [Header("Плавные границы")]
+        [Tooltip("Дорога, песок, цветы и трава переходят друг в друга скруглённо, а не квадратами (только картинка: ходят по-прежнему по клеткам).")]
+        [SerializeField] bool smoothGround = true;
+        [Tooltip("Насколько дорога «тянется» к соседним клеткам: больше — шире и связнее на диагоналях.")]
+        [Range(0f, 0.3f)] [SerializeField] float roadPull = 0.06f;
+        [Tooltip("Неровность границы: 0 — гладкие дуги, больше — рваный, «рукотворный» край.")]
+        [Range(0f, 0.6f)] [SerializeField] float groundRagged = 0.12f;
+        [Tooltip("Насколько скруглены границы: 0.3 — почти квадраты, 0.6 — плавные изгибы, 0.8 — мягкие пятна (узкие полоски могут пропадать).")]
+        [Range(0.3f, 0.8f)] [SerializeField] float groundSoftness = 0.6f;
+
         [Header("Рельеф")]
         [Tooltip("Горы и склоны. Выключи — мир станет плоским.")]
         [SerializeField] bool relief = true;
@@ -449,6 +459,15 @@ namespace Wayfarer.View
 
             var atlas = new ColorAtlas();
             var mat = Own(MakeMaterial(Color.white));
+            // rounded borders between kinds of ground: a painted texture instead of a colour per tile
+            Texture2D groundTex = null;
+            Func<Vector3, Vector2> topUV = null;
+            if (smoothGround && coloring == Coloring.Materials)
+            {
+                int dirtId = w.MaterialId("dirt");
+                groundTex = Own(GroundPainter.Paint(w, Col, Offset, m => m == dirtId ? roadPull : 0f, groundRagged, groundSoftness, w.Seed));
+                topUV = p => new Vector2(p.x / w.Width, p.z / w.Height);
+            }
             var terrain = new GameObject("Terrain").transform;
             terrain.SetParent(root, false);
             void Add(Mesh mesh, Transform parent, Material m)
@@ -460,7 +479,7 @@ namespace Wayfarer.View
                 go.AddComponent<MeshRenderer>().sharedMaterial = m;
             }
             if (views == null)
-                foreach (var (mesh, rect) in TerrainMesher.Build(w, chunkSize, corners, Offset, Col, atlas)) Add(mesh, terrain, mat);
+                foreach (var (mesh, rect) in TerrainMesher.Build(w, chunkSize, corners, Offset, Col, atlas, topUV)) Add(mesh, terrain, mat);
             else
             {
                 // every region its own ground, and a cloak of fog over the same relief to hide it
@@ -476,7 +495,7 @@ namespace Wayfarer.View
                 {
                     var tiles = regionTiles[r];
                     if (tiles.Count == 0) continue;
-                    var ground = TerrainMesher.BuildTiles(w, tiles, corners, Offset, Col, atlas);
+                    var ground = TerrainMesher.BuildTiles(w, tiles, corners, Offset, Col, atlas, topUV);
                     ground.name = $"Ground {r}";
                     Add(ground, views[r].Ground.transform, mat);
                     var cloak = TerrainMesher.BuildTiles(w, tiles, corners, (x, y) => Mathf.Max(0f, Offset(x, y)) + 0.45f, FogCol, fogAtlas);
@@ -485,7 +504,7 @@ namespace Wayfarer.View
                 }
                 fogMat.SetTexture(BaseMapId, Own(fogAtlas.ToTexture()));
             }
-            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+            mat.SetTexture(BaseMapId, groundTex != null ? groundTex : Own(atlas.ToTexture()));
             BuildModels(model, rim);
             BuildFortress(rim);
             if (outskirts && coloring == Coloring.Materials) BuildOutskirts(grass);
