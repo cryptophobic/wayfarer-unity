@@ -22,7 +22,7 @@ namespace Wayfarer.View
         /// pull: how strongly a kind spreads into its neighbours (roads a little, so diagonal
         /// steps of a road stay joined); noise: how ragged the borders are, in tile weights.
         public static Texture2D Paint(WorldData w, Func<int, int, Color32> color, Func<int, int, float> offset,
-                                      Func<int, float> pull, float noise, float softness, int seed)
+                                      Func<int, float> pull, float noise, float softness, int seed, Func<int, int, int> kindOf = null)
         {
             int W = w.Width, H = w.Height, k = Detail(w);
             var col = new Color32[W * H];
@@ -34,7 +34,7 @@ namespace Wayfarer.View
                 int i = y * W + x;
                 col[i] = color(x, y);
                 step[i] = offset(x, y);
-                kind[i] = w.Tiles[w.Index(x, y)];
+                kind[i] = kindOf != null ? kindOf(x, y) : w.Tiles[w.Index(x, y)];
             }
 
             int TW = W * k, TH = H * k;

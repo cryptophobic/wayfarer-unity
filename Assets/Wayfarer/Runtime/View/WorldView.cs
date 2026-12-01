@@ -99,6 +99,10 @@ namespace Wayfarer.View
         [Range(0f, 0.6f)] [SerializeField] float groundRagged = 0.12f;
         [Tooltip("Насколько скруглены границы: 0.3 — почти квадраты, 0.6 — плавные изгибы, 0.8 — мягкие пятна (узкие полоски могут пропадать).")]
         [Range(0.3f, 0.8f)] [SerializeField] float groundSoftness = 0.6f;
+        [Tooltip("Берег не ступенькой, а пологим спуском в воду: линия воды идёт наискосок через углы клеток.")]
+        [SerializeField] bool smoothShore = true;
+        [Tooltip("Насколько край берега уходит под воду: больше — вода заходит дальше на крайние клетки и срезает углы сильнее.")]
+        [Range(0.08f, 0.4f)] [SerializeField] float shoreDip = 0.15f;
 
         [Header("Рельеф")]
         [Tooltip("Горы и склоны. Выключи — мир станет плоским.")]
@@ -298,6 +302,73 @@ namespace Wayfarer.View
                 }, water, World.MaterialId("rock"), ridge);
             else Array.Clear(World.Elevation, 0, World.Elevation.Length);
             corners = demoElevation || relief ? Relief.Corners(World, water) : null;
+            shore = null;
+            if (corners != null && smoothShore && water >= 0) DipShore(water);
+        }
+
+        bool[] shore;          // land tiles that dip into the water at a corner (the water surface covers them too)
+        float[] shoreLevel;    // ... and the level of the water next to them
+
+        /// A shore that slopes into the water instead of a step: every corner where land meets water
+        /// sinks below the water's surface, so the waterline runs across the tiles' corners (a
+        /// chamfered, rounder coast) and the bank is a little beach. Docks (boards) stay as they are.
+        void DipShore(int water)
+        {
+            var w = World;
+            int boards = w.MaterialId("boards"), cw = w.Width + 1;
+            shore = new bool[w.Width * w.Height];
+            shoreLevel = new float[w.Width * w.Height];
+            var dip = new bool[corners.Length];
+            for (int cy = 0; cy <= w.Height; cy++)
+            for (int cx = 0; cx <= w.Width; cx++)
+            {
+                bool wet = false, dry = false, dock = false;
+                for (int j = 0; j < 4; j++)
+                {
+                    int x = cx - 1 + (j & 1), y = cy - 1 + (j >> 1);
+                    if (!w.InBounds(x, y)) continue;
+                    int m = w.Tiles[w.Index(x, y)];
+                    if (m == water) wet = true;
+                    else if (m == boards) dock = true;
+                    else dry = true;
+                }
+                if (wet && dry && !dock) dip[cy * cw + cx] = true;
+            }
+            // the bed as one smooth surface (no steps to see through the water): a corner amid water
+            // sinks by the depth of the water around it, a corner on the shore by shoreDip
+            var depth = WaterDepth(w, water);
+            for (int cy = 0; cy <= w.Height; cy++)
+            for (int cx = 0; cx <= w.Width; cx++)
+            {
+                int i = cy * cw + cx;
+                if (dip[i]) { corners[i] -= shoreDip; continue; }
+                float sum = 0f;
+                int n = 0, wet = 0;
+                for (int j = 0; j < 4; j++)
+                {
+                    int x = cx - 1 + (j & 1), y = cy - 1 + (j >> 1);
+                    if (!w.InBounds(x, y)) continue;
+                    n++;
+                    if (w.Tiles[w.Index(x, y)] != water) continue;
+                    wet++;
+                    sum += 0.16f + 0.09f * depth[w.Index(x, y)];
+                }
+                if (wet > 0 && wet == n) corners[i] -= Mathf.Max(shoreDip, sum / wet);
+            }
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                int t = w.Index(x, y);
+                if (w.Tiles[t] == water) continue;
+                if (!(dip[y * cw + x] || dip[y * cw + x + 1] || dip[(y + 1) * cw + x] || dip[(y + 1) * cw + x + 1])) continue;
+                shore[t] = true;
+                float level = float.MaxValue;   // the lowest water next to it
+                for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if (w.InBounds(x + dx, y + dy) && w.Tiles[w.Index(x + dx, y + dy)] == water)
+                        level = Mathf.Min(level, w.ElevationAt(x + dx, y + dy));
+                shoreLevel[t] = level == float.MaxValue ? w.ElevationAt(x, y) : level;
+            }
         }
 
         /// Ground height at a point in tile coordinates (y down).
@@ -419,16 +490,27 @@ namespace Wayfarer.View
             {
                 int m = w.Tiles[w.Index(x, y)];
                 if (model[m] != PropKind.None) return 0f;                       // the model stands on the ground
-                if (waterModel && m == water) return -0.16f - 0.09f * depth[w.Index(x, y)];   // deeper away from the shore
+                if (waterModel && m == water)   // deeper away from the shore; a smooth shore has it in the corners
+                    return shore != null ? 0f : -0.16f - 0.09f * depth[w.Index(x, y)];
                 float h = styleOf[m].height;
                 if (variation && h > 0.3f) h *= 0.85f + 0.3f * Hash01(x, y);
                 return h;
             }
 
+            int sandId = w.MaterialId("sand");
+            var beach = StyleColor("sand", new Color(0.86f, 0.8f, 0.55f));
+            // land that dips into the water is a strip of sand, whatever it was (no grass under the water)
+            bool Beach(int x, int y) => shore != null && sandId >= 0 && shore[w.Index(x, y)];
             Color32 Col(int x, int y)
             {
                 Color c;
                 int m = w.Tiles[w.Index(x, y)];
+                if (Beach(x, y) && coloring == Coloring.Materials && model[m] == PropKind.None)
+                {
+                    c = beach * (variation ? 0.96f + 0.06f * Hash01(y, x) : 1f);
+                    c.a = 1f;
+                    return c;
+                }
                 if (coloring == Coloring.Regions)
                 {
                     int r = w.RegionAt(x, y);
@@ -465,7 +547,8 @@ namespace Wayfarer.View
             if (smoothGround && coloring == Coloring.Materials)
             {
                 int dirtId = w.MaterialId("dirt");
-                groundTex = Own(GroundPainter.Paint(w, Col, Offset, m => m == dirtId ? roadPull : 0f, groundRagged, groundSoftness, w.Seed));
+                groundTex = Own(GroundPainter.Paint(w, Col, Offset, m => m == dirtId ? roadPull : 0f, groundRagged, groundSoftness, w.Seed,
+                                                    (x, y) => Beach(x, y) && model[w.Tiles[w.Index(x, y)]] == PropKind.None ? sandId : w.Tiles[w.Index(x, y)]));
                 topUV = p => new Vector2(p.x / w.Width, p.z / w.Height);
             }
             var terrain = new GameObject("Terrain").transform;
@@ -891,10 +974,11 @@ namespace Wayfarer.View
             for (int y = 0; y < w.Height; y++)
             for (int x = 0; x < w.Width; x++)
             {
-                if (w.Tiles[w.Index(x, y)] != water) continue;
+                bool isShore = shore != null && shore[w.Index(x, y)];
+                if (w.Tiles[w.Index(x, y)] != water && !isShore) continue;   // the shore's slope goes under the surface too
                 int key = views != null ? tileGroup[w.Index(x, y)] : -1;
                 if (!parts.TryGetValue(key, out var part)) parts[key] = part = (new List<Vector3>(), new List<int>());
-                float h = w.ElevationAt(x, y) - 0.07f;
+                float h = (isShore ? shoreLevel[w.Index(x, y)] : w.ElevationAt(x, y)) - 0.07f;
                 int i = part.verts.Count;
                 part.verts.Add(w.ToWorld(x, y + 1, h)); part.verts.Add(w.ToWorld(x, y, h));
                 part.verts.Add(w.ToWorld(x + 1, y, h)); part.verts.Add(w.ToWorld(x + 1, y + 1, h));
