@@ -7,7 +7,7 @@ namespace Wayfarer.View
 {
     /// What a tile becomes instead of a box. House and Tower are built per building (a group of
     /// tiles), the rest per tile.
-    public enum PropKind { None, Tree, Pine, DeadTree, Bush, Rock, Rubble, Fence, StoneWall, House, Tower }
+    public enum PropKind { None, Tree, Pine, DeadTree, Bush, Rock, Rubble, Fence, StoneWall, House, Tower, Pebbles, Reeds }
 
     /// Colours of the procedural props; WorldView fills it from its Inspector fields.
     public struct PropPalette
@@ -218,6 +218,34 @@ namespace Wayfarer.View
                                Quantize(stone, -0.08f), rng, 0.35f);
                     if (R() < 0.25f)   // moss on top
                         b.Blob(at + Vector3.up * h * 0.8f, new Vector3(r * 0.55f, 0.08f, r * 0.5f), Shade(palette.Moss), rng, 0.3f);
+                    break;
+                }
+                case PropKind.Pebbles:   // a few small stones at the edge of a road or a beach
+                {
+                    int n = 2 + rng.Next(3);
+                    for (int i = 0; i < n; i++)
+                    {
+                        var off = new Vector3(R() - 0.5f, 0f, R() - 0.5f) * 0.45f;
+                        float r = 0.045f + 0.07f * R();
+                        var stone = Quantize(Color.Lerp(palette.Rock, Color.white, 0.12f), (R() * 2f - 1f) * 0.12f);
+                        b.Blob(at + off + Vector3.up * r * 0.25f, new Vector3(r, r * 0.6f, r * (0.8f + 0.3f * R())), stone, rng, 0.4f);
+                    }
+                    break;
+                }
+                case PropKind.Reeds:   // a clump of thin leaning blades, some with a brown head
+                {
+                    var green = Quantize(Color.Lerp(palette.BushLeaves, new Color(0.62f, 0.62f, 0.3f), 0.35f), (R() * 2f - 1f) * 0.1f);
+                    int n = 6 + rng.Next(5);
+                    for (int i = 0; i < n; i++)
+                    {
+                        var off = new Vector3(R() - 0.5f, 0f, R() - 0.5f) * 0.32f;
+                        float h = (0.38f + 0.3f * R()) * s;
+                        var lean = Quaternion.Euler((R() - 0.5f) * 26f, R() * 360f, (R() - 0.5f) * 26f);
+                        var blade = Quantize(green, (R() * 2f - 1f) * 0.08f);
+                        b.Prism(at + off, lean, 3, 0.022f, 0.004f, h, blade);
+                        if (R() < 0.3f)   // a cattail head
+                            b.Prism(at + off + lean * Vector3.up * h * 0.72f, lean, 5, 0.03f, 0.028f, 0.11f, Quantize(palette.Trunk, -0.05f));
+                    }
                     break;
                 }
                 case PropKind.Rubble:

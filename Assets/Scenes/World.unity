@@ -326,8 +326,10 @@ MonoBehaviour:
   m_EditorClassIdentifier: Wayfarer.Runtime::Wayfarer.View.WorldView
   manifest: {fileID: 4900000, guid: 79925a3331af44341b155529ea4e7469, type: 3}
   documents:
+  - {fileID: 4900000, guid: fc3e129f98a3436c8178cedeff3c416f, type: 3}
   - {fileID: 4900000, guid: d2142cc6565c346fb878472622a9fef0, type: 3}
   - {fileID: 4900000, guid: 0e3d9a20d65734ec285c363c36bbb660, type: 3}
+  - {fileID: 4900000, guid: 681687a6068248aeb49b66c507123b45, type: 3}
   baseMaterial: {fileID: 2100000, guid: 34fe787293e984ee38b2b1494739537e, type: 2}
   coloring: 0
   chunkSize: 32
@@ -422,6 +424,15 @@ MonoBehaviour:
   towerRoof: {r: 0.28, g: 0.25, b: 0.55, a: 1}
   starColor: {r: 1, g: 0.82, b: 0.3, a: 1}
   windowColor: {r: 0.16, g: 0.18, b: 0.26, a: 1}
+  smoothGround: 1
+  roadPull: 0.06
+  groundRagged: 0.12
+  groundSoftness: 0.6
+  smoothShore: 1
+  shoreDip: 0.312
+  shoreReeds: 0.35
+  shorePebbles: 0.25
+  roadPebbles: 0.15
   relief: 1
   mountainHeight: 7
   slopeWidth: 18
@@ -437,8 +448,21 @@ MonoBehaviour:
   snowHeight: 8.5
   snowColor: {r: 0.93, g: 0.95, b: 0.98, a: 1}
   ruinWalls: 1
+  fogOfWar: 1
+  fogColor: {r: 0.17, g: 0.19, b: 0.24, a: 1}
+  stubDensity: 0.16
+  explore: 1
+  heroKind: rogue
   people: {fileID: 11400000, guid: 548a880b92f9b4496846cb81416e83a7, type: 2}
   peopleScale: 0.65
+  outskirts: 1
+  outskirtsWidth: 120
+  outskirtsHills: 6
+  outskirtsForest: 0.45
+  obstacleScale: 0.9
+  itemScale: 1.2
+  itemGlow: 1
+  spotScale: 1.4
   animals: 1
   animalCount: 1
   animalScale: 0.65
@@ -507,6 +531,10 @@ MonoBehaviour:
   yaw: 0
   keyPanSpeed: 1.2
   rotateSpeed: 0.25
+  behindHero: 1
+  behindLag: 1.2
+  manualPause: 3
+  heroLow: 0.45
 --- !u!81 &2137869027
 AudioListener:
   m_ObjectHideFlags: 0

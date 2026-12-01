@@ -103,6 +103,12 @@ namespace Wayfarer.View
         [SerializeField] bool smoothShore = true;
         [Tooltip("Насколько край берега уходит под воду: больше — вода заходит дальше на крайние клетки и срезает углы сильнее.")]
         [Range(0.08f, 0.4f)] [SerializeField] float shoreDip = 0.15f;
+        [Tooltip("Тростник у кромки воды: доля клеток берега с пучком.")]
+        [Range(0f, 1f)] [SerializeField] float shoreReeds = 0.35f;
+        [Tooltip("Камушки на песке у воды: доля клеток берега.")]
+        [Range(0f, 1f)] [SerializeField] float shorePebbles = 0.25f;
+        [Tooltip("Камушки по краю дороги: доля клеток дороги у травы.")]
+        [Range(0f, 1f)] [SerializeField] float roadPebbles = 0.15f;
 
         [Header("Рельеф")]
         [Tooltip("Горы и склоны. Выключи — мир станет плоским.")]
@@ -630,6 +636,56 @@ namespace Wayfarer.View
             treeMat.SetTexture(BaseMapId, Own(treeAtlas.ToTexture()));
         }
 
+        /// Small things that break the straight edges: reeds at the waterline and pebbles on the
+        /// beach (on the shore tiles of a smooth shore), pebbles along the sides of a road.
+        void AddEdges(WorldData w, PropKind[] model, bool[] rim, Action<int, int, PropMesher.Placement> add)
+        {
+            int water = w.MaterialId("water"), dirt = w.MaterialId("dirt");
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                int t = w.Index(x, y), m = w.Tiles[t];
+                if (model[m] != PropKind.None || rim[t]) continue;
+                int seed = t * 53 + w.Seed + 17;
+                if (shore != null && shore[t])
+                {
+                    // towards the water: the mean of the wet neighbours' directions
+                    var toWater = Vector2.zero;
+                    for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        if (w.InBounds(x + dx, y + dy) && w.Tiles[w.Index(x + dx, y + dy)] == water) toWater += new Vector2(dx, dy);
+                    if (toWater != Vector2.zero) toWater.Normalize();
+                    if (Hash01(x * 3 + 11, y * 5 + 2) < shoreReeds)
+                    {
+                        // at the waterline, a little into the water
+                        float rx = x + 0.5f + toWater.x * 0.42f + (Hash01(x, y + 9) - 0.5f) * 0.3f;
+                        float ry = y + 0.5f + toWater.y * 0.42f + (Hash01(y, x + 9) - 0.5f) * 0.3f;
+                        add(x, y, new PropMesher.Placement(PropKind.Reeds, w.ToWorld(rx, ry, Surface(rx, ry) - 0.03f), seed));
+                    }
+                    if (Hash01(x * 7 + 1, y * 3 + 13) < shorePebbles)
+                    {
+                        float px = x + 0.5f - toWater.x * 0.2f, py = y + 0.5f - toWater.y * 0.2f;   // on the dry side
+                        add(x, y, new PropMesher.Placement(PropKind.Pebbles, w.ToWorld(px, py, Surface(px, py) - 0.02f), seed + 1));
+                    }
+                }
+                else if (m == dirt && roadPebbles > 0f)
+                {
+                    // a road tile with grass beside it: a few stones on that side
+                    for (int d = 0; d < 4; d++)
+                    {
+                        int dx = d == 0 ? 1 : d == 1 ? -1 : 0, dy = d == 2 ? 1 : d == 3 ? -1 : 0;
+                        if (!w.InBounds(x + dx, y + dy)) continue;
+                        int n = w.Tiles[w.Index(x + dx, y + dy)];
+                        if (n == dirt || n == water || model[n] != PropKind.None) continue;
+                        if (Hash01(x * 13 + d * 7, y * 11 + d) >= roadPebbles) continue;
+                        float px = x + 0.5f + dx * 0.42f + (Hash01(x + d, y) - 0.5f) * 0.5f * (dx == 0 ? 1 : 0);
+                        float py = y + 0.5f + dy * 0.42f + (Hash01(y + d, x) - 0.5f) * 0.5f * (dy == 0 ? 1 : 0);
+                        add(x, y, new PropMesher.Placement(PropKind.Pebbles, w.ToWorld(px, py, Surface(px, py) - 0.02f), seed + 2 + d));
+                    }
+                }
+            }
+        }
+
         /// Model kind per material id; all None when models are off.
         PropKind[] ModelKinds(WorldData w)
         {
@@ -714,6 +770,7 @@ namespace Wayfarer.View
                     float ground = kind is PropKind.StoneWall or PropKind.Fence ? TileLow(x, y) : Surface(tx, ty) - 0.05f;
                     Group(Key(x, y)).props.Add(new(kind, w.ToWorld(tx, ty, ground), seed, links));
                 }
+                AddEdges(w, model, rim, (x, y, p) => Group(Key(x, y)).props.Add(p));
                 foreach (var b in buildings)   // a building goes with the tile of its first corner
                 {
                     var t = w.ToTile(new Vector3(b.Min.x + 0.01f, 0f, b.Max.y - 0.01f));
@@ -741,7 +798,7 @@ namespace Wayfarer.View
                 Add(mesh, region ? views[key].Full.transform : parent);
                 if (!region) continue;
                 // the stub: every building, and a few of the trees and stones, enough to read the place
-                var few = g.props.FindAll(p => p.Kind is not (PropKind.Fence or PropKind.Rubble) &&
+                var few = g.props.FindAll(p => p.Kind is not (PropKind.Fence or PropKind.Rubble or PropKind.Pebbles or PropKind.Reeds) &&
                                                Hash01(p.Seed % 9973, p.Seed / 9973 % 9973) < stubDensity);
                 var stub = PropMesher.Build(few, g.buildings, palette, atlas);
                 stub.name = $"Stub {key}";
