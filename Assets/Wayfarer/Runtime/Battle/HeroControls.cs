@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Linq;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -8,42 +7,63 @@ using Wayfarer.View;
 
 namespace Wayfarer.Battle
 {
-    /// A hero's turn in a live battle, in our own style (UiKit): who moves and how far it can go,
-    /// a button per ability (lit when it can be used now), a dash, the end of the turn. What can
-    /// be done comes from Python's `legal`; this only shows it and tells BattleView what was chosen.
+    /// A hero's turn in a live battle, in the HUD's left column (UiKit): who moves, a hint, a
+    /// button per ability one under another (lit when it can be used now), a dash, and the end of
+    /// the turn at the bottom. Between the heroes' turns it says whose turn it is. What can be
+    /// done comes from Python's `legal`; this only shows it and tells BattleView what was chosen.
     sealed class HeroControls
     {
-        readonly GameObject panel;
-        readonly TextMeshProUGUI title, hint;
-        readonly RectTransform row;
+        const float ButtonH = 62f, Spacing = 8f;
+        const float CardH = 214f;
+        readonly TextMeshProUGUI title, stats, hint;
+        readonly Image face;
+        readonly RectTransform list, endSlot;
 
-        public HeroControls(Transform parent)
+        /// Who moves: a portrait, the name, the numbers (rich text).
+        public struct Card
         {
-            var canvasGo = new GameObject("Hero Controls", typeof(Canvas), typeof(CanvasScaler), typeof(GraphicRaycaster));
-            canvasGo.transform.SetParent(parent, false);
-            var canvas = canvasGo.GetComponent<Canvas>();
-            canvas.renderMode = RenderMode.ScreenSpaceOverlay;
-            canvas.sortingOrder = 5;
-            var scaler = canvasGo.GetComponent<CanvasScaler>();
-            scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920, 1080);
-            scaler.matchWidthOrHeight = 0.5f;
-
-            // bottom right, above the playback buttons and clear of the log on the left
-            var box = UiKit.Box(canvasGo.transform, "Turn", UiKit.Panel, new Vector2(1, 0), new Vector2(1290, 190), new Vector2(-20, 152));
-            title = UiKit.Text(box.transform, "Who", 30, UiKit.Gold, TextAlignmentOptions.TopLeft, bold: true);
-            UiKit.Fill(title.rectTransform, new Vector4(28, 130, 28, 16));
-            hint = UiKit.Text(box.transform, "Hint", 21, UiKit.Cream * 0.9f, TextAlignmentOptions.TopRight);
-            UiKit.Fill(hint.rectTransform, new Vector4(420, 130, 28, 20));
-            row = UiKit.Rect(box.transform, "Buttons", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
-            UiKit.Fill(row, new Vector4(24, 22, 24, 72));
-            panel = box.gameObject;
-            panel.SetActive(false);
+            public string Name, Stats;
+            public Sprite Portrait;
         }
 
-        public bool Shown => panel.activeSelf;
+        public HeroControls(RectTransform column)
+        {
+            // the card: a portrait in a slot, the name beside it, the numbers under both
+            var slot = UiKit.Box(column, "Portrait", UiKit.Slot, new Vector2(0, 1), new Vector2(108, 108), new Vector2(0, 0));
+            face = UiKit.Icon(slot.transform, null, new Vector4(4, 4, 4, 4));
+            title = UiKit.Text(column, "Who", 28, UiKit.Gold, TextAlignmentOptions.MidlineLeft, bold: true);
+            Top(title.rectTransform, 0, 108);
+            title.rectTransform.offsetMin = new Vector2(122, title.rectTransform.offsetMin.y);
+            stats = UiKit.Text(column, "Stats", 21, UiKit.Cream, TextAlignmentOptions.TopLeft);
+            Top(stats.rectTransform, 118, CardH - 118);
+            stats.lineSpacing = 6f;
+            hint = UiKit.Text(column, "Hint", 19, UiKit.Cream * 0.8f, TextAlignmentOptions.TopLeft);
+            Top(hint.rectTransform, CardH + 6, 54);
+            list = UiKit.Rect(column, "Buttons", Vector2.zero, Vector2.one, new Vector2(0.5f, 0.5f), Vector2.zero, Vector2.zero);
+            UiKit.Fill(list, new Vector4(0, ButtonH + 20, 0, CardH + 70));
+            endSlot = UiKit.Rect(column, "End", new Vector2(0, 0), new Vector2(1, 0), new Vector2(0.5f, 0), new Vector2(0, ButtonH + 6), Vector2.zero);
+            Idle(default, "");
+        }
 
-        public void Hide() => panel.SetActive(false);
+        void SetCard(Card c)
+        {
+            title.text = c.Name ?? "";
+            stats.text = c.Stats ?? "";
+            face.sprite = c.Portrait;
+            face.enabled = c.Portrait != null;
+        }
+
+        static void Top(RectTransform rt, float from, float height)
+        {
+            rt.anchorMin = new Vector2(0, 1);
+            rt.anchorMax = new Vector2(1, 1);
+            rt.pivot = new Vector2(0.5f, 1);
+            rt.sizeDelta = new Vector2(-8, height);
+            rt.anchoredPosition = new Vector2(4, -from);
+        }
+
+        /// Whether the hero's buttons are up (its turn).
+        public bool Shown { get; private set; }
 
         public struct Choice
         {
@@ -52,22 +72,39 @@ namespace Wayfarer.Battle
             public Action OnClick;
         }
 
-        public void Show(string who, string hintText, IReadOnlyList<Choice> choices)
+        /// Not a hero's turn: no buttons; the card of whoever moves, and a line.
+        public void Idle(Card who, string line)
         {
-            panel.SetActive(true);
-            title.text = who;
+            Shown = false;
+            Clear();
+            SetCard(who);
+            hint.text = line;
+        }
+
+        public void Hide() => Idle(default, "");
+
+        /// The last choice goes to the bottom (the end of the turn); the rest stack from the top.
+        public void Show(Card who, string hintText, IReadOnlyList<Choice> choices)
+        {
+            Shown = true;
+            Clear();
+            SetCard(who);
             hint.text = hintText;
-            for (int i = row.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(row.GetChild(i).gameObject);
-            const float gap = 10f;
-            float w = Mathf.Min(220f, (1242f - gap * (choices.Count - 1)) / Mathf.Max(1, choices.Count));
             for (int i = 0; i < choices.Count; i++)
             {
+                bool last = i == choices.Count - 1;
                 var c = choices[i];
-                var sprite = !c.Enabled ? UiKit.Tab : c.Lit ? UiKit.TabLit : i == choices.Count - 1 ? UiKit.Button : UiKit.Tab;
-                var b = UiKit.Box(row, c.Label, sprite, new Vector2(0, 0.5f), new Vector2(w, 72), new Vector2(i * (w + gap), 0));
+                var sprite = !c.Enabled ? UiKit.Tab : c.Lit ? UiKit.TabLit : last ? UiKit.Button : UiKit.Tab;
+                var parent = last ? endSlot : list;
+                var b = UiKit.Box(parent, c.Label, sprite, new Vector2(0.5f, 1), new Vector2(0, ButtonH), Vector2.zero, new Vector2(0.5f, 1));
+                var rt = b.rectTransform;
+                rt.anchorMin = new Vector2(0, 1);
+                rt.anchorMax = new Vector2(1, 1);
+                rt.sizeDelta = new Vector2(0, ButtonH);
+                rt.anchoredPosition = new Vector2(0, last ? 0 : -i * (ButtonH + Spacing));
                 var t = UiKit.Text(b.transform, "L", 24, !c.Enabled ? UiKit.Stone * 0.8f : c.Lit ? UiKit.Gold : UiKit.Cream,
                                    TextAlignmentOptions.Center, bold: true);
-                UiKit.Fill(t.rectTransform, new Vector4(8, 0, 8, 0));
+                UiKit.Fill(t.rectTransform, new Vector4(10, 0, 10, 0));
                 t.text = c.Label;
                 if (c.Enabled)
                 {
@@ -75,6 +112,12 @@ namespace Wayfarer.Battle
                     UiKit.Clickable(b, () => click());
                 }
             }
+        }
+
+        void Clear()
+        {
+            foreach (var p in new[] { list, endSlot })
+                for (int i = p.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(p.GetChild(i).gameObject);
         }
     }
 }

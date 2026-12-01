@@ -38,6 +38,7 @@ namespace Wayfarer.Battle
         public int id, side;
         public string kind, label, labelEn;
         public int hp, shield;
+        public int move, initiative;     // 0 in battles exported before they were added
         public float fear;               // > 0: has spirit and may yield
         public string[] abilities;
     }

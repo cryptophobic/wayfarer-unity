@@ -104,7 +104,8 @@ namespace Wayfarer.Battle
             if (EventSystem.current == null)
                 new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
             hud = new BattleHud(transform, this);
-            controls = new HeroControls(transform);
+            if (live) controls = new HeroControls(hud.ActionsColumn);
+            ArenaChanged();
             if (live) OpenLive();
             else Open(index);
         }
@@ -113,6 +114,7 @@ namespace Wayfarer.Battle
         {
             Clear();
             engine?.Dispose();
+            icons?.Dispose();
         }
 
         void Update()
@@ -141,6 +143,8 @@ namespace Wayfarer.Battle
 
         void LateUpdate()
         {
+            if (Screen.width != screenSize.x || Screen.height != screenSize.y) ArenaChanged();
+            if (controls != null && !controls.Shown) IdleCard();
             var cam = Camera.main;
             if (cam == null) return;
             foreach (var v in views.Values) v.FaceCamera(cam.transform.rotation);
@@ -292,6 +296,113 @@ namespace Wayfarer.Battle
             hud.Refresh();
         }
 
+        // ---------- the arena between the HUD's columns ----------
+
+        Vector2Int screenSize;
+        Camera backdrop;
+
+        /// The 3D view is drawn only between the HUD's columns; a camera that sees nothing paints
+        /// the rest (and the gaps between the panels) dark pine. Called when the screen or the log
+        /// column changes; the board is framed to fit again.
+        public void ArenaChanged()
+        {
+            screenSize = new Vector2Int(Screen.width, Screen.height);
+            var cam = ArenaCamera;
+            if (cam == null || hud == null) return;
+            cam.rect = hud.ArenaViewport();
+            if (backdrop == null)
+            {
+                var go = new GameObject("Backdrop Camera");
+                go.transform.SetParent(transform, false);
+                backdrop = go.AddComponent<Camera>();
+                backdrop.cullingMask = 0;
+                backdrop.clearFlags = CameraClearFlags.SolidColor;
+                backdrop.backgroundColor = new Color(0.05f, 0.08f, 0.06f);
+                backdrop.depth = cam.depth - 1;
+            }
+            if (Record != null && mapCamera != null && !FreeCameraOn)
+                mapCamera.Frame(new Rect(0, 0, Record.Width, Record.Height), new Vector3(Record.Width / 2f, 0, Record.Height / 2f), FitDistance());
+        }
+
+        Camera ArenaCamera => mapCamera != null ? mapCamera.GetComponent<Camera>() : Camera.main;
+
+        /// How far the camera stands so the whole board (and the units on it) fits the arena.
+        float FitDistance()
+        {
+            var r = Record;
+            var cam = ArenaCamera;
+            if (r == null || cam == null) return 14f;
+            float pitch = cam.transform.eulerAngles.x;
+            if (pitch < 15f || pitch > 89f) pitch = 55f;
+            float tanV = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
+            float tanH = tanV * Mathf.Max(0.3f, cam.aspect);
+            float byWidth = r.Width * 0.56f / tanH;
+            float byDepth = (r.Height * Mathf.Sin(pitch * Mathf.Deg2Rad) + 1.6f) * 0.6f / tanV;
+            return Mathf.Max(byWidth, byDepth);
+        }
+
+        int idleShown = int.MinValue;   // which card the idle column shows (unit id * 1000 + frame)
+
+        /// Between the heroes' turns the left column shows whoever moves (an enemy's numbers too).
+        void IdleCard()
+        {
+            if (Record == null) { if (idleShown != -1) controls.Idle(default, ""); idleShown = -1; return; }
+            var s = Record.Frame(CurrentFrame);
+            int key = s.active * 1000 + CurrentFrame;
+            if (key == idleShown) return;
+            idleShown = key;
+            if (s.winner >= 0) { controls.Idle(new HeroControls.Card { Name = BattleText.Winner(s.winner) }, ""); return; }
+            controls.Idle(CardOf(s.active, s), s.active >= 0 && Record.Unit(s.active)?.side == 1 ? "ходить ворог…" : "");
+        }
+
+        /// A unit's card: its portrait, name, health (and shield or spirit), moves and initiative.
+        HeroControls.Card CardOf(int id, StateJson s)
+        {
+            var info = Record.Unit(id);
+            var now = Array.Find(s.units, u => u.id == id);
+            if (info == null || now == null) return default;
+            string Dim(string t) => $"<color=#{UiKit.Hex(UiKit.Stone)}>{t}</color>";
+            string Val(object v, Color c) => $"<color=#{UiKit.Hex(c)}><b>{v}</b></color>";
+            var lines = new List<string>
+            {
+                $"{Dim("Здоров'я")} {Val($"{Mathf.Max(0, now.hp)}/{info.hp}", UiKit.Grass)}",
+            };
+            if (info.shield > 0) lines.Add($"{Dim("Щит")} {Val($"{now.shield}/{info.shield}", new Color(0.55f, 0.78f, 1f))}");
+            if (info.fear > 0)
+            {
+                var start = Array.Find(Record.Frame(0).units, u => u.id == id);
+                lines.Add($"{Dim("Дух")} {Val($"{now.spirit:0.#}/{(start != null ? start.spirit : now.spirit):0.#}", new Color(0.85f, 0.75f, 1f))}");
+            }
+            if (info.move > 0) lines.Add($"{Dim("Хід")} {Val(info.move, UiKit.Cream)}    {Dim("Ініціатива")} {Val(info.initiative, UiKit.Cream)}");
+            return new HeroControls.Card { Name = info.label, Stats = string.Join("\n", lines), Portrait = Portrait(info.kind) };
+        }
+
+        IconFactory icons;
+        readonly Dictionary<string, Sprite> portraits = new();
+
+        /// A unit kind's face, photographed from its own model (an animal whole, a person head and shoulders).
+        Sprite Portrait(string kind)
+        {
+            if (portraits.TryGetValue(kind, out var s)) return s;
+            var entry = models != null ? models.For(kind) : null;
+            if (entry == null) return portraits[kind] = null;
+            var m = Instantiate(entry.model);
+            UnitModels.Dress(m.transform, entry, 1);
+            UnitModels.KeepProps(m.transform, entry.props);
+            m.transform.rotation = Quaternion.Euler(0f, entry.yaw, 0f);
+            if (entry.controller != null)
+            {
+                if (!m.TryGetComponent(out Animator a)) a = m.AddComponent<Animator>();
+                a.runtimeAnimatorController = entry.controller;
+                a.Update(0f);
+            }
+            icons ??= new IconFactory();
+            bool beast = entry.fitLength > 0f;
+            return portraits[kind] = beast
+                ? icons.Snap(m, new Vector3(0.55f, -0.3f, -1f), 0.95f)
+                : icons.Snap(m, new Vector3(0.25f, -0.2f, -1f), 0.95f, 0.22f, 0.55f);
+        }
+
         // ---------- a hero's turn: you choose ----------
 
         HeroControls controls;
@@ -330,9 +441,9 @@ namespace Wayfarer.Battle
             var end = Array.Find(legal, a => a.kind == "end");
             if (end != null) choices.Add(new HeroControls.Choice { Label = "Кінець ходу", Enabled = true, OnClick = () => Act(end) });
             string hintText = aiming == null
-                ? (reach.Length > 0 ? "клітинка — піти туди;  уміння — кнопкою" : "далі не пройти;  уміння — кнопкою")
-                : $"{Capital(Record.Ability(aiming)?.uk ?? aiming)}: клацніть ціль;  Esc або права кнопка — назад";
-            controls.Show($"Хід: {me.label}", hintText, choices);
+                ? (reach.Length > 0 ? "Клітинка — піти туди.\nКнопка — уміння." : "Далі не пройти.\nКнопка — уміння.")
+                : $"{Capital(Record.Ability(aiming)?.uk ?? aiming)}: клацніть ціль.\nEsc або права кнопка — назад.";
+            controls.Show(CardOf(me.id, s), hintText, choices);
             MarkCells(s);
         }
 
@@ -359,7 +470,8 @@ namespace Wayfarer.Battle
 
         void EndTurnUi()
         {
-            controls.Hide();
+            controls?.Hide();
+            idleShown = int.MinValue;   // the column shows whoever moves next
             aiming = null;
             ClearMarks();
         }
@@ -477,8 +589,7 @@ namespace Wayfarer.Battle
             BuildUnits();
             var r = Record;
             if (mapCamera != null)
-                mapCamera.Frame(new Rect(0, 0, r.Width, r.Height), new Vector3(r.Width / 2f, 0, r.Height / 2f),
-                                Mathf.Max(r.Width, r.Height) * 0.95f);
+                mapCamera.Frame(new Rect(0, 0, r.Width, r.Height), new Vector3(r.Width / 2f, 0, r.Height / 2f), FitDistance());
             Show(0);
             Playing = autoplay;
             wait = 0.6f;
