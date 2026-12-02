@@ -22,7 +22,8 @@ namespace Wayfarer.View
         /// pull: how strongly a kind spreads into its neighbours (roads a little, so diagonal
         /// steps of a road stay joined); noise: how ragged the borders are, in tile weights.
         public static Texture2D Paint(WorldData w, Func<int, int, Color32> color, Func<int, int, float> offset,
-                                      Func<int, float> pull, float noise, float softness, int seed, Func<int, int, int> kindOf = null)
+                                      Func<int, float> pull, float noise, float softness, int seed, Func<int, int, int> kindOf = null,
+                                      Func<int, bool> smoothColour = null)
         {
             int W = w.Width, H = w.Height, k = Detail(w);
             var col = new Color32[W * H];
@@ -96,6 +97,19 @@ namespace Wayfarer.View
                         float d = dx * dx + dy * dy;
                         if (d < near) { near = d; pick = t; }
                     }
+                }
+                if (smoothColour != null && smoothColour(bestKind))
+                {
+                    // a kind whose shade flows (the lake bed: shallow to deep): the colours of its
+                    // tiles around, mixed by the same soft weights, instead of the nearest one's
+                    float r = 0f, g = 0f, bl = 0f, sum = 0f;
+                    for (int b = 0; b < n; b++)
+                    {
+                        if (ks[b] != bestKind) continue;
+                        var c = col[idx[b]];
+                        r += c.r * ws[b]; g += c.g * ws[b]; bl += c.b * ws[b]; sum += ws[b];
+                    }
+                    if (sum > 0f) { px[py * TW + pxX] = new Color32((byte)(r / sum), (byte)(g / sum), (byte)(bl / sum), 255); continue; }
                 }
                 px[py * TW + pxX] = col[pick];
             }

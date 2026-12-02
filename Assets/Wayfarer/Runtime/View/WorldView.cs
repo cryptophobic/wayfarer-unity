@@ -101,6 +101,8 @@ namespace Wayfarer.View
         [Range(0.3f, 0.8f)] [SerializeField] float groundSoftness = 0.6f;
         [Tooltip("Берег не ступенькой, а пологим спуском в воду: линия воды идёт наискосок через углы клеток.")]
         [SerializeField] bool smoothShore = true;
+        [Tooltip("Дно озера плавно темнеет от мелководья к глубине, без пятен по клеткам.")]
+        [SerializeField] bool smoothBed = true;
         [Tooltip("Насколько край берега уходит под воду: больше — вода заходит дальше на крайние клетки и срезает углы сильнее.")]
         [Range(0.08f, 0.4f)] [SerializeField] float shoreDip = 0.15f;
         [Tooltip("Тростник у кромки воды: доля клеток берега с пучком.")]
@@ -554,9 +556,12 @@ namespace Wayfarer.View
             {
                 int dirtId = w.MaterialId("dirt");
                 groundTex = Own(GroundPainter.Paint(w, Col, Offset, m => m == dirtId ? roadPull : 0f, groundRagged, groundSoftness, w.Seed,
-                                                    (x, y) => Beach(x, y) && model[w.Tiles[w.Index(x, y)]] == PropKind.None ? sandId : w.Tiles[w.Index(x, y)]));
+                                                    (x, y) => Beach(x, y) && model[w.Tiles[w.Index(x, y)]] == PropKind.None ? sandId : w.Tiles[w.Index(x, y)],
+                                                    m => smoothBed && m == water));   // the lake bed shades from shallow to deep
                 topUV = p => new Vector2(p.x / w.Width, p.z / w.Height);
             }
+            // the shore and the lake bed: four triangles a tile, lit smooth (no facets on the beach)
+            bool Soft(int x, int y) => shore != null && (shore[w.Index(x, y)] || waterModel && w.Tiles[w.Index(x, y)] == water);
             var terrain = new GameObject("Terrain").transform;
             terrain.SetParent(root, false);
             void Add(Mesh mesh, Transform parent, Material m)
@@ -568,7 +573,7 @@ namespace Wayfarer.View
                 go.AddComponent<MeshRenderer>().sharedMaterial = m;
             }
             if (views == null)
-                foreach (var (mesh, rect) in TerrainMesher.Build(w, chunkSize, corners, Offset, Col, atlas, topUV)) Add(mesh, terrain, mat);
+                foreach (var (mesh, rect) in TerrainMesher.Build(w, chunkSize, corners, Offset, Col, atlas, topUV, Soft)) Add(mesh, terrain, mat);
             else
             {
                 // every region its own ground, and a cloak of fog over the same relief to hide it
@@ -584,7 +589,7 @@ namespace Wayfarer.View
                 {
                     var tiles = regionTiles[r];
                     if (tiles.Count == 0) continue;
-                    var ground = TerrainMesher.BuildTiles(w, tiles, corners, Offset, Col, atlas, topUV);
+                    var ground = TerrainMesher.BuildTiles(w, tiles, corners, Offset, Col, atlas, topUV, Soft);
                     ground.name = $"Ground {r}";
                     Add(ground, views[r].Ground.transform, mat);
                     var cloak = TerrainMesher.BuildTiles(w, tiles, corners, (x, y) => Mathf.Max(0f, Offset(x, y)) + 0.45f, FogCol, fogAtlas);
