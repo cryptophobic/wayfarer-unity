@@ -279,6 +279,7 @@ namespace Wayfarer.Battle
                 legal = a.legal ?? Array.Empty<ActionJson>();
                 reach = a.reach ?? Array.Empty<ReachJson>();
                 BuildScene();
+                if (enc != null) View.ScreenFade.In(0.6f);   // from the world: the dark of the way in lifts
             }
             if (enc != null) engine.Start(enc.Heroes, enc.Enemies, enc.Biome, enc.Seed, Started);
             else engine.Start(liveScenario, liveSeed, Started);
@@ -366,7 +367,7 @@ namespace Wayfarer.Battle
                 {
                     int winner = s.winner;
                     controls.Finish(end, winner == 0 ? "Поранені одужають, полеглі встануть." : "Загін розбито. Назад до місця, де ви ввійшли в цей край.",
-                                    winner == 0 ? "Далі в дорогу" : "Спробувати знову", () => Encounter.Finish(winner));
+                                    winner == 0 ? "Далі в дорогу" : "Спробувати знову", () => View.ScreenFade.Out(0.45f, null, () => Encounter.Finish(winner)));
                 }
                 else controls.Idle(end, "");
                 return;
@@ -728,6 +729,7 @@ namespace Wayfarer.Battle
 
         void LiveFailed(string message)
         {
+            View.ScreenFade.In(0.3f);   // the message must be seen
             Debug.LogError("[python] " + message);
             hud.Say("Python: " + message);
             Playing = false;

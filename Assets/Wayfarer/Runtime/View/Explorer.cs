@@ -127,6 +127,7 @@ namespace Wayfarer.View
         void Update()
         {
             if (hero == null || view == null || view.World == null) return;
+            if (fighting) { SetWalking(false, 1f); return; }   // the screen is darkening into a battle
             var w = view.World;
             if (hud != null)
             {
@@ -205,24 +206,28 @@ namespace Wayfarer.View
             var scene = gameObject.scene;
             var roots = scene.GetRootGameObjects().Where(o => o.activeSelf).ToList();
             var biome = view.World.Regions.Find(x => x.Id == g.Region)?.Biome ?? "";
-            hud.Say("Засідка!", 2f);
-            foreach (var o in roots) o.SetActive(false);
-            Encounter.Begin(new Encounter.Request
+            // the screen darkens with "Засідка!" first; the battle loads behind the dark and lightens it
+            ScreenFade.Out(0.55f, "Засідка!", () =>
             {
-                Heroes = partyKinds, Enemies = g.Kinds, Biome = biome, Seed = view.World.Seed * 101 + g.Id * 7 + battlesFought++,
-                Done = winner =>
+                foreach (var o in roots) o.SetActive(false);
+                Encounter.Begin(new Encounter.Request
                 {
-                    foreach (var o in roots) if (o != null) o.SetActive(true);
-                    UnityEngine.SceneManagement.SceneManager.SetActiveScene(scene);
-                    fighting = false;
-                    if (winner == 0)
+                    Heroes = partyKinds, Enemies = g.Kinds, Biome = biome, Seed = view.World.Seed * 101 + g.Id * 7 + battlesFought++,
+                    Done = winner =>
                     {
-                        encounters.Beat(g);
-                        hud.Say("Перемога! Загін перепочив: рани загоїлись.", 5f);
-                    }
-                    else if (winner == 1) Defeated();
-                    else g.Armed = false;   // the battle did not start: not again until you step away
-                },
+                        foreach (var o in roots) if (o != null) o.SetActive(true);
+                        UnityEngine.SceneManagement.SceneManager.SetActiveScene(scene);
+                        fighting = false;
+                        if (winner == 0)
+                        {
+                            encounters.Beat(g);
+                            hud.Say("Перемога! Загін перепочив: рани загоїлись.", 5f);
+                        }
+                        else if (winner == 1) Defeated();
+                        else g.Armed = false;   // the battle did not start: not again until you step away
+                        ScreenFade.In(0.6f);
+                    },
+                });
             });
         }
 
