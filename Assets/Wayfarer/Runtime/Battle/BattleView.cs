@@ -39,6 +39,8 @@ namespace Wayfarer.Battle
         [SerializeField] int liveSeed;
         [Tooltip("ИИ ходит и за героев (как в записанных боях). Выключено — героями управляете вы: клик по клетке — идти, кнопки внизу — умения.")]
         [SerializeField] bool heroesByAi;
+        [Tooltip("Временно: перед боем из мира отметить, кто идёт в отряд (любой состав из четырёх героев).")]
+        [SerializeField] bool pickParty = true;
         [SerializeField] Color moveColor = new(1f, 0.97f, 0.85f, 0.30f);
         [Tooltip("Клетка, путь к которой подставляет под удар вдогонку.")]
         [SerializeField] Color riskyMoveColor = new(1f, 0.72f, 0.30f, 0.38f);
@@ -125,6 +127,7 @@ namespace Wayfarer.Battle
             var gp = Gamepad.current;
             if (gp != null && gp.buttonNorth.wasPressedThisFrame) hud.ToggleLog();   // triangle: the course of the battle
             if (gp != null && gp.buttonSouth.wasPressedThisFrame && controls != null && controls.Finishing) controls.PadPress();
+            if (picking) { PickerPad(); return; }
             bool myTurn = HeroTurn && anim == null && CurrentFrame == Record.Frames - 1 && !engine.Busy;
             if (myTurn)
             {
@@ -281,8 +284,92 @@ namespace Wayfarer.Battle
                 BuildScene();
                 if (enc != null) View.ScreenFade.In(0.6f);   // from the world: the dark of the way in lifts
             }
-            if (enc != null) engine.Start(enc.Heroes, enc.Enemies, enc.Biome, enc.Seed, Started);
-            else engine.Start(liveScenario, liveSeed, Started);
+            if (enc == null) engine.Start(liveScenario, liveSeed, Started);
+            else if (!pickParty) engine.Start(enc.Heroes, enc.Enemies, enc.Biome, enc.Seed, Started);
+            else PickParty(enc.Heroes, heroes =>
+            {
+                Encounter.LastParty = heroes;
+                hud.Say("Python: бій…");
+                View.ScreenFade.Out(0.25f, null, () => engine.Start(heroes, enc.Enemies, enc.Biome, enc.Seed, Started));
+            });
+        }
+
+        // ---------- TEMPORARY: the party picked before a battle from the world ----------
+
+        static readonly string[] HeroKinds = { "knight", "rogue", "mage", "monk" };
+        bool picking;
+        readonly HashSet<string> picked = new();
+        Action<string[]> pickedThen;
+
+        /// Mark who goes into this battle (one to four of the heroes), then "До бою". The marks
+        /// start as the last battle's (or the world's party). Mouse, or the d-pad and the cross.
+        void PickParty(string[] start, Action<string[]> then)
+        {
+            picked.Clear();
+            foreach (var k in Encounter.LastParty ?? start) picked.Add(k);
+            pickedThen = then;
+            picking = true;
+            View.ScreenFade.In(0.4f);
+            hud.Say("Хто йде в бій?");
+            ShowPicker(0);
+        }
+
+        void ShowPicker(int focus)
+        {
+            var choices = new List<HeroControls.Choice>();
+            foreach (var kind in HeroKinds)
+            {
+                var k = kind;
+                bool on = picked.Contains(k);
+                int index = choices.Count;
+                choices.Add(new HeroControls.Choice
+                {
+                    Label = (on ? "■  " : "□  ") + HeroName(k), Enabled = true,   // only the cursor lights a row; the mark shows who goes
+                    OnClick = () =>
+                    {
+                        if (!picked.Remove(k)) picked.Add(k);
+                        ShowPicker(index);
+                    },
+                });
+            }
+            choices.Add(new HeroControls.Choice
+            {
+                Label = "До бою", Enabled = picked.Count > 0,
+                OnClick = () =>
+                {
+                    picking = false;
+                    controls.Hide();
+                    pickedThen(HeroKinds.Where(picked.Contains).ToArray());
+                },
+            });
+            controls.Show(new HeroControls.Card { Name = "Загін", Stats = $"Позначте, хто йде в бій ({picked.Count} з 4)." },
+                          "Тимчасово: щоб зіграти за всіх.", choices, padUsed || Gamepad.current != null ? focus : -1);
+        }
+
+        TextAsset partyDoc;
+        PartyNames names;
+
+        [Serializable] class PartyNames { public PartyHero[] heroes; }
+        [Serializable] class PartyHero { public string kind, nameUk; }
+
+        /// A hero's name from party.json (Python's export), else its key.
+        string HeroName(string kind)
+        {
+#if UNITY_EDITOR
+            if (partyDoc == null) partyDoc = UnityEditor.AssetDatabase.LoadAssetAtPath<TextAsset>("Assets/Wayfarer/Party/party.json");
+#endif
+            if (names == null && partyDoc != null) names = JsonUtility.FromJson<PartyNames>(partyDoc.text);
+            var h = names?.heroes == null ? null : Array.Find(names.heroes, x => x.kind == kind);
+            return h != null && !string.IsNullOrEmpty(h.nameUk) ? h.nameUk : kind;
+        }
+
+        void PickerPad()
+        {
+            var pad = Gamepad.current;
+            if (pad == null) return;
+            if (pad.dpad.up.wasPressedThisFrame) controls.PadMove(-1);
+            if (pad.dpad.down.wasPressedThisFrame) controls.PadMove(1);
+            if (pad.buttonSouth.wasPressedThisFrame) controls.PadPress();
         }
 
         /// The heroes' turn, for now chosen by Python's planner too; then the enemies' answer.

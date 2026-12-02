@@ -19,6 +19,10 @@ namespace Wayfarer.Battle
             public Action<int> Done;     // the winning side: 0 the party, 1 the enemies
         }
 
+        /// TEMPORARY, for trying every hero: who went into the last battle (the party picker's
+        /// starting marks next time); null until the first pick.
+        public static string[] LastParty;
+
         /// The battle being fought, for BattleView; null when the Battle scene is played on its own.
         public static Request Pending { get; private set; }
 
