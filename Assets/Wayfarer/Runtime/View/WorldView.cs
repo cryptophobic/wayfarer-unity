@@ -1106,7 +1106,7 @@ namespace Wayfarer.View
             obstacleAtlas = null;   // a rebuild starts over (the old material and mesh went with Clear)
             accessoryAtlas = null;
             var npcMat = Own(MakeMaterial(new Color(0.2f, 0.6f, 0.95f)));
-            var spawnMat = Own(MakeMaterial(new Color(0.2f, 0.95f, 0.4f)));
+            var spawnMat = Own(MakeMaterial(new Color(0.56f, 0.52f, 0.44f)));   // a worn flagstone, not a debug green
             var goalMat = Own(MakeMaterial(new Color(1f, 0.75f, 0.2f)));
 
             float Ground(Vector2Int t) => Footing(t.x + 1, t.y + 1);   // centre of a 2x2 object

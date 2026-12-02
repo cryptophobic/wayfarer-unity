@@ -85,7 +85,8 @@ namespace Wayfarer.View
         [SerializeField] string showOnly = "";
         [Tooltip("За сколько секунд картинка перетекает в настроение нового места")]
         [Range(0.2f, 6f)] [SerializeField] float blendSeconds = 2f;
-        [SerializeField] List<Mood> moods = DefaultMoods();
+        // renamed from "moods" so retuned defaults reach the scene (Unity keeps a field's old values)
+        [SerializeField] List<Mood> moodList = DefaultMoods();
         [SerializeField] List<BiomeMood> biomes = new()
         {
             new() { biome = "village", mood = "Сонячне село" },
@@ -100,11 +101,14 @@ namespace Wayfarer.View
 
         static List<Mood> DefaultMoods() => new()
         {
-            new Mood   // the village: warm, ripe, a place to breathe
+            new Mood   // the village: warm and sunny, a place to breathe, but the grass no longer acid
             {
-                name = "Сонячне село", saturation = 8f, contrast = 10f, exposure = 0.2f, temperature = 10f,
-                shadows = new Color(0.52f, 0.48f, 0.45f), highlights = new Color(0.56f, 0.52f, 0.44f), vignette = 0.2f,
-                sun = new Color(1f, 0.9f, 0.72f), sunIntensity = 1.45f, sunHeight = 50f, shadowStrength = 0.7f,
+                name = "Сонячне село", saturation = -10f, contrast = 14f, exposure = 0.12f, temperature = 14f,
+                shadows = new Color(0.5f, 0.46f, 0.46f), highlights = new Color(0.58f, 0.52f, 0.42f), vignette = 0.24f,
+                filter = new Color(1f, 0.97f, 0.9f),
+                sun = new Color(1f, 0.88f, 0.7f), sunIntensity = 1.45f, sunHeight = 46f, shadowStrength = 0.78f,
+                ambientSky = new Color(0.62f, 0.68f, 0.8f), ambientEquator = new Color(0.58f, 0.56f, 0.46f),
+                fog = new Color(0.82f, 0.8f, 0.72f),
             },
             new Mood   // open country: clear, a little drier than the village
             {
@@ -141,10 +145,10 @@ namespace Wayfarer.View
             },
             new Mood   // the ruins: cold, drained, something is wrong here
             {
-                name = "Руїни", saturation = -48f, contrast = 26f, exposure = -0.35f, temperature = -18f,
-                shadows = new Color(0.4f, 0.44f, 0.56f), highlights = new Color(0.5f, 0.5f, 0.55f), vignette = 0.45f,
-                sun = new Color(0.78f, 0.82f, 0.95f), sunIntensity = 0.85f, sunHeight = 24f, shadowStrength = 0.9f,
-                ambientSky = new Color(0.42f, 0.46f, 0.56f), ambientEquator = new Color(0.34f, 0.36f, 0.4f), ambientGround = new Color(0.16f, 0.16f, 0.18f),
+                name = "Руїни", saturation = -40f, contrast = 22f, exposure = -0.1f, temperature = -16f,
+                shadows = new Color(0.4f, 0.44f, 0.56f), highlights = new Color(0.52f, 0.52f, 0.55f), vignette = 0.38f,
+                sun = new Color(0.8f, 0.84f, 0.96f), sunIntensity = 1.0f, sunHeight = 26f, shadowStrength = 0.85f,
+                ambientSky = new Color(0.5f, 0.54f, 0.64f), ambientEquator = new Color(0.42f, 0.44f, 0.48f), ambientGround = new Color(0.22f, 0.22f, 0.24f),
                 fog = new Color(0.46f, 0.5f, 0.58f), fogDistance = 0.55f,
             },
             new Mood   // the tower: late gold, long shadows, the end of the road
@@ -180,7 +184,7 @@ namespace Wayfarer.View
         Mood Pick()
         {
             string name = !string.IsNullOrEmpty(showOnly) ? showOnly : biomes.Find(x => x.biome == biome)?.mood;
-            return moods.Find(m => m.name == name) ?? moods.Find(m => m.name == "Ясний день") ?? (moods.Count > 0 ? moods[0] : new Mood());
+            return moodList.Find(m => m.name == name) ?? moodList.Find(m => m.name == "Ясний день") ?? (moodList.Count > 0 ? moodList[0] : new Mood());
         }
 
         void OnEnable()
