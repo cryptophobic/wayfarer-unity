@@ -113,6 +113,51 @@ namespace Wayfarer.Editor
             }, new string[0]),
         };
 
+        // ---------- TRYING: Quaternius people (Universal Base Characters + Modular Outfits, Humanoid) ----------
+        // New kinds next to the KayKit ones, so nothing changes until a kind is switched over (World >
+        // Hero Kind, for the hero). Hair and brows are separate models, put onto the body's skeleton.
+        const string Outfits = QuaterniusImport.Folder + "ModularOutfitsFantasy/Exports/FBX (Unity)/Outfits/";
+        const string Hair = QuaterniusImport.Folder + "UniversalBaseCharacters/Hairstyles/Rigged to Head Bone/FBX (Unity)/";
+        static readonly string[] Library =
+        {
+            QuaterniusImport.Folder + "UniversalAnimationLibrary/UAL1_Standard.fbx",
+            QuaterniusImport.Folder + "UniversalAnimationLibrary2/UAL2_Standard.fbx",
+        };
+
+        static readonly (string kind, string model, string[] hair, float scale)[] Humans =
+        {
+            ("new rogue", "Female_Ranger", new[] { "Hair_Long", "Eyebrows_Female" }, 0.8f),                    // Рен
+            ("new knight", "Male_Ranger", new[] { "Hair_Buzzed", "Hair_Beard", "Eyebrows_Regular" }, 0.9f),    // Гарт, крупнее
+            ("new villager", "Male_Peasant", new[] { "Hair_SimpleParted", "Eyebrows_Regular" }, 0.8f),
+            ("new villager f", "Female_Peasant", new[] { "Hair_Buns", "Eyebrows_Female" }, 0.8f),
+        };
+
+        /// Which Universal Animation Library clip plays each UnitAnims state (the first found wins).
+        static string HumanClip(string state) => state switch
+        {
+            UnitAnims.Idle => "Idle_Loop",
+            UnitAnims.Walk => "Walk_Loop",
+            UnitAnims.Guarding => "Idle_Shield_Loop|Sword_Idle",
+            UnitAnims.Sitting => "Sitting_Idle_Loop",
+            UnitAnims.SitDown => "Sitting_Enter",
+            UnitAnims.StandUp => "Sitting_Exit",
+            UnitAnims.Hit => "Hit_Chest",
+            UnitAnims.BlockHit => "Shield_OneShot|Hit_Head",
+            UnitAnims.Block => "Sword_Block|Shield_OneShot",
+            UnitAnims.Death => "Death",
+            UnitAnims.Chop => "Sword_Attack",
+            UnitAnims.Slice => "Sword_Regular_A|Sword_Attack",
+            UnitAnims.Stab => "Sword_Regular_B|Sword_Attack",
+            UnitAnims.DualStab => "Sword_Regular_C|Punch_Cross",
+            UnitAnims.Shoot => "Pistol_Shoot|OverhandThrow",
+            UnitAnims.SpellShoot or UnitAnims.SpellLong => "Spell_Simple_Shoot",
+            UnitAnims.SpellRaise => "Spell_Simple_Enter|Spell_Simple_Shoot",
+            UnitAnims.Cheer => "Interact",
+            UnitAnims.Interact => "Interact|PickUp_Table",
+            UnitAnims.Dodge => "Roll",
+            _ => "Idle_Loop",
+        };
+
         const string Animals = QuaterniusImport.Folder + "UltimateAnimatedAnimals/";
 
         // animal kinds: model, size on the board, a natural coat (by material name)
@@ -257,6 +302,23 @@ namespace Wayfarer.Editor
                     entry.colorVariation = 0.12f;
                 }
             }
+            AnimatorController humanController = null;
+            foreach (var (kind, model, hair, scale) in Humans)
+            {
+                var path = Outfits + model + ".fbx";
+                var go = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (go == null) { Debug.LogWarning($"[Wayfarer] {path} not found; {kind} is skipped"); continue; }
+                humanController ??= BuildController("Quaternius People", Library, HumanClip);
+                var entry = asset.entries.Find(e => e.kind == kind);
+                if (entry == null) asset.entries.Add(entry = new UnitModels.Entry { kind = kind, scale = scale, height = 1.9f * scale });
+                entry.model = go;
+                entry.controller = humanController;
+                entry.props = new string[0];
+                entry.yaw = 180f;   // Quaternius people face the other way than KayKit
+                if (entry.attachments.Length == 0)
+                    entry.attachments = hair.Select(h => AssetDatabase.LoadAssetAtPath<GameObject>(Hair + h + ".fbx")).Where(h => h != null).ToArray();
+            }
+
             EditorUtility.SetDirty(asset);
             AssetDatabase.SaveAssets();
             Debug.Log($"[Wayfarer] {AssetPath}: {asset.entries.Count} kinds with models");
@@ -265,15 +327,19 @@ namespace Wayfarer.Editor
 
         /// clipFor: the clip that plays a UnitAnims state (null = the clip named like the state).
         static AnimatorController BuildController(string model, string fbxPath, System.Func<string, string> clipFor = null)
+            => BuildController(model, new[] { fbxPath }, clipFor);
+
+        /// The clips may come from several files (the first file with a name wins).
+        static AnimatorController BuildController(string model, string[] fbxPaths, System.Func<string, string> clipFor = null)
         {
             clipFor ??= s => s;
-            Dictionary<string, AnimationClip> Clips() => AssetDatabase.LoadAllAssetsAtPath(fbxPath).OfType<AnimationClip>()
+            Dictionary<string, AnimationClip> Clips() => fbxPaths.SelectMany(p => AssetDatabase.LoadAllAssetsAtPath(p).OfType<AnimationClip>())
                 .Where(c => !c.name.StartsWith("__preview__"))
                 .GroupBy(c => QuaterniusImport.Short(c.name)).ToDictionary(g => g.Key, g => g.First());   // "Armature|Walk" -> "Walk"
             var clips = Clips();
             if (!clips.TryGetValue(clipFor(UnitAnims.Idle), out var idleClip) || !idleClip.isLooping)
             {
-                AssetDatabase.ImportAsset(fbxPath, ImportAssetOptions.ForceUpdate);   // the import postprocessors set the loops
+                foreach (var p in fbxPaths) AssetDatabase.ImportAsset(p, ImportAssetOptions.ForceUpdate);   // the import postprocessors set the loops
                 clips = Clips();
             }
 

@@ -34,6 +34,8 @@ namespace Wayfarer.Battle
             public string[] hide = Array.Empty<string>();
             [Tooltip("Что надеть или дать в руки (в мире): straw hat, veil hat, crook, pitchfork, net, basket, quiver, lantern")]
             public string[] accessories = Array.Empty<string>();
+            [Tooltip("Отдельные модели на том же скелете: волосы, борода, брови (Quaternius)")]
+            public GameObject[] attachments = Array.Empty<GameObject>();
         }
 
         /// One colour strip of a KayKit palette texture (8 columns x 4 rows, numbered from the top left)
@@ -117,6 +119,7 @@ namespace Wayfarer.Battle
             foreach (var r in model.GetComponentsInChildren<Renderer>(true))
                 if (Array.IndexOf(e.hide, r.name) >= 0) r.gameObject.SetActive(false);
             if (e.swatches.Length > 0) Repaint(model, e);
+            foreach (var a in e.attachments) if (a != null) Attach(model, a);
             var shape = Proportions.Fit(model);
             if (shape != null) height += shape.ExtraHeight * model.localScale.y;
 
@@ -209,6 +212,25 @@ namespace Wayfarer.Battle
             tex.SetPixels32(px);
             tex.Apply(false, true);
             return repainted[key] = tex;
+        }
+
+        /// Put a separately rigged part (hair, a beard) on the model: its skinned meshes move onto
+        /// the model and onto the model's bones of the same names; the rest of it is thrown away.
+        static void Attach(Transform model, GameObject part)
+        {
+            var bones = new Dictionary<string, Transform>();
+            foreach (var t in model.GetComponentsInChildren<Transform>(true)) bones.TryAdd(t.name, t);
+            var copy = UnityEngine.Object.Instantiate(part);
+            foreach (var smr in copy.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+            {
+                var list = smr.bones;
+                for (int i = 0; i < list.Length; i++)
+                    if (list[i] != null && bones.TryGetValue(list[i].name, out var b)) list[i] = b;
+                smr.bones = list;
+                if (smr.rootBone != null && bones.TryGetValue(smr.rootBone.name, out var root)) smr.rootBone = root;
+                smr.transform.SetParent(model, false);
+            }
+            if (Application.isPlaying) UnityEngine.Object.Destroy(copy); else UnityEngine.Object.DestroyImmediate(copy);
         }
 
         /// Hide the props in the model's hands (children of a 'handslot') that `keep` does not name.

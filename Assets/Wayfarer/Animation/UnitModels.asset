@@ -12,12 +12,17 @@ MonoBehaviour:
   m_Script: {fileID: 11500000, guid: 43107770f7dba49edacebbab12f62d26, type: 3}
   m_Name: UnitModels
   m_EditorClassIdentifier: Wayfarer.Runtime::Wayfarer.Battle.UnitModels
-  bodyShape:
+  doll:
     on: 1
-    head: 0.61
-    legs: 1.69
-    body: 1.3
-    arms: 0.88
+    head: 0.4
+    torsoLength: 1.17
+    torsoThickness: 0.46
+    armLength: 1.09
+    armThickness: 0.4
+    hands: 0.73
+    legLength: 1.54
+    legThickness: 0.4
+    feet: 0.59
   entries:
   - kind: knight
     model: {fileID: 919132149155446097, guid: 8d72054797c704e12a9e30da077ea1a3, type: 3}
@@ -34,6 +39,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: rogue
     model: {fileID: 919132149155446097, guid: f4befe497bb7642128df834daaf62022, type: 3}
     controller: {fileID: 9100000, guid: efb9b557905494d55becc9612d21aae1, type: 2}
@@ -49,6 +55,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: mage
     model: {fileID: 919132149155446097, guid: 1f773ba3d8dfa4d199468f7a3654bc38, type: 3}
     controller: {fileID: 9100000, guid: c09d8c3266c4b4072808ce356c2c3071, type: 2}
@@ -63,6 +70,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: monk
     model: {fileID: 919132149155446097, guid: 9cd29ef77fff84f55b8f07d1f7a6bbe7, type: 3}
     controller: {fileID: 9100000, guid: a9570f5bf65764a27877b81a8da63a3d, type: 2}
@@ -76,6 +84,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: brigand
     model: {fileID: 919132149155446097, guid: 458c40dc2c2064d0ea781a030553a620, type: 3}
     controller: {fileID: 9100000, guid: 17bd56a7108024939acf97f9bbe92a24, type: 2}
@@ -91,6 +100,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: shepherd
     model: {fileID: 919132149155446097, guid: 9cd29ef77fff84f55b8f07d1f7a6bbe7, type: 3}
     controller: {fileID: 9100000, guid: a9570f5bf65764a27877b81a8da63a3d, type: 2}
@@ -114,6 +124,7 @@ MonoBehaviour:
     hide: []
     accessories:
     - crook
+    attachments: []
   - kind: woodcutter
     model: {fileID: 919132149155446097, guid: 458c40dc2c2064d0ea781a030553a620, type: 3}
     controller: {fileID: 9100000, guid: 17bd56a7108024939acf97f9bbe92a24, type: 2}
@@ -137,6 +148,7 @@ MonoBehaviour:
       color: {r: 0.4, g: 0.3, b: 0.22, a: 1}
     hide: []
     accessories: []
+    attachments: []
   - kind: beekeeper
     model: {fileID: 919132149155446097, guid: 458c40dc2c2064d0ea781a030553a620, type: 3}
     controller: {fileID: 9100000, guid: 17bd56a7108024939acf97f9bbe92a24, type: 2}
@@ -163,6 +175,7 @@ MonoBehaviour:
     - Barbarian_Cape
     accessories:
     - veil hat
+    attachments: []
   - kind: frog catcher
     model: {fileID: 919132149155446097, guid: f4befe497bb7642128df834daaf62022, type: 3}
     controller: {fileID: 9100000, guid: efb9b557905494d55becc9612d21aae1, type: 2}
@@ -186,6 +199,7 @@ MonoBehaviour:
     hide: []
     accessories:
     - net
+    attachments: []
   - kind: villager
     model: {fileID: 919132149155446097, guid: 9cd29ef77fff84f55b8f07d1f7a6bbe7, type: 3}
     controller: {fileID: 9100000, guid: a9570f5bf65764a27877b81a8da63a3d, type: 2}
@@ -206,6 +220,7 @@ MonoBehaviour:
     hide: []
     accessories:
     - basket
+    attachments: []
   - kind: wolf
     model: {fileID: 919132149155446097, guid: a8ab31696d3b45940856b8b8ddafed45, type: 3}
     controller: {fileID: 9100000, guid: 1f227a1f549e22d4284e8fe53b740c94, type: 2}
@@ -225,6 +240,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: fox
     model: {fileID: 919132149155446097, guid: fb912db3ad134b545bde464b63f49a59, type: 3}
     controller: {fileID: 9100000, guid: 4dfacc96ab8cc2541bfcb1c657f9ae0e, type: 2}
@@ -244,6 +260,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: deer
     model: {fileID: 919132149155446097, guid: f76baa6eb96be4d4ca03c188e61f7138, type: 3}
     controller: {fileID: 9100000, guid: f53a9f46951eb994699380f2ed5a0cd7, type: 2}
@@ -265,6 +282,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: stag
     model: {fileID: 919132149155446097, guid: 1cab82cf7a30ea14fb94f5a91aadf3ae, type: 3}
     controller: {fileID: 9100000, guid: 6af469ce86500a34691f4b1c44e92ce9, type: 2}
@@ -278,6 +296,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: cow
     model: {fileID: 919132149155446097, guid: 968a96f2cb2c78e49abd79d124fa7223, type: 3}
     controller: {fileID: 9100000, guid: ada36b9669352b346aefd14d5a2f7070, type: 2}
@@ -301,6 +320,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: bull
     model: {fileID: 919132149155446097, guid: 184e09734689d944e97e6be7c2f2d46f, type: 3}
     controller: {fileID: 9100000, guid: 8e98b43d70a65ed4abba0ca55d5aa0a3, type: 2}
@@ -324,6 +344,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: horse
     model: {fileID: 919132149155446097, guid: ce67f1cf72364da4b9e6f10dfaf5c5c4, type: 3}
     controller: {fileID: 9100000, guid: 6c950fbffe944104eadedd77f897ff66, type: 2}
@@ -349,6 +370,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: white horse
     model: {fileID: 919132149155446097, guid: e8a0cd1003d72114c827547616e1b750, type: 3}
     controller: {fileID: 9100000, guid: de2f133ca25d28a40ad6fab8fc61ee58, type: 2}
@@ -362,6 +384,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: donkey
     model: {fileID: 919132149155446097, guid: 5b41554b2ca4b7c4fa4664c1ab469fb5, type: 3}
     controller: {fileID: 9100000, guid: 9731baab1257f8443bebfd662da9e721, type: 2}
@@ -385,6 +408,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: alpaca
     model: {fileID: 919132149155446097, guid: 8c95e6c8aaf73154ea940a8931ca0ebb, type: 3}
     controller: {fileID: 9100000, guid: cf68d453cb6aa9440a144d867aaca250, type: 2}
@@ -406,6 +430,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: husky
     model: {fileID: 919132149155446097, guid: 56043814101d4a849ab6f5f54524540e, type: 3}
     controller: {fileID: 9100000, guid: 91864407afff09c4f86d6891113fb485, type: 2}
@@ -419,6 +444,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: shiba
     model: {fileID: 919132149155446097, guid: 40a57e8249ce49745a88e10bc686727f, type: 3}
     controller: {fileID: 9100000, guid: a76d69f1072ec2441aff41f0d8f1393c, type: 2}
@@ -438,6 +464,7 @@ MonoBehaviour:
     swatches: []
     hide: []
     accessories: []
+    attachments: []
   - kind: scholar
     model: {fileID: 919132149155446097, guid: 1f773ba3d8dfa4d199468f7a3654bc38, type: 3}
     controller: {fileID: 9100000, guid: c09d8c3266c4b4072808ce356c2c3071, type: 2}
@@ -465,6 +492,7 @@ MonoBehaviour:
     hide:
     - Mage_Hat
     accessories: []
+    attachments: []
   - kind: farmer
     model: {fileID: 919132149155446097, guid: 458c40dc2c2064d0ea781a030553a620, type: 3}
     controller: {fileID: 9100000, guid: 17bd56a7108024939acf97f9bbe92a24, type: 2}
@@ -494,6 +522,7 @@ MonoBehaviour:
     accessories:
     - straw hat
     - pitchfork
+    attachments: []
   - kind: hunter
     model: {fileID: 919132149155446097, guid: f4befe497bb7642128df834daaf62022, type: 3}
     controller: {fileID: 9100000, guid: efb9b557905494d55becc9612d21aae1, type: 2}
@@ -518,6 +547,7 @@ MonoBehaviour:
     hide: []
     accessories:
     - quiver
+    attachments: []
   - kind: treasure hunter
     model: {fileID: 919132149155446097, guid: 9cd29ef77fff84f55b8f07d1f7a6bbe7, type: 3}
     controller: {fileID: 9100000, guid: a9570f5bf65764a27877b81a8da63a3d, type: 2}
@@ -542,3 +572,69 @@ MonoBehaviour:
     hide: []
     accessories:
     - lantern
+    attachments: []
+  - kind: new rogue
+    model: {fileID: 919132149155446097, guid: 48a0fdad06b57964c83852bfbe5c4199, type: 3}
+    controller: {fileID: 9100000, guid: caf4753c66e861140aeac85073126eab, type: 2}
+    props: []
+    scale: 0.8
+    height: 1.52
+    yaw: 180
+    fitLength: 0
+    colors: []
+    colorVariation: 0
+    swatches: []
+    hide: []
+    accessories: []
+    attachments:
+    - {fileID: 919132149155446097, guid: b0ef8aa0ad987e941ab8d3722bd54f9c, type: 3}
+    - {fileID: 919132149155446097, guid: 20919927baa909c48a95e066c051188f, type: 3}
+  - kind: new knight
+    model: {fileID: 919132149155446097, guid: 5dcb6a6498833534798fe0be2d5eea1b, type: 3}
+    controller: {fileID: 9100000, guid: caf4753c66e861140aeac85073126eab, type: 2}
+    props: []
+    scale: 0.9
+    height: 1.7099999
+    yaw: 180
+    fitLength: 0
+    colors: []
+    colorVariation: 0
+    swatches: []
+    hide: []
+    accessories: []
+    attachments:
+    - {fileID: 919132149155446097, guid: 9d8e2732fc0e8824a881e7a904677d15, type: 3}
+    - {fileID: 919132149155446097, guid: 1b8f8f3866cf41449824918b0333a034, type: 3}
+    - {fileID: 919132149155446097, guid: af41f7e6c44560843ad71a63a28f4d3b, type: 3}
+  - kind: new villager
+    model: {fileID: 919132149155446097, guid: 2b34e801e2e0a5d449d2c9a2b8ac43c8, type: 3}
+    controller: {fileID: 9100000, guid: caf4753c66e861140aeac85073126eab, type: 2}
+    props: []
+    scale: 0.8
+    height: 1.52
+    yaw: 180
+    fitLength: 0
+    colors: []
+    colorVariation: 0
+    swatches: []
+    hide: []
+    accessories: []
+    attachments:
+    - {fileID: 919132149155446097, guid: 7929ed005efaaa74c9c2d07cc521c12b, type: 3}
+    - {fileID: 919132149155446097, guid: af41f7e6c44560843ad71a63a28f4d3b, type: 3}
+  - kind: new villager f
+    model: {fileID: 919132149155446097, guid: 56088a56f06735745b1d707514082423, type: 3}
+    controller: {fileID: 9100000, guid: caf4753c66e861140aeac85073126eab, type: 2}
+    props: []
+    scale: 0.8
+    height: 1.52
+    yaw: 180
+    fitLength: 0
+    colors: []
+    colorVariation: 0
+    swatches: []
+    hide: []
+    accessories: []
+    attachments:
+    - {fileID: 919132149155446097, guid: 5f6f5093f571efc47bda4f417455f50e, type: 3}
+    - {fileID: 919132149155446097, guid: 20919927baa909c48a95e066c051188f, type: 3}
