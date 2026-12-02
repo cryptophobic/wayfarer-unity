@@ -130,7 +130,7 @@ namespace Wayfarer.Battle
             return rt;
         }
 
-        void ToggleLog()
+        public void ToggleLog()
         {
             logOn = !logOn;
             try { PlayerPrefs.SetInt(LogPref, logOn ? 1 : 0); } catch (Exception) { }

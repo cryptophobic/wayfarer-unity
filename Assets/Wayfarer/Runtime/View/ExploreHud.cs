@@ -89,8 +89,10 @@ namespace Wayfarer.View
             keysPlate = keys.gameObject;
             var hint = UiKit.Text(keys.transform, "Text", 21, UiKit.Cream, TextAlignmentOptions.MidlineLeft);
             UiKit.Fill(hint.rectTransform, new Vector4(18, 0, 12, 0));
+            keysText = hint;
             hint.text = en ? "Space: search / talk / use     Tab: menu     M: map     J: journal     C: make     1-8: item"
                            : "Space — обшукати / говорити / застосувати     Tab — меню     M — мапа     J — щоденник     C — зробити     1-8 — предмет";
+            keyboardKeys = hint.text;
 
             // a message, bottom middle
             var msg = UiKit.Box(canvas, "Message", UiKit.Panel, new Vector2(0.5f, 0), new Vector2(1240, 130), new Vector2(0, 40));
@@ -277,6 +279,60 @@ namespace Wayfarer.View
             if (MenuOpen && page == p) CloseMenu();
             else OpenMenu(p);
         }
+
+        public Page CurrentPage => page;
+
+        /// The d-pad on the items page: the highlight over the bag (six to a row).
+        public void PadMove(int dx, int dy)
+        {
+            var inv = state.Inventory;
+            if (page != Page.Items || inv.Count == 0) return;
+            int i = Mathf.Max(0, inv.IndexOf(inspected ?? SelectedItem));
+            int j = i + dx + dy * 6;
+            if (j < 0 || j >= inv.Count) { if (dy != 0) return; j = Mathf.Clamp(j, 0, inv.Count - 1); }
+            inspected = inv[j];
+            Selected = j;
+            Refresh();
+        }
+
+        /// The item the menu looks at (the cross uses it).
+        public string Inspected => page == Page.Items && inspected != null && state.Inventory.Contains(inspected) ? inspected : null;
+
+        /// The square on the items page: make what the looked-at item goes into, else anything that
+        /// can be made here and now.
+        public void PadCraft()
+        {
+            var known = state.KnownRecipes();
+            var r = known.FirstOrDefault(x => inspected != null && x.ingredients.Contains(inspected) && state.CanCraft(x, region()))
+                    ?? known.FirstOrDefault(x => state.CanCraft(x, region()));
+            if (r == null)
+            {
+                var (made, text) = state.Craft(region());
+                if (made != null) { inspected = made; Selected = state.Inventory.IndexOf(made); }
+                Refresh();
+                Flash(text);
+                return;
+            }
+            var (ok, line) = state.Craft(r, region());
+            if (ok) { inspected = r.item; Selected = state.Inventory.IndexOf(r.item); }
+            Refresh();
+            Flash(line);
+        }
+
+        /// The line of keys at the top: the keyboard's or the gamepad's.
+        public void ShowPadKeys(bool pad)
+        {
+            if (pad == padKeys) return;
+            padKeys = pad;
+            keysText.text = pad
+                ? (en ? "Cross: search / talk / use     Triangle: things     Select: map     Left stick: walk     Right stick: camera"
+                      : "Хрестик — обшукати / говорити / застосувати     Трикутник — речі     Select — мапа     Лівий стік — йти     Правий — камера")
+                : keyboardKeys;
+        }
+
+        bool padKeys;
+        string keyboardKeys;
+        TextMeshProUGUI keysText;
 
         public void NextTab(int step) => ShowPage((Page)(((int)page + step + 4) % 4));
 

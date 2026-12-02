@@ -72,10 +72,51 @@ namespace Wayfarer.Battle
             public Action OnClick;
         }
 
+        Card lastCard;
+        string lastHint = "";
+        IReadOnlyList<Choice> lastChoices = Array.Empty<Choice>();
+        int focus = -1;   // the button the d-pad is on; -1: none (the mouse or the board has it)
+
+        /// The d-pad is on a button (the gamepad's cross presses it).
+        public bool PadFocus => focus >= 0 && focus < lastChoices.Count;
+
+        /// The battle is over and its one button waits (the cross presses it).
+        public bool Finishing { get; private set; }
+
+        /// Up / down on the d-pad: the next button that can be pressed now.
+        public void PadMove(int step)
+        {
+            int n = lastChoices.Count;
+            if (n == 0) return;
+            int i = focus < 0 ? (step > 0 ? -1 : n) : focus;
+            for (int k = 0; k < n; k++)
+            {
+                i = (i + step + n) % n;
+                if (lastChoices[i].Enabled) { focus = i; Render(); return; }
+            }
+        }
+
+        public void PadPress()
+        {
+            if (!PadFocus && Finishing) PadMove(1);
+            if (PadFocus && lastChoices[focus].Enabled) lastChoices[focus].OnClick?.Invoke();
+        }
+
+        /// The board has the gamepad's attention again: no button lit by the d-pad.
+        public void DropFocus()
+        {
+            if (focus < 0) return;
+            focus = -1;
+            Render();
+        }
+
         /// Not a hero's turn: no buttons; the card of whoever moves, and a line.
         public void Idle(Card who, string line)
         {
             Shown = false;
+            Finishing = false;
+            lastChoices = Array.Empty<Choice>();
+            focus = -1;
             Clear();
             SetCard(who);
             hint.text = line;
@@ -89,19 +130,33 @@ namespace Wayfarer.Battle
             Idle(who, line);
             Show(who, line, new[] { new Choice { Label = label, Enabled = true, OnClick = onClick } });
             Shown = false;
+            Finishing = true;
         }
 
         /// The last choice goes to the bottom (the end of the turn); the rest stack from the top.
-        public void Show(Card who, string hintText, IReadOnlyList<Choice> choices)
+        public void Show(Card who, string hintText, IReadOnlyList<Choice> choices, int padFocus = -2)
         {
             Shown = true;
+            Finishing = false;
+            lastCard = who;
+            lastHint = hintText;
+            lastChoices = choices;
+            if (padFocus != -2) focus = padFocus;
+            if (focus >= choices.Count || focus >= 0 && !choices[focus].Enabled) focus = -1;
+            Render();
+        }
+
+        void Render()
+        {
+            var choices = lastChoices;
             Clear();
-            SetCard(who);
-            hint.text = hintText;
+            SetCard(lastCard);
+            hint.text = lastHint;
             for (int i = 0; i < choices.Count; i++)
             {
                 bool last = i == choices.Count - 1;
                 var c = choices[i];
+                if (i == focus) c.Lit = true;   // the d-pad is here
                 var sprite = !c.Enabled ? UiKit.Tab : c.Lit ? UiKit.TabLit : last ? UiKit.Button : UiKit.Tab;
                 var parent = last ? endSlot : list;
                 var b = UiKit.Box(parent, c.Label, sprite, new Vector2(0.5f, 1), new Vector2(0, ButtonH), Vector2.zero, new Vector2(0.5f, 1));

@@ -130,6 +130,11 @@ namespace Wayfarer.View
             var w = view.World;
             if (hud != null)
             {
+                var gp = Gamepad.current;
+                var kbNow = Keyboard.current;
+                if (gp != null && (gp.wasUpdatedThisFrame && (gp.leftStick.ReadValue().sqrMagnitude > 0.1f || gp.buttonSouth.isPressed || gp.buttonNorth.isPressed || gp.dpad.ReadValue() != Vector2.zero)))
+                    hud.ShowPadKeys(true);
+                else if (kbNow != null && kbNow.anyKey.wasPressedThisFrame) hud.ShowPadKeys(false);
                 hud.Tick(Time.deltaTime);
                 if (GameKeys()) { SetWalking(false, 1f); FadeBanner(); return; }   // talking or reading: no walking
             }
@@ -356,7 +361,8 @@ namespace Wayfarer.View
                 hud.TalkKey(move, act, back);
                 return true;
             }
-            bool menu = kb != null && (kb.tabKey.wasPressedThisFrame || kb.iKey.wasPressedThisFrame) || pad != null && pad.startButton.wasPressedThisFrame;
+            bool menu = kb != null && (kb.tabKey.wasPressedThisFrame || kb.iKey.wasPressedThisFrame) ||
+                        pad != null && (pad.startButton.wasPressedThisFrame || pad.buttonNorth.wasPressedThisFrame);   // triangle: the things
             bool journal = kb != null && kb.jKey.wasPressedThisFrame;
             bool map = kb != null && kb.mKey.wasPressedThisFrame || pad != null && pad.selectButton.wasPressedThisFrame;
             if (hud.MenuOpen)
@@ -364,6 +370,7 @@ namespace Wayfarer.View
                 bool left = kb != null && (kb.qKey.wasPressedThisFrame || kb.leftArrowKey.wasPressedThisFrame) || pad != null && pad.leftShoulder.wasPressedThisFrame;
                 bool right = kb != null && (kb.eKey.wasPressedThisFrame || kb.rightArrowKey.wasPressedThisFrame) || pad != null && pad.rightShoulder.wasPressedThisFrame;
                 if (back || menu) hud.CloseMenu();
+                else if (pad != null && hud.CurrentPage == ExploreHud.Page.Items && PadInMenu(pad)) { }
                 else if (journal) hud.ToggleMenu(ExploreHud.Page.Journal);
                 else if (map) hud.ToggleMenu(ExploreHud.Page.Map);
                 else if (left) hud.NextTab(-1);
@@ -376,6 +383,8 @@ namespace Wayfarer.View
             if (map) { hud.OpenMenu(ExploreHud.Page.Map); return true; }
             if (pad != null && pad.rightShoulder.wasPressedThisFrame) hud.Next(1);
             if (pad != null && pad.leftShoulder.wasPressedThisFrame) hud.Next(-1);
+            if (pad != null && pad.dpad.right.wasPressedThisFrame) hud.Next(1);
+            if (pad != null && pad.dpad.left.wasPressedThisFrame) hud.Next(-1);
             if (kb != null)
                 for (int i = 0; i < 8; i++)
                     if (kb[(UnityEngine.InputSystem.Key)((int)UnityEngine.InputSystem.Key.Digit1 + i)].wasPressedThisFrame && i < state.Inventory.Count)
@@ -383,7 +392,7 @@ namespace Wayfarer.View
                         hud.Selected = i;
                         hud.Refresh();
                     }
-            if (kb != null && kb.cKey.wasPressedThisFrame || pad != null && pad.buttonNorth.wasPressedThisFrame)
+            if (kb != null && kb.cKey.wasPressedThisFrame)
             {
                 var (made, text) = state.Craft(region);
                 if (made != null) hud.Selected = state.Inventory.IndexOf(made);
@@ -394,9 +403,29 @@ namespace Wayfarer.View
             return false;
         }
 
+        /// The gamepad on the items page: the d-pad over the bag, the cross uses the item (the menu
+        /// closes; at a barred passage it is tried on it), the square makes something. True if handled.
+        bool PadInMenu(Gamepad pad)
+        {
+            int dx = pad.dpad.right.wasPressedThisFrame ? 1 : pad.dpad.left.wasPressedThisFrame ? -1 : 0;
+            int dy = pad.dpad.down.wasPressedThisFrame ? 1 : pad.dpad.up.wasPressedThisFrame ? -1 : 0;
+            if (dx != 0 || dy != 0) { hud.PadMove(dx, dy); return true; }
+            if (pad.buttonWest.wasPressedThisFrame) { hud.PadCraft(); return true; }
+            if (pad.buttonSouth.wasPressedThisFrame && hud.Inspected != null)
+            {
+                hud.Selected = state.Inventory.IndexOf(hud.Inspected);
+                hud.CloseMenu();
+                hud.Refresh();
+                Interact(doorsOnly: true);
+                return true;
+            }
+            return false;
+        }
+
         /// The nearest thing in front of the hero: a person to talk to, a spot to search, a barred
-        /// door to use the selected item on (or a gate to open from its side).
-        void Interact()
+        /// door to use the selected item on (or a gate to open from its side). doorsOnly: just the
+        /// passage (an item chosen in the menu); with none near, say what is in hand.
+        void Interact(bool doorsOnly = false)
         {
             var w = view.World;
             var front = hero.position + hero.forward * 0.6f;
@@ -408,9 +437,9 @@ namespace Wayfarer.View
             float best = 1.5f;
             int npc = -1, spot = -1;
             Door door = null;
-            for (int i = 0; i < w.Npcs.Count; i++)
+            for (int i = 0; i < w.Npcs.Count && !doorsOnly; i++)
                 if (Dist(w.Npcs[i].Tile) < best) { best = Dist(w.Npcs[i].Tile); npc = i; spot = -1; door = null; }
-            for (int i = 0; i < w.Spots.Count; i++)
+            for (int i = 0; i < w.Spots.Count && !doorsOnly; i++)
                 if (Dist(w.Spots[i].Tile) < best) { best = Dist(w.Spots[i].Tile); spot = i; npc = -1; door = null; }
             foreach (var d in w.Doors)
                 if (state.Barred(d) && Dist(d.Tile) < best + 0.5f) { best = Dist(d.Tile) - 0.5f; door = d; npc = -1; spot = -1; }
@@ -424,7 +453,12 @@ namespace Wayfarer.View
                 hud.Refresh();
                 return;
             }
-            if (door == null) return;
+            if (door == null)
+            {
+                if (doorsOnly && hud.SelectedItem != null)
+                    hud.Say($"У руках: {state.ItemName(hud.SelectedItem)}. Підійдіть до перешкоди й натисніть хрестик.", 4f);
+                return;
+            }
             bool cleared;
             string text;
             if (!door.HasObstacle) (cleared, text) = state.OpenShortcut(door, region);

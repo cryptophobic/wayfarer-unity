@@ -9,6 +9,7 @@ namespace Wayfarer.View
     /// Perspective camera orbiting a point on the ground.
     /// Touch: one finger pans, two fingers pinch-zoom, pan and twist.
     /// Mouse/keyboard (editor): left drag pans, right drag rotates, wheel zooms, WASD pans, Q/E rotate.
+    /// Gamepad: the right stick turns (left / right) and zooms (up / down).
     [RequireComponent(typeof(Camera))]
     public sealed class MapCamera : MonoBehaviour
     {
@@ -116,6 +117,7 @@ namespace Wayfarer.View
             if (touches.Count >= 2) TwoFingers(touches[0], touches[1]);
             else if (touches.Count == 1 && follow == null) Pan(touches[0].screenPosition - touches[0].delta, touches[0].screenPosition);
             else MouseAndKeyboard();
+            Pad();
             if (follow != null)   // ease after the hero, so steps don't jolt the view
             {
                 target = Vector3.Lerp(target, follow.position, 1f - Mathf.Exp(-8f * Time.unscaledDeltaTime));
@@ -181,6 +183,16 @@ namespace Wayfarer.View
                 var rot = Quaternion.Euler(0f, yaw, 0f);
                 target += rot * new Vector3(move.x, 0f, move.y) * (keyPanSpeed * distance * Time.unscaledDeltaTime);
             }
+        }
+
+        void Pad()
+        {
+            var pad = Gamepad.current;
+            if (pad == null) return;
+            var s = pad.rightStick.ReadValue();
+            if (s.magnitude < 0.2f) return;
+            if (Mathf.Abs(s.x) > 0.2f) { yaw += s.x * 110f * Time.unscaledDeltaTime; manualTurnAt = Time.unscaledTime; }
+            if (Mathf.Abs(s.y) > 0.2f) Zoom(1f - s.y * 1.2f * Time.unscaledDeltaTime);
         }
 
         void Zoom(float factor) =>

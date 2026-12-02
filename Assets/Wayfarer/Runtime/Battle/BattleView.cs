@@ -122,6 +122,9 @@ namespace Wayfarer.Battle
         {
             Keys();
             engine?.Pump(LiveFailed);
+            var gp = Gamepad.current;
+            if (gp != null && gp.buttonNorth.wasPressedThisFrame) hud.ToggleLog();   // triangle: the course of the battle
+            if (gp != null && gp.buttonSouth.wasPressedThisFrame && controls != null && controls.Finishing) controls.PadPress();
             bool myTurn = HeroTurn && anim == null && CurrentFrame == Record.Frames - 1 && !engine.Busy;
             if (myTurn)
             {
@@ -470,6 +473,104 @@ namespace Wayfarer.Battle
             if (options.Length == 1 && options[0].x < 0 && options[0].target == me) { Act(options[0]); return; }   // on oneself: at once
             aiming = aiming == ability ? null : ability;
             ShowTurn();
+            if (aiming != null && padUsed)   // the gamepad: the cursor on the first target, the cross confirms
+            {
+                controls.DropFocus();
+                var first = aims.Keys.OrderBy(c => (c - HeroCell()).sqrMagnitude).FirstOrDefault();
+                if (aims.Count > 0) { cursor = first; cursorOn = true; }
+            }
+        }
+
+        /// A target chosen: for a spell that can be tied to an ally's turn (Kael's wave), first
+        /// ask when it should fall; else at once.
+        void Confirm(ActionJson a)
+        {
+            var tied = legal.Where(x => x.kind == "use" && x.ability == a.ability && x.ally >= 0 &&
+                                        x.x == a.x && x.y == a.y && x.target == a.target).ToArray();
+            if (tied.Length == 0) { Act(a); return; }
+            var s = Record.Frame(Record.Frames - 1);
+            var choices = new List<HeroControls.Choice>
+            {
+                new() { Label = "Щойно буде готово", Enabled = true, OnClick = () => Act(a) },
+            };
+            foreach (var t in tied)
+            {
+                var x = t;
+                choices.Add(new HeroControls.Choice { Label = $"Після ходу: {BattleText.Name(Record, t.ally)}", Enabled = true, OnClick = () => Act(x) });
+            }
+            choices.Add(new HeroControls.Choice { Label = "Назад", Enabled = true, OnClick = () => { aiming = null; ShowTurn(); } });
+            ClearMarks();
+            marks.Add(CellQuad(a.x >= 0 ? new Vector2Int(a.x, a.y) : cursor, targetMat, 0.05f, 0.88f));
+            controls.Show(CardOf(s.active, s), $"{Capital(Record.Ability(a.ability)?.uk ?? a.ability)}: коли їй упасти?", choices, padUsed ? 0 : -1);
+            choosingWhen = true;
+        }
+
+        bool choosingWhen;    // the left column asks when the spell falls; the board waits
+        bool padUsed;         // the gamepad was the last thing touched
+        bool cursorOn;        // the gamepad's cursor is on the board
+        Vector2Int cursor;
+        float stickWait;
+
+        Vector2Int HeroCell()
+        {
+            var s = Record.Frame(Record.Frames - 1);
+            var me = Array.Find(s.units, u => u.id == s.active);
+            return me != null ? new Vector2Int(me.x, me.y) : Vector2Int.zero;
+        }
+
+        /// The gamepad on a hero's turn: up / down through the buttons, left / right through the
+        /// targets, the left stick moves a cursor over the board, the cross confirms, the circle
+        /// goes back. Returns the cell the cursor offers (null: none) and whether the cross was pressed.
+        (Vector2Int? cell, bool press) PadInput()
+        {
+            var pad = Gamepad.current;
+            if (pad == null) return (null, false);
+            bool any = pad.dpad.ReadValue() != Vector2.zero || pad.leftStick.ReadValue().sqrMagnitude > 0.25f ||
+                       pad.buttonSouth.wasPressedThisFrame || pad.buttonEast.wasPressedThisFrame;
+            if (any) padUsed = true;
+            if (!padUsed) return (null, false);
+
+            if (pad.buttonEast.wasPressedThisFrame)
+            {
+                if (choosingWhen || aiming != null) { choosingWhen = false; aiming = null; ShowTurn(); }
+                else controls.DropFocus();
+                return (null, false);
+            }
+            if (pad.dpad.up.wasPressedThisFrame) { controls.PadMove(-1); cursorOn = false; }
+            if (pad.dpad.down.wasPressedThisFrame) { controls.PadMove(1); cursorOn = false; }
+            if (choosingWhen) return (null, false);
+            if (pad.buttonSouth.wasPressedThisFrame && controls.PadFocus) { controls.PadPress(); return (null, false); }
+
+            // left / right: the next target of the chosen ability
+            int lr = pad.dpad.right.wasPressedThisFrame ? 1 : pad.dpad.left.wasPressedThisFrame ? -1 : 0;
+            if (lr != 0 && aiming != null && aims.Count > 0)
+            {
+                var list = aims.Keys.OrderBy(c => c.x).ThenBy(c => c.y).ToList();
+                int i = cursorOn ? list.IndexOf(cursor) : -1;
+                cursor = list[((i < 0 ? 0 : i + lr) % list.Count + list.Count) % list.Count];
+                cursorOn = true;
+                controls.DropFocus();
+            }
+
+            // the stick: a step of the cursor in the direction it is pushed, as the camera looks
+            var s = pad.leftStick.ReadValue();
+            stickWait -= Time.deltaTime;
+            if (s.magnitude < 0.5f) stickWait = 0f;
+            else if (stickWait <= 0f)
+            {
+                if (!cursorOn) { cursor = HeroCell(); cursorOn = true; }
+                controls.DropFocus();
+                var cam = ArenaCamera;
+                var dir = Quaternion.Euler(0f, cam != null ? cam.transform.eulerAngles.y : 0f, 0f) * new Vector3(s.x, 0f, s.y);
+                dir.Normalize();
+                int dx = Mathf.Abs(dir.x) > 0.38f ? (int)Mathf.Sign(dir.x) : 0;
+                int dy = Mathf.Abs(dir.z) > 0.38f ? -(int)Mathf.Sign(dir.z) : 0;   // board rows run south
+                cursor = new Vector2Int(Mathf.Clamp(cursor.x + dx, 0, Record.Width - 1), Mathf.Clamp(cursor.y + dy, 0, Record.Height - 1));
+                stickWait = 0.17f;
+            }
+            if (!cursorOn) return (null, false);
+            bool ok = aiming == null ? walks.ContainsKey(cursor) : aims.ContainsKey(cursor);
+            return (cursor, pad.buttonSouth.wasPressedThisFrame && ok);
         }
 
         void Act(ActionJson a)
@@ -486,6 +587,8 @@ namespace Wayfarer.Battle
 
         void EndTurnUi()
         {
+            choosingWhen = false;
+            cursorOn = false;
             controls?.Hide();
             idleShown = int.MinValue;   // the column shows whoever moves next
             aiming = null;
@@ -555,21 +658,39 @@ namespace Wayfarer.Battle
         {
             var mouse = Mouse.current;
             var kb = Keyboard.current;
-            if (aiming != null && (kb != null && kb.escapeKey.wasPressedThisFrame || mouse != null && mouse.rightButton.wasPressedThisFrame))
+            if ((aiming != null || choosingWhen) && (kb != null && kb.escapeKey.wasPressedThisFrame || mouse != null && mouse.rightButton.wasPressedThisFrame))
             {
                 aiming = null;
+                choosingWhen = false;
                 ShowTurn();
                 return;
             }
-            if (mouse == null || Camera.main == null) return;
-            bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
-            Vector2Int? cell = null;
-            var ray = Camera.main.ScreenPointToRay(mouse.position.ReadValue());
-            if (!overUi && new Plane(Vector3.up, Vector3.zero).Raycast(ray, out float d))
+            if (mouse != null && (mouse.delta.ReadValue().sqrMagnitude > 4f || mouse.leftButton.wasPressedThisFrame))
             {
-                var p = ray.GetPoint(d);
-                var c = new Vector2Int(Mathf.FloorToInt(p.x), Record.Height - 1 - Mathf.FloorToInt(p.z));
-                if (aiming == null ? walks.ContainsKey(c) : aims.ContainsKey(c)) cell = c;
+                if (padUsed) { padUsed = false; cursorOn = false; controls.DropFocus(); }
+            }
+            var (padCell, padPress) = PadInput();
+            if (choosingWhen) { if (hoverMark != null) hoverMark.SetActive(false); return; }
+            Vector2Int? cell = null;
+            bool press = false;
+            bool valid = false;
+            if (padUsed)
+            {
+                cell = padCell;
+                press = padPress;
+                valid = cell != null && (aiming == null ? walks.ContainsKey(cell.Value) : aims.ContainsKey(cell.Value));
+            }
+            else if (mouse != null && Camera.main != null)
+            {
+                bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
+                var ray = Camera.main.ScreenPointToRay(mouse.position.ReadValue());
+                if (!overUi && new Plane(Vector3.up, Vector3.zero).Raycast(ray, out float d))
+                {
+                    var p = ray.GetPoint(d);
+                    var c = new Vector2Int(Mathf.FloorToInt(p.x), Record.Height - 1 - Mathf.FloorToInt(p.z));
+                    if (aiming == null ? walks.ContainsKey(c) : aims.ContainsKey(c)) { cell = c; valid = true; }
+                }
+                press = mouse.leftButton.wasPressedThisFrame;
             }
             if (hoverMark == null || !hoverMark.activeSelf && cell != null && hoverMark.transform.parent != root)
             {
@@ -579,9 +700,11 @@ namespace Wayfarer.Battle
             hoverMark.SetActive(cell != null);
             if (cell == null) return;
             hoverMark.transform.position = Record.CellCenter(cell.Value.x, cell.Value.y, 0.06f);
-            if (!mouse.leftButton.wasPressedThisFrame) return;
+            // the gamepad's cursor may stand where nothing can be done: dimmer then
+            hoverMark.transform.localScale = Vector3.one * (valid ? 0.96f : 0.6f);
+            if (!press || !valid) return;
             if (aiming == null) Walk(walks[cell.Value]);
-            else Act(aims[cell.Value]);
+            else Confirm(aims[cell.Value]);
         }
 
         static string Capital(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpper(s[0]) + s.Substring(1);
