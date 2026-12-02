@@ -93,6 +93,7 @@ namespace Wayfarer.View
             UpdateFog();
 
             if (mapCamera == null && Camera.main != null) mapCamera = Camera.main.GetComponent<MapCamera>();
+            Mood()?.EnterBiome(w.Regions.Find(x => x.Id == (region >= 0 ? region : w.StartRegion))?.Biome);
             if (mapCamera != null) mapCamera.FollowTarget(hero, 14f);
         }
 
@@ -174,6 +175,7 @@ namespace Wayfarer.View
                     region = r;
                     state?.Visit(r);
                     if (state != null) Autosave();
+                    Mood()?.EnterBiome(w.Regions.Find(x => x.Id == r)?.Biome);
                     UpdateFog();
                     var name = w.Regions.Find(x => x.Id == r)?.NameUk;
                     if (!string.IsNullOrEmpty(name)) ShowBanner(name);
@@ -186,6 +188,15 @@ namespace Wayfarer.View
                 var g = encounters.Touching(hero.position, r => state.Visited.Contains(r));
                 if (g != null) Fight(g);
             }
+        }
+
+        MoodLook mood;
+
+        /// The moods of places (on the world's object; added if a scene has none yet).
+        MoodLook Mood()
+        {
+            if (mood == null && view != null && !view.TryGetComponent(out mood)) mood = view.gameObject.AddComponent<MoodLook>();
+            return mood;
         }
 
         // ---------- battles (temporary, for the demo) ----------

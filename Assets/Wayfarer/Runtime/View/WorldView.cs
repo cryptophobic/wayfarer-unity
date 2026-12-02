@@ -256,6 +256,12 @@ namespace Wayfarer.View
             CollectDocuments();
             if (people == null)   // the same asset the battle uses, so a new scene needs no wiring
                 people = UnityEditor.AssetDatabase.LoadAssetAtPath<Battle.UnitModels>("Assets/Wayfarer/Animation/UnitModels.asset");
+            // the moods of places sit next to the world, saved with the scene so they can be tuned
+            if (!Application.isPlaying && GetComponent<MoodLook>() == null)
+                UnityEditor.EditorApplication.delayCall += () =>
+                {
+                    if (this != null && GetComponent<MoodLook>() == null) UnityEditor.Undo.AddComponent<MoodLook>(gameObject);
+                };
 #endif
             if (Application.isPlaying && World != null) dirty = true;   // rebuild on the next Update
         }
