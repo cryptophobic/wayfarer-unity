@@ -55,6 +55,38 @@ namespace Wayfarer.Battle
             public Tint(string material, Color color) { this.material = material; this.color = color; }
         }
 
+        /// The body of the KayKit people (all of them, in the world and in battle): doll-like, slimmer.
+        [Serializable]
+        public sealed class DollShape
+        {
+            [Tooltip("Менять пропорции людей (выключено — как в KayKit)")]
+            public bool on = true;
+            [Tooltip("Размер головы: 1 — как в KayKit")]
+            [Range(0.4f, 1.2f)] public float head = 0.64f;
+            [Header("Тулуб")]
+            [Range(0.6f, 1.6f)] public float torsoLength = 1.2f;
+            [Tooltip("Толщина: меньше 1 — стройнее")]
+            [Range(0.4f, 1.3f)] public float torsoThickness = 0.74f;
+            [Header("Руки")]
+            [Range(0.6f, 2f)] public float armLength = 1.4f;
+            [Range(0.4f, 1.3f)] public float armThickness = 0.72f;
+            [Tooltip("Кисти (оружие в руках своего размера не меняет)")]
+            [Range(0.4f, 1.3f)] public float hands = 0.85f;
+            [Header("Ноги")]
+            [Range(0.6f, 2.4f)] public float legLength = 1.7f;
+            [Range(0.4f, 1.3f)] public float legThickness = 0.72f;
+            [Range(0.4f, 1.3f)] public float feet = 0.85f;
+        }
+
+        [Header("Пропорции людей")]
+        public DollShape doll = new();
+
+        /// The shape in use (the loaded asset's), read every frame by Proportions.
+        public static DollShape Doll => active != null && active.doll != null ? active.doll : fallback;
+        static UnitModels active;
+        static readonly DollShape fallback = new();
+        void OnEnable() => active = this;
+
         public List<Entry> entries = new();
 
         public Entry For(string kind) => entries.Find(e => e.kind == kind && e.model != null);
@@ -85,6 +117,8 @@ namespace Wayfarer.Battle
             foreach (var r in model.GetComponentsInChildren<Renderer>(true))
                 if (Array.IndexOf(e.hide, r.name) >= 0) r.gameObject.SetActive(false);
             if (e.swatches.Length > 0) Repaint(model, e);
+            var shape = Proportions.Fit(model);
+            if (shape != null) height += shape.ExtraHeight * model.localScale.y;
 
             if (e.colors.Length > 0)
             {
