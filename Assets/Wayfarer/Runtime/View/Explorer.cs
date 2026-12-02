@@ -371,6 +371,8 @@ namespace Wayfarer.View
                 bool right = kb != null && (kb.eKey.wasPressedThisFrame || kb.rightArrowKey.wasPressedThisFrame) || pad != null && pad.rightShoulder.wasPressedThisFrame;
                 if (back || menu) hud.CloseMenu();
                 else if (pad != null && hud.CurrentPage == ExploreHud.Page.Items && PadInMenu(pad)) { }
+                else if (pad != null && hud.CurrentPage == ExploreHud.Page.Party && PadParty(pad)) { }
+                else if (kb != null && kb.cKey.wasPressedThisFrame && hud.CurrentPage == ExploreHud.Page.Items) hud.PadCraft();
                 else if (journal) hud.ToggleMenu(ExploreHud.Page.Journal);
                 else if (map) hud.ToggleMenu(ExploreHud.Page.Map);
                 else if (left) hud.NextTab(-1);
@@ -392,15 +394,19 @@ namespace Wayfarer.View
                         hud.Selected = i;
                         hud.Refresh();
                     }
-            if (kb != null && kb.cKey.wasPressedThisFrame)
-            {
-                var (made, text) = state.Craft(region);
-                if (made != null) hud.Selected = state.Inventory.IndexOf(made);
-                hud.Refresh();
-                hud.Say(text);
-            }
+            // the item in hand on whatever passage is near (square, or F)
+            if (kb != null && kb.fKey.wasPressedThisFrame || pad != null && pad.buttonWest.wasPressedThisFrame) Interact(doorsOnly: true);
             if (act) Interact();
             return false;
+        }
+
+        bool PadParty(Gamepad pad)
+        {
+            int dx = pad.dpad.right.wasPressedThisFrame ? 1 : pad.dpad.left.wasPressedThisFrame ? -1 : 0;
+            int dy = pad.dpad.down.wasPressedThisFrame ? 1 : pad.dpad.up.wasPressedThisFrame ? -1 : 0;
+            if (dx == 0 && dy == 0) return false;
+            hud.PadParty(dx, dy);
+            return true;
         }
 
         /// The gamepad on the items page: the d-pad over the bag, the cross uses the item (the menu

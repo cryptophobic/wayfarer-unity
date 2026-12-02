@@ -505,7 +505,23 @@ namespace Wayfarer.Battle
             choosingWhen = true;
         }
 
-        bool choosingWhen;    // the left column asks when the spell falls; the board waits
+        /// The circle with nothing begun: "end the turn?", yes on the cross, the circle again backs out.
+        void AskEndTurn()
+        {
+            var end = Array.Find(legal, a => a.kind == "end");
+            if (end == null) return;
+            var s = Record.Frame(Record.Frames - 1);
+            ClearMarks();
+            cursorOn = false;
+            controls.Show(CardOf(s.active, s), "Закінчити хід?", new List<HeroControls.Choice>
+            {
+                new() { Label = "Ні, ще походити", Enabled = true, OnClick = () => { choosingWhen = false; ShowTurn(); } },
+                new() { Label = "Так, закінчити", Enabled = true, OnClick = () => Act(end) },   // at the bottom, where the end of the turn is
+            }, 1);
+            choosingWhen = true;
+        }
+
+        bool choosingWhen;    // the left column asks something (when the spell falls, end the turn?); the board waits
         bool padUsed;         // the gamepad was the last thing touched
         bool cursorOn;        // the gamepad's cursor is on the board
         Vector2Int cursor;
@@ -530,16 +546,17 @@ namespace Wayfarer.Battle
             if (any) padUsed = true;
             if (!padUsed) return (null, false);
 
+            // the circle: back out of what was begun; with nothing begun, end the turn (asked first)
             if (pad.buttonEast.wasPressedThisFrame)
             {
                 if (choosingWhen || aiming != null) { choosingWhen = false; aiming = null; ShowTurn(); }
-                else controls.DropFocus();
+                else AskEndTurn();
                 return (null, false);
             }
             if (pad.dpad.up.wasPressedThisFrame) { controls.PadMove(-1); cursorOn = false; }
             if (pad.dpad.down.wasPressedThisFrame) { controls.PadMove(1); cursorOn = false; }
-            if (choosingWhen) return (null, false);
             if (pad.buttonSouth.wasPressedThisFrame && controls.PadFocus) { controls.PadPress(); return (null, false); }
+            if (choosingWhen) return (null, false);
 
             // left / right: the next target of the chosen ability
             int lr = pad.dpad.right.wasPressedThisFrame ? 1 : pad.dpad.left.wasPressedThisFrame ? -1 : 0;

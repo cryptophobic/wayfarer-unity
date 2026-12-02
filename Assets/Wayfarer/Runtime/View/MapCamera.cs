@@ -9,7 +9,7 @@ namespace Wayfarer.View
     /// Perspective camera orbiting a point on the ground.
     /// Touch: one finger pans, two fingers pinch-zoom, pan and twist.
     /// Mouse/keyboard (editor): left drag pans, right drag rotates, wheel zooms, WASD pans, Q/E rotate.
-    /// Gamepad: the right stick turns (left / right) and zooms (up / down).
+    /// Gamepad: the right stick turns (left / right) and tilts (up / down); the distance stays.
     [RequireComponent(typeof(Camera))]
     public sealed class MapCamera : MonoBehaviour
     {
@@ -192,7 +192,7 @@ namespace Wayfarer.View
             var s = pad.rightStick.ReadValue();
             if (s.magnitude < 0.2f) return;
             if (Mathf.Abs(s.x) > 0.2f) { yaw += s.x * 110f * Time.unscaledDeltaTime; manualTurnAt = Time.unscaledTime; }
-            if (Mathf.Abs(s.y) > 0.2f) Zoom(1f - s.y * 1.2f * Time.unscaledDeltaTime);
+            if (Mathf.Abs(s.y) > 0.2f) pitch = Mathf.Clamp(pitch - s.y * 60f * Time.unscaledDeltaTime, pitchRange.x, pitchRange.y);
         }
 
         void Zoom(float factor) =>

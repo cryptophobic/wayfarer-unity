@@ -30,8 +30,8 @@ namespace Wayfarer.View
         readonly bool en;
 
         readonly RectTransform canvas;
-        readonly Image[] hotSlots = new Image[8];
-        readonly Image[] hotIcons = new Image[8];
+        readonly Image handSlot, handIcon;
+        readonly TextMeshProUGUI handName, handCount;
         readonly GameObject messagePanel, talkPanel, menuPanel;
         readonly TextMeshProUGUI message, talkTitle, talkBody;
         readonly RectTransform talkTopics, talkLine, menuBody;
@@ -72,26 +72,25 @@ namespace Wayfarer.View
             scaler.matchWidthOrHeight = 0.5f;
             canvas = (RectTransform)canvasGo.transform;
 
-            // the hotbar: the first eight items, numbered, top left
-            var bar = UiKit.Box(canvas, "Hotbar", UiKit.Panel, new Vector2(0, 1), new Vector2(8 * 92 + 28, 120), new Vector2(24, -24));
-            for (int i = 0; i < 8; i++)
-            {
-                hotSlots[i] = UiKit.Box(bar.transform, $"Slot {i + 1}", UiKit.Slot, new Vector2(0, 1), new Vector2(84, 84),
-                                        new Vector2(16 + i * 92, -18));
-                int index = i;
-                UiKit.Clickable(hotSlots[i], () => { if (index < state.Inventory.Count) { Selected = index; Refresh(); } });
-                hotIcons[i] = UiKit.Icon(hotSlots[i].transform, null, new Vector4(8, 8, 8, 8));
-                var n = UiKit.Text(hotSlots[i].transform, "Key", 18, UiKit.Cream * 0.85f);
-                UiKit.Fill(n.rectTransform, new Vector4(6, 0, 0, 2));
-                n.text = (i + 1).ToString();
-            }
+            // in hand: one slot with the item, its name beside it, and which of how many
+            var bar = UiKit.Box(canvas, "In hand", UiKit.Panel, new Vector2(0, 1), new Vector2(420, 120), new Vector2(24, -24));
+            handSlot = UiKit.Box(bar.transform, "Slot", UiKit.SlotLit, new Vector2(0, 1), new Vector2(84, 84), new Vector2(18, -18));
+            UiKit.Clickable(handSlot, () => Next(1));
+            handIcon = UiKit.Icon(handSlot.transform, null, new Vector4(8, 8, 8, 8));
+            handName = UiKit.Text(bar.transform, "Name", 26, UiKit.Gold, TextAlignmentOptions.MidlineLeft, bold: true);
+            UiKit.Fill(handName.rectTransform, new Vector4(118, 44, 18, 18));
+            handName.textWrappingMode = TextWrappingModes.NoWrap;
+            handName.overflowMode = TextOverflowModes.Truncate;
+            handCount = UiKit.Text(bar.transform, "Count", 19, UiKit.Stone, TextAlignmentOptions.MidlineLeft);
+            UiKit.Fill(handCount.rectTransform, new Vector4(118, 16, 18, 66));
             var keys = UiKit.Box(canvas, "Keys", UiKit.Tab, new Vector2(0, 1), new Vector2(1180, 46), new Vector2(24, -150));
             keysPlate = keys.gameObject;
+            keysPlate.SetActive(false);   // no key help on the screen while exploring
             var hint = UiKit.Text(keys.transform, "Text", 21, UiKit.Cream, TextAlignmentOptions.MidlineLeft);
             UiKit.Fill(hint.rectTransform, new Vector4(18, 0, 12, 0));
             keysText = hint;
-            hint.text = en ? "Space: search / talk / use     Tab: menu     M: map     J: journal     C: make     1-8: item"
-                           : "Space — обшукати / говорити / застосувати     Tab — меню     M — мапа     J — щоденник     C — зробити     1-8 — предмет";
+            hint.text = en ? "Space: search / talk     F: use the item     1-8: item     Tab: menu (make things there)     M: map     J: journal"
+                           : "Space — обшукати / говорити     F — застосувати предмет     1-8 — предмет     Tab — меню (там і зробити)     M — мапа     J — щоденник";
             keyboardKeys = hint.text;
 
             // a message, bottom middle
@@ -162,13 +161,12 @@ namespace Wayfarer.View
         {
             var inv = state.Inventory;
             Selected = inv.Count == 0 ? 0 : Mathf.Clamp(Selected, 0, inv.Count - 1);
-            for (int i = 0; i < 8; i++)
-            {
-                bool has = i < inv.Count;
-                hotSlots[i].sprite = has && i == Selected ? UiKit.SlotLit : UiKit.Slot;
-                hotIcons[i].sprite = has ? itemIcon(inv[i]) : null;
-                hotIcons[i].enabled = has && hotIcons[i].sprite != null;
-            }
+            bool has = inv.Count > 0;
+            handSlot.sprite = has ? UiKit.SlotLit : UiKit.Slot;
+            handIcon.sprite = has ? itemIcon(inv[Selected]) : null;
+            handIcon.enabled = handIcon.sprite != null;
+            handName.text = has ? Capital(state.ItemName(inv[Selected])) : (en ? "empty-handed" : "порожні руки");
+            handCount.text = inv.Count > 1 ? $"{Selected + 1} / {inv.Count}" : "";
             if (MenuOpen) ShowPage(page);
         }
 
@@ -271,7 +269,6 @@ namespace Wayfarer.View
         public void CloseMenu()
         {
             menuPanel.SetActive(false);
-            keysPlate.SetActive(true);
         }
 
         public void ToggleMenu(Page p)
@@ -281,6 +278,19 @@ namespace Wayfarer.View
         }
 
         public Page CurrentPage => page;
+
+        /// The d-pad on the party page: up / down another hero, left / right another ability.
+        public void PadParty(int dx, int dy)
+        {
+            if (page != Page.Party || party?.heroes == null || party.heroes.Length == 0) return;
+            if (dy != 0) { hero = (hero + dy + party.heroes.Length) % party.heroes.Length; ability = 0; }
+            if (dx != 0)
+            {
+                int n = party.heroes[Mathf.Clamp(hero, 0, party.heroes.Length - 1)].abilities.Length;
+                if (n > 0) ability = (ability + dx + n) % n;
+            }
+            ShowPage(Page.Party);
+        }
 
         /// The d-pad on the items page: the highlight over the bag (six to a row).
         public void PadMove(int dx, int dy)
@@ -325,8 +335,8 @@ namespace Wayfarer.View
             if (pad == padKeys) return;
             padKeys = pad;
             keysText.text = pad
-                ? (en ? "Cross: search / talk / use     Triangle: things     Select: map     Left stick: walk     Right stick: camera"
-                      : "Хрестик — обшукати / говорити / застосувати     Трикутник — речі     Select — мапа     Лівий стік — йти     Правий — камера")
+                ? (en ? "Cross: search / talk     Square: use the item     D-pad: another item     Triangle: menu     Right stick: camera"
+                      : "Хрестик — обшукати / говорити     Квадрат — застосувати     Хрестовина — інший предмет     Трикутник — меню     Правий стік — камера")
                 : keyboardKeys;
         }
 
