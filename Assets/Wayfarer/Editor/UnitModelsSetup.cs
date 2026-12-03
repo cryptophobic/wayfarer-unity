@@ -382,6 +382,9 @@ namespace Wayfarer.Editor
             (Wayfarer.View.PropKind.Rock, new[] { "Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3" }, 0.8f, 0.4f, 1),
             (Wayfarer.View.PropKind.Rubble, new[] { "Pebble_Round_1", "Pebble_Round_2", "Pebble_Round_3", "Pebble_Square_1", "Pebble_Square_2" }, 0.2f, 0.4f, 3),
             (Wayfarer.View.PropKind.Boulder, new[] { "Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3" }, 0.9f, 0.15f, 1),
+            (Wayfarer.View.PropKind.Grass, new[] { "Grass_Common_Short", "Grass_Common_Tall", "Grass_Wispy_Short", "Grass_Wispy_Tall" }, 0.35f, 0.35f, 1),
+            (Wayfarer.View.PropKind.Flowers, new[] { "Flower_3_Group", "Flower_4_Group", "Clover_1", "Clover_2" }, 0.3f, 0.3f, 1),
+            (Wayfarer.View.PropKind.Mushrooms, new[] { "Mushroom_Common", "Mushroom_Common", "Mushroom_Laetiporus" }, 0.18f, 0.3f, 2),
         };
 
         /// The nature kit: made once, then only empty sets are filled (Inspector edits stay).

@@ -7,7 +7,7 @@ namespace Wayfarer.View
 {
     /// What a tile becomes instead of a box. House and Tower are built per building (a group of
     /// tiles), the rest per tile.
-    public enum PropKind { None, Tree, Pine, DeadTree, Bush, Rock, Rubble, Fence, StoneWall, House, Tower, Pebbles, Reeds, Boulder }
+    public enum PropKind { None, Tree, Pine, DeadTree, Bush, Rock, Rubble, Fence, StoneWall, House, Tower, Pebbles, Reeds, Boulder, Grass, Flowers, Mushrooms }
 
     /// Colours of the procedural props; WorldView fills it from its Inspector fields.
     public struct PropPalette

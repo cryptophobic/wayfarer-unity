@@ -889,11 +889,15 @@ namespace Wayfarer.Battle
             var w = new WorldData { Width = r.Width, Height = r.Height };   // the mesher needs only the size
             // blockers are boulders (as on the world map) on stony ground; grass varies a little per
             // cell (quantized: the atlas holds 4096 colours)
-            float Top(int x, int y) => r.IsBlocked(x, y) ? 0.03f : 0f;
+            // a boulder model lies on the grass itself; the drawn ones stand on a stony tile
+            bool stony = Nature == null || !Nature.Has(View.PropKind.Boulder);
+            float Top(int x, int y) => stony && r.IsBlocked(x, y) ? 0.03f : 0f;
             Color32 Col(int x, int y)
             {
                 float n = Mathf.Round(Hash(x, y, 0) * 8f) / 8f * 2f - 1f;
-                if (r.IsBlocked(x, y)) return Tint(rockColor * 0.82f, n * 0.08f);
+                if (r.IsBlocked(x, y))
+                    return stony ? Tint(rockColor * 0.82f, n * 0.08f)
+                                 : Tint(Color.Lerp(Mute(fieldGrass), new Color(0.3f, 0.26f, 0.2f), 0.35f), n * 0.06f);   // trodden earth
                 return Tint(Mute(fieldGrass), n * grassVariation);
             }
             var atlas = new ColorAtlas();
@@ -967,11 +971,48 @@ namespace Wayfarer.Battle
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = mat;
             }
+            if (kit != null) ScatterGround(kit, pond);
             if (pond.HasValue)
             {
                 var water = Primitive(PrimitiveType.Cylinder, "Pond", root, pond.Value + Vector3.up * 0.005f, new Vector3(10f, 0.005f, 8f),
                                       Own(MakeTransparent(new Color(0.22f, 0.52f, 0.72f, 0.75f))));
                 water.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            }
+        }
+
+        [Tooltip("Сколько травы, цветов и грибов вокруг поля (0 — нет).")]
+        [Range(0f, 3f)] [SerializeField] float groundCover = 1f;
+
+        /// Tufts of grass, clover and flowers (mushrooms in a forest) on the ground round the board.
+        void ScatterGround(View.NatureKit kit, Vector3? pond)
+        {
+            if (groundCover <= 0f) return;
+            var r = Record;
+            var rng = new System.Random(r.Doc.seed * 31 + index + 7);
+            float R() => (float)rng.NextDouble();
+            // per biome: how thick, and the shares of flowers and mushrooms (the rest is grass)
+            var (thick, flowers, mushrooms) = biome switch
+            {
+                "meadow" or "village" => (1.4f, 0.3f, 0f),
+                "lake" => (1.4f, 0.2f, 0f),
+                "forest" => (0.9f, 0.08f, 0.12f),
+                "swamp" => (1.2f, 0.03f, 0.1f),
+                "hills" => (0.8f, 0.1f, 0f),
+                _ => (0.4f, 0.03f, 0f),   // ruins, the tower: a few weeds between the stones
+            };
+            var holder = new GameObject("Ground cover").transform;
+            holder.SetParent(root, false);
+            const int ring = 12;
+            int n = Mathf.RoundToInt((r.Width + 2 * ring) * (r.Height + 2 * ring) * thick * groundCover);
+            for (int i = 0; i < n; i++)
+            {
+                var at = new Vector3(-ring + R() * (r.Width + 2 * ring), 0f, -ring + R() * (r.Height + 2 * ring));
+                // the board stays clear (its cells must read), and so does a little margin round it
+                if (at.x > -0.6f && at.x < r.Width + 0.6f && at.z > -0.6f && at.z < r.Height + 0.6f) continue;
+                if (pond.HasValue && Vector3.Distance(at, pond.Value) < 5.5f) continue;
+                float pick = R();
+                var kind = pick < mushrooms ? View.PropKind.Mushrooms : pick < mushrooms + flowers ? View.PropKind.Flowers : View.PropKind.Grass;
+                kit.Place(kind, at, rng.Next(), holder);
             }
         }
 
