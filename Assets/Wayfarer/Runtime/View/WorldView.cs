@@ -37,6 +37,11 @@ namespace Wayfarer.View
         [Tooltip("Деревья, камни, заборы, дома, башня и вода моделями. Выключи — вернутся кубики.")]
         [SerializeField] bool plantModels = true;
 
+        [Tooltip("Деревья, кусты и камни — модели Quaternius, как в бою (снять — нарисованные кодом, цвета ниже).")]
+        [SerializeField] bool natureModels = true;
+        [Tooltip("Размер деревьев, кустов и камней-моделей на карте (как размер жителей: мир мельче боя).")]
+        [Range(0.2f, 1.5f)] [SerializeField] float natureScale = 0.65f;
+
         [Header("Деревья и кусты")]
         [Tooltip("Цвет земли под деревьями.")]
         [SerializeField] Color forestFloor = new(0.27f, 0.45f, 0.22f);
@@ -96,7 +101,13 @@ namespace Wayfarer.View
         [Tooltip("Насколько дорога «тянется» к соседним клеткам: больше — шире и связнее на диагоналях.")]
         [Range(0f, 0.3f)] [SerializeField] float roadPull = 0.06f;
         [Tooltip("Неровность границы: 0 — гладкие дуги, больше — рваный, «рукотворный» край.")]
-        [Range(0f, 0.6f)] [SerializeField] float groundRagged = 0.12f;
+        [Range(0f, 0.8f)] [SerializeField] float borderRagged = 0.35f;
+        [Tooltip("Ширина мягкого перехода между видами земли (0 — резкий край).")]
+        [Range(0f, 0.3f)] [SerializeField] float borderFeather = 0.08f;
+        [Tooltip("Оттенки соседних клеток (склоны, трава) перетекают друг в друга, а не идут квадратами.")]
+        [SerializeField] bool blendShades = true;
+        [Tooltip("Склоны освещены плавно, без граней-«квадратов».")]
+        [SerializeField] bool smoothSlopes = true;
         [Tooltip("Насколько скруглены границы: 0.3 — почти квадраты, 0.6 — плавные изгибы, 0.8 — мягкие пятна (узкие полоски могут пропадать).")]
         [Range(0.3f, 0.8f)] [SerializeField] float groundSoftness = 0.6f;
         [Tooltip("Берег не ступенькой, а пологим спуском в воду: линия воды идёт наискосок через углы клеток.")]
@@ -554,6 +565,7 @@ namespace Wayfarer.View
             }
 
             var atlas = new ColorAtlas();
+            TerrainMesher.smoothSlopes = smoothSlopes;
             var mat = Own(MakeMaterial(Color.white));
             // rounded borders between kinds of ground: a painted texture instead of a colour per tile
             Texture2D groundTex = null;
@@ -561,9 +573,10 @@ namespace Wayfarer.View
             if (smoothGround && coloring == Coloring.Materials)
             {
                 int dirtId = w.MaterialId("dirt");
-                groundTex = Own(GroundPainter.Paint(w, Col, Offset, m => m == dirtId ? roadPull : 0f, groundRagged, groundSoftness, w.Seed,
+                groundTex = Own(GroundPainter.Paint(w, Col, Offset, m => m == dirtId ? roadPull : 0f, borderRagged, groundSoftness, w.Seed,
                                                     (x, y) => Beach(x, y) && model[w.Tiles[w.Index(x, y)]] == PropKind.None ? sandId : w.Tiles[w.Index(x, y)],
-                                                    m => smoothBed && m == water));   // the lake bed shades from shallow to deep
+                                                    m => blendShades || smoothBed && m == water,   // the lake bed shades from shallow to deep
+                                                    borderFeather));
                 topUV = p => new Vector2(p.x / w.Width, p.z / w.Height);
             }
             // the shore and the lake bed: four triangles a tile, lit smooth (no facets on the beach)
@@ -605,9 +618,11 @@ namespace Wayfarer.View
                 fogMat.SetTexture(BaseMapId, Own(fogAtlas.ToTexture()));
             }
             mat.SetTexture(BaseMapId, groundTex != null ? groundTex : Own(atlas.ToTexture()));
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             BuildModels(model, rim);
             BuildFortress(rim);
             if (outskirts && coloring == Coloring.Materials) BuildOutskirts(grass);
+            Debug.Log($"[Wayfarer] world models in {clock.ElapsedMilliseconds} ms, {root.GetComponentsInChildren<MeshRenderer>(true).Length} renderers");
             if (waterModel) BuildWater(water);
         }
 
@@ -631,6 +646,14 @@ namespace Wayfarer.View
             go.AddComponent<MeshRenderer>().sharedMaterial = mat;
 
             if (trees.Count == 0 || !plantModels) return;
+            var kit = Kit;
+            if (kit != null)
+            {
+                var forest = Holder(parent, "Trees");
+                foreach (var p in trees) kit.Place(p.Kind, p.Position, p.Seed, forest, natureScale);
+                trees.RemoveAll(p => kit.Has(p.Kind));
+                if (trees.Count == 0) return;
+            }
             var treeAtlas = new ColorAtlas();
             var treeMat = Own(MakeMaterial(Color.white));
             var palette = Palette();
@@ -801,9 +824,21 @@ namespace Wayfarer.View
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = mat;
             }
+            var kit = Kit;
             foreach (var (key, g) in groups)
             {
                 bool region = views != null && key >= 0;
+                if (kit != null)
+                {
+                    var where = region ? views[key].Full.transform : Holder(parent, $"Nature {key}");
+                    var grown = g.props.FindAll(p => kit.Has(p.Kind));
+                    g.props.RemoveAll(p => kit.Has(p.Kind));
+                    foreach (var p in grown) kit.Place(p.Kind, p.Position, p.Seed, where, natureScale);
+                    if (region)   // the stub's few, as models too
+                        foreach (var p in grown)
+                            if (p.Kind != PropKind.Rubble && Hash01(p.Seed % 9973, p.Seed / 9973 % 9973) < stubDensity)
+                                kit.Place(p.Kind, p.Position, p.Seed, views[key].Stub.transform, natureScale);
+                }
                 var mesh = PropMesher.Build(g.props, g.buildings, palette, atlas);
                 mesh.name = region ? $"Models {key}" : $"Models {key}";
                 Add(mesh, region ? views[key].Full.transform : parent);
@@ -816,6 +851,18 @@ namespace Wayfarer.View
                 Add(stub, views[key].Stub.transform);
             }
             mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+        }
+
+        /// The nature kit (Quaternius trees, bushes, rocks), when the models are on.
+        NatureKit Kit => natureModels && plantModels && people != null ? people.nature : null;
+
+        static Transform Holder(Transform parent, string name)
+        {
+            var t = parent.Find(name);
+            if (t != null) return t;
+            t = new GameObject(name).transform;
+            t.SetParent(parent, false);
+            return t;
         }
 
         PropPalette Palette() => new()

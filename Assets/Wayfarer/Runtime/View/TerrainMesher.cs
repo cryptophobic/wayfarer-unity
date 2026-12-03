@@ -46,6 +46,9 @@ namespace Wayfarer.View
     /// than its neighbour. Without corner heights the ground is flat at 0, as it was before relief.
     public static class TerrainMesher
     {
+        /// Slopes lit smooth (the normal at each corner follows the land), not as flat facets.
+        public static bool smoothSlopes = true;
+
         public const float SideShade = 0.8f;
         const float EdgeBase = -1f;   // sides at the map border go down to here
 
@@ -99,15 +102,27 @@ namespace Wayfarer.View
             float G(int cx, int cy) => corners == null ? 0f : corners[cy * cw + cx];
 
             // a flat-shaded triangle facing `facing` (its winding is fixed to match)
-            void Tri(Vector3 a, Vector3 b, Vector3 c, Vector3 facing, Vector2 uv, bool mapped = false, bool smooth = false)
+            // the slope of the ground at a corner (from its neighbours' heights): lit smooth across faces
+            Vector3 CornerNormal(int cx, int cy)
+            {
+                if (corners == null) return Vector3.up;
+                int ch = w.Height + 1;
+                float gx = G(Mathf.Min(cx + 1, cw - 1), cy) - G(Mathf.Max(cx - 1, 0), cy);
+                float gy = G(cx, Mathf.Min(cy + 1, ch - 1)) - G(cx, Mathf.Max(cy - 1, 0));
+                return new Vector3(-gx * 0.5f, 1f, gy * 0.5f).normalized;   // y runs south, z north
+            }
+
+            void Tri(Vector3 a, Vector3 b, Vector3 c, Vector3 facing, Vector2 uv, bool mapped = false, bool smooth = false,
+                     Vector3? na = null, Vector3? nb = null, Vector3? nc = null)
             {
                 var n = Vector3.Cross(b - a, c - a);
                 if (n.sqrMagnitude < 1e-12f) return;
-                if (Vector3.Dot(n, facing) < 0f) { (b, c) = (c, b); n = -n; }
+                if (Vector3.Dot(n, facing) < 0f) { (b, c) = (c, b); (nb, nc) = (nc, nb); n = -n; }
                 n = smooth ? Vector3.up : n.normalized;   // smooth: lit as level ground, no facets
                 int i = verts.Count;
                 verts.Add(a); verts.Add(b); verts.Add(c);
-                normals.Add(n); normals.Add(n); normals.Add(n);
+                if (na.HasValue && smoothSlopes) { normals.Add(na.Value); normals.Add(nb.Value); normals.Add(nc.Value); }
+                else { normals.Add(n); normals.Add(n); normals.Add(n); }
                 if (mapped) { uvs.Add(topUV(a)); uvs.Add(topUV(b)); uvs.Add(topUV(c)); }
                 else { uvs.Add(uv); uvs.Add(uv); uvs.Add(uv); }
                 tris.Add(i); tris.Add(i + 1); tris.Add(i + 2);
@@ -139,8 +154,9 @@ namespace Wayfarer.View
                 }
                 else
                 {
-                    Tri(sw, nw, ne, Vector3.up, uv, mapped);
-                    Tri(sw, ne, se, Vector3.up, uv, mapped);
+                    Vector3 nSW = CornerNormal(x, y + 1), nNW = CornerNormal(x, y), nNE = CornerNormal(x + 1, y), nSE = CornerNormal(x + 1, y + 1);
+                    Tri(sw, nw, ne, Vector3.up, uv, mapped, false, nSW, nNW, nNE);
+                    Tri(sw, ne, se, Vector3.up, uv, mapped, false, nSW, nNE, nSE);
                 }
 
                 Vector2 suv = mapped ? uv : atlas.UV(Shade(c, SideShade));

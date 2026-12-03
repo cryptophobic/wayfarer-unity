@@ -17,7 +17,7 @@ namespace Wayfarer.Editor
             { "Idle", "Idle_2", "Idle_2_HeadLow", "Idle_Headlow", "Walk", "Gallop", "Eating" };
         static readonly string[] HumanPacks = { "UniversalBaseCharacters/Base Characters", "ModularOutfitsFantasy", "UniversalAnimationLibrary" };
 
-        public override uint GetVersion() => 8;
+        public override uint GetVersion() => 9;
         public override int GetPostprocessOrder() => 1000;   // after URP has made its Lit material
 
         public static string Short(string clip) => clip.Substring(clip.LastIndexOf('|') + 1);
@@ -37,6 +37,8 @@ namespace Wayfarer.Editor
                 nature.importAnimation = false;
                 nature.importCameras = nature.importLights = false;
                 nature.materialSearch = ModelImporterMaterialSearch.Everywhere;
+                // simpler shapes far from the camera (a forest of the world map is thousands of trees)
+                nature.generateMeshLods = true;
                 return;
             }
             if (assetPath.StartsWith(Folder + "ModularOutfitsFantasy") && assetPath.Contains("/Modular Parts/"))

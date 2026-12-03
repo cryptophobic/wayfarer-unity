@@ -23,7 +23,7 @@ namespace Wayfarer.View
         /// steps of a road stay joined); noise: how ragged the borders are, in tile weights.
         public static Texture2D Paint(WorldData w, Func<int, int, Color32> color, Func<int, int, float> offset,
                                       Func<int, float> pull, float noise, float softness, int seed, Func<int, int, int> kindOf = null,
-                                      Func<int, bool> smoothColour = null)
+                                      Func<int, bool> smoothColour = null, float feather = 0.08f)
         {
             int W = w.Width, H = w.Height, k = Detail(w);
             var col = new Color32[W * H];
@@ -67,8 +67,8 @@ namespace Wayfarer.View
                     n++;
                 }
                 // the kind that weighs most wins; ties broken by noise and by the kind's pull
-                int bestKind = kind[own];
-                float best = float.MinValue;
+                int bestKind = kind[own], secondKind = -1;
+                float best = float.MinValue, second = float.MinValue;
                 for (int a = 0; a < n; a++)
                 {
                     float sum = 0f;
@@ -81,8 +81,12 @@ namespace Wayfarer.View
                     }
                     if (seen) continue;
                     sum = sum / total + pull(ks[a]);
-                    float score = sum + noise * (Mathf.PerlinNoise(fx * 1.7f + ox + ks[a] * 3.1f, fy * 1.7f + oy) - 0.5f);
-                    if (score > best) { best = score; bestKind = ks[a]; }
+                    // two sizes of wobble: broad bays and small notches, so no edge runs straight
+                    float wobble = Mathf.PerlinNoise(fx * 1.7f + ox + ks[a] * 3.1f, fy * 1.7f + oy) * 0.65f
+                                 + Mathf.PerlinNoise(fx * 4.3f - oy + ks[a] * 1.7f, fy * 4.3f + ox) * 0.35f;
+                    float score = sum + noise * (wobble - 0.5f);
+                    if (score > best) { second = best; secondKind = bestKind; best = score; bestKind = ks[a]; }
+                    else if (score > second) { second = score; secondKind = ks[a]; }
                 }
                 // its colour: the nearest tile of that kind (keeps each tile's own shade)
                 int pick = own;
@@ -98,6 +102,7 @@ namespace Wayfarer.View
                         if (d < near) { near = d; pick = t; }
                     }
                 }
+                Color32 own32;
                 if (smoothColour != null && smoothColour(bestKind))
                 {
                     // a kind whose shade flows (the lake bed: shallow to deep): the colours of its
@@ -109,9 +114,26 @@ namespace Wayfarer.View
                         var c = col[idx[b]];
                         r += c.r * ws[b]; g += c.g * ws[b]; bl += c.b * ws[b]; sum += ws[b];
                     }
-                    if (sum > 0f) { px[py * TW + pxX] = new Color32((byte)(r / sum), (byte)(g / sum), (byte)(bl / sum), 255); continue; }
+                    own32 = sum > 0f ? new Color32((byte)(r / sum), (byte)(g / sum), (byte)(bl / sum), 255) : col[pick];
                 }
-                px[py * TW + pxX] = col[pick];
+                else own32 = col[pick];
+                // right at a border the two grounds fade into each other over a pixel or two
+                if (feather > 0f && secondKind >= 0 && secondKind != bestKind && best - second < feather)
+                {
+                    int other = -1;
+                    float near = float.MaxValue;
+                    for (int b = 0; b < n; b++)
+                    {
+                        if (ks[b] != secondKind) continue;
+                        int t = idx[b];
+                        float dx = t % W + 0.5f - fx, dy = t / W + 0.5f - fy;
+                        float d = dx * dx + dy * dy;
+                        if (d < near) { near = d; other = t; }
+                    }
+                    if (other >= 0)
+                        own32 = Color32.Lerp(own32, col[other], 0.5f - 0.5f * (best - second) / feather);
+                }
+                px[py * TW + pxX] = own32;
             }
 
             var tex = new Texture2D(TW, TH, TextureFormat.RGBA32, true)
