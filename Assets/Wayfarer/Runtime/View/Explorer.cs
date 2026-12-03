@@ -25,7 +25,7 @@ namespace Wayfarer.View
         MapCamera mapCamera;
         Transform hero;
         Animator animator;
-        bool walking;
+        int moving;   // 0 standing, 1 walking, 2 running
         readonly HashSet<int> solid = new();   // tile indices closed to the hero besides non-walkable ones
         int region = int.MinValue;
         TextMeshProUGUI banner;
@@ -157,7 +157,7 @@ namespace Wayfarer.View
                 hero.position = Ground(p);
                 var look = Quaternion.LookRotation(dir, Vector3.up);
                 hero.rotation = Quaternion.RotateTowards(hero.rotation, look, TurnSpeed * Time.deltaTime);
-                SetWalking(true, speed / WalkSpeed);
+                SetWalking(true, speed / WalkSpeed, run);
             }
             else SetWalking(false, 1f);
 
@@ -492,14 +492,20 @@ namespace Wayfarer.View
 
         Vector3 Ground(Vector3 p) => new(p.x, view.GroundAt(p), p.z);
 
-        void SetWalking(bool on, float pace)
+        void SetWalking(bool on, float pace, bool run = false)
         {
             if (animator == null || animator.runtimeAnimatorController == null) return;
+            // a run of its own when the model has one (built before it: the walk, only quicker)
+            run &= on && animator.HasState(0, RunHash);
+            if (run) pace *= WalkSpeed / RunSpeed;
             animator.speed = on ? Mathf.Clamp(pace, 0.8f, 1.8f) : 1f;
-            if (on == walking) return;
-            walking = on;
-            animator.CrossFadeInFixedTime(on ? UnitAnims.Walk : UnitAnims.Idle, 0.15f);
+            int now = !on ? 0 : run ? 2 : 1;
+            if (now == moving) return;
+            moving = now;
+            animator.CrossFadeInFixedTime(now == 2 ? UnitAnims.Run : now == 1 ? UnitAnims.Walk : UnitAnims.Idle, 0.15f);
         }
+
+        static readonly int RunHash = Animator.StringToHash(UnitAnims.Run);
 
         // ---------- the region's name on entry ----------
 

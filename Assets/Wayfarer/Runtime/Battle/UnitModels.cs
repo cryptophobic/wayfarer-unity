@@ -36,6 +36,10 @@ namespace Wayfarer.Battle
             public string[] accessories = Array.Empty<string>();
             [Tooltip("Отдельные модели на том же скелете: волосы, борода, брови (Quaternius)")]
             public GameObject[] attachments = Array.Empty<GameObject>();
+            [Tooltip("Другая расцветка одежды (Quaternius): текстура вместо той, что с тем же именем без номера, например T_Peasant_2_BaseColor вместо T_Peasant_BaseColor")]
+            public Texture2D[] outfit = Array.Empty<Texture2D>();
+            [Tooltip("Цвет волос, бороды и бровей (прозрачный — как в модели)")]
+            public Color hairColor = new(0f, 0f, 0f, 0f);
         }
 
         /// One colour strip of a KayKit palette texture (8 columns x 4 rows, numbered from the top left)
@@ -120,6 +124,21 @@ namespace Wayfarer.Battle
                 if (Array.IndexOf(e.hide, r.name) >= 0) r.gameObject.SetActive(false);
             if (e.swatches.Length > 0) Repaint(model, e);
             foreach (var a in e.attachments) if (a != null) Attach(model, a);
+            if (e.outfit.Length > 0) Reclothe(model, e.outfit);
+            if (e.hairColor.a > 0f)
+            {
+                var block = new MaterialPropertyBlock();
+                foreach (var r in model.GetComponentsInChildren<SkinnedMeshRenderer>(true))
+                {
+                    if (!r.name.StartsWith("Hair") && !r.name.StartsWith("Eyebrows")) continue;
+                    for (int i = 0; i < r.sharedMaterials.Length; i++)
+                    {
+                        r.GetPropertyBlock(block, i);
+                        block.SetColor(BaseColorId, e.hairColor);
+                        r.SetPropertyBlock(block, i);
+                    }
+                }
+            }
             var shape = Proportions.Fit(model);
             if (shape != null) height += shape.ExtraHeight * model.localScale.y;
 
@@ -214,6 +233,27 @@ namespace Wayfarer.Battle
             return repainted[key] = tex;
         }
 
+        /// Swap the outfit's colour textures for their variants ("T_Peasant_2_BaseColor" stands in
+        /// for "T_Peasant_BaseColor").
+        static void Reclothe(Transform model, Texture2D[] variants)
+        {
+            var block = new MaterialPropertyBlock();
+            foreach (var r in model.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.sharedMaterials;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var tex = mats[i] != null && mats[i].HasProperty(BaseMapId) ? mats[i].GetTexture(BaseMapId) : null;
+                    if (tex == null) continue;
+                    var swap = Array.Find(variants, v => v != null && System.Text.RegularExpressions.Regex.Replace(v.name, @"_\d+_", "_") == tex.name);
+                    if (swap == null) continue;
+                    r.GetPropertyBlock(block, i);
+                    block.SetTexture(BaseMapId, swap);
+                    r.SetPropertyBlock(block, i);
+                }
+            }
+        }
+
         /// Put a separately rigged part (hair, a beard) on the model: its skinned meshes move onto
         /// the model and onto the model's bones of the same names; the rest of it is thrown away.
         static void Attach(Transform model, GameObject part)
@@ -221,8 +261,15 @@ namespace Wayfarer.Battle
             var bones = new Dictionary<string, Transform>();
             foreach (var t in model.GetComponentsInChildren<Transform>(true)) bones.TryAdd(t.name, t);
             var copy = UnityEngine.Object.Instantiate(part);
+            bool headOnly = part.name.Contains("FullBody");   // a whole body lent for its head: the outfits have none
             foreach (var smr in copy.GetComponentsInChildren<SkinnedMeshRenderer>(true))
             {
+                if (headOnly)
+                {
+                    var head = HeadOf(smr);
+                    if (head == null) { smr.gameObject.SetActive(false); continue; }
+                    smr.sharedMesh = head;
+                }
                 var list = smr.bones;
                 for (int i = 0; i < list.Length; i++)
                     if (list[i] != null && bones.TryGetValue(list[i].name, out var b)) list[i] = b;
@@ -231,6 +278,52 @@ namespace Wayfarer.Battle
                 smr.transform.SetParent(model, false);
             }
             if (Application.isPlaying) UnityEngine.Object.Destroy(copy); else UnityEngine.Object.DestroyImmediate(copy);
+        }
+
+        static readonly Dictionary<Mesh, Mesh> heads = new();
+
+        /// The head and neck of a skinned body: only the triangles whose corners all hang mostly on
+        /// the head (or anything under it) or the neck. Null when nothing is left. One per source mesh.
+        static Mesh HeadOf(SkinnedMeshRenderer smr)
+        {
+            var src = smr.sharedMesh;
+            if (src == null) return null;
+            if (heads.TryGetValue(src, out var done) && done != null) return done;
+            var bones = smr.bones;
+            var keep = new bool[bones.Length];
+            for (int i = 0; i < bones.Length; i++)
+                for (var t = bones[i]; t != null; t = t.parent)
+                    if (t.name == "Head" || t.name.StartsWith("neck")) { keep[i] = true; break; }
+            var weights = src.boneWeights;
+            var ok = new bool[src.vertexCount];
+            for (int v = 0; v < ok.Length && v < weights.Length; v++)
+            {
+                var w = weights[v];
+                int top = w.boneIndex0;
+                float best = w.weight0;
+                if (w.weight1 > best) { best = w.weight1; top = w.boneIndex1; }
+                if (w.weight2 > best) { best = w.weight2; top = w.boneIndex2; }
+                if (w.weight3 > best) top = w.boneIndex3;
+                ok[v] = top >= 0 && top < keep.Length && keep[top];
+            }
+            var mesh = UnityEngine.Object.Instantiate(src);
+            mesh.name = src.name + " (head)";
+            mesh.hideFlags = HideFlags.DontSave;   // kept between scene loads (it is shared by everyone wearing it)
+            int kept = 0;
+            for (int s = 0; s < src.subMeshCount; s++)
+            {
+                var tris = src.GetTriangles(s);
+                var list = new List<int>(tris.Length);
+                for (int i = 0; i + 2 < tris.Length; i += 3)
+                    if (ok[tris[i]] && ok[tris[i + 1]] && ok[tris[i + 2]])
+                    {
+                        list.Add(tris[i]); list.Add(tris[i + 1]); list.Add(tris[i + 2]);
+                    }
+                mesh.SetTriangles(list, s);
+                kept += list.Count;
+            }
+            if (kept == 0) { if (Application.isPlaying) UnityEngine.Object.Destroy(mesh); else UnityEngine.Object.DestroyImmediate(mesh); mesh = null; }
+            return heads[src] = mesh;
         }
 
         /// Hide the props in the model's hands (children of a 'handslot') that `keep` does not name.

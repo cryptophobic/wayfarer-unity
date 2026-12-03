@@ -124,19 +124,38 @@ namespace Wayfarer.Editor
             QuaterniusImport.Folder + "UniversalAnimationLibrary2/UAL2_Standard.fbx",
         };
 
-        static readonly (string kind, string model, string[] hair, float scale)[] Humans =
+        static Color Hue(float r, float g, float b) => new(r, g, b, 1f);
+        static readonly Color NoHue = new(0f, 0f, 0f, 0f);
+
+        // kind -> outfit, hair (and beard, brows), size, colour variant of the outfit (0 = its own), hair colour.
+        // The "new" kinds are only for trying; the world's people (KayKit kinds) are switched over.
+        static readonly (string kind, string model, string[] hair, float scale, int variant, Color hairColor)[] Humans =
         {
-            ("new rogue", "Female_Ranger", new[] { "Hair_Long", "Eyebrows_Female" }, 0.8f),                    // Рен
-            ("new knight", "Male_Ranger", new[] { "Hair_Buzzed", "Hair_Beard", "Eyebrows_Regular" }, 0.9f),    // Гарт, крупнее
-            ("new villager", "Male_Peasant", new[] { "Hair_SimpleParted", "Eyebrows_Regular" }, 0.8f),
-            ("new villager f", "Female_Peasant", new[] { "Hair_Buns", "Eyebrows_Female" }, 0.8f),
+            ("new rogue", "Female_Ranger", new[] { "Hair_Long", "Superhero_Female_FullBody" }, 0.8f, 0, NoHue),                     // Рен
+            ("new knight", "Male_Ranger", new[] { "Hair_Buzzed", "Hair_Beard", "Superhero_Male_FullBody" }, 0.9f, 0, NoHue),     // Гарт, крупнее
+            ("new villager", "Male_Peasant", new[] { "Hair_SimpleParted", "Superhero_Male_FullBody" }, 0.8f, 0, NoHue),
+            ("new villager f", "Female_Peasant", new[] { "Hair_Buns", "Superhero_Female_FullBody" }, 0.8f, 0, NoHue),
+            // people of the world map
+            ("shepherd", "Male_Peasant", new[] { "Hair_SimpleParted", "Hair_Beard", "Superhero_Male_FullBody" }, 0.8f, 0, Hue(0.62f, 0.6f, 0.56f)),   // сивий
+            ("woodcutter", "Male_Peasant", new[] { "Hair_Buzzed", "Hair_Beard", "Superhero_Male_FullBody" }, 0.84f, 2, Hue(0.35f, 0.2f, 0.12f)),
+            ("beekeeper", "Female_Peasant", new[] { "Hair_Buns", "Superhero_Female_FullBody" }, 0.78f, 0, Hue(0.75f, 0.55f, 0.3f)),
+            ("frog catcher", "Female_Peasant", new[] { "Hair_Long", "Superhero_Female_FullBody" }, 0.76f, 2, Hue(0.55f, 0.25f, 0.12f)),
+            ("villager", "Female_Peasant", new[] { "Hair_Long", "Superhero_Female_FullBody" }, 0.78f, 0, NoHue),
+            ("scholar", "Male_Peasant", new[] { "Hair_SimpleParted", "Superhero_Male_FullBody" }, 0.8f, 2, Hue(0.25f, 0.22f, 0.2f)),
+            ("farmer", "Male_Peasant", new[] { "Hair_Buzzed", "Superhero_Male_FullBody" }, 0.82f, 0, Hue(0.72f, 0.58f, 0.35f)),
+            ("hunter", "Male_Ranger", new[] { "Hair_Buzzed", "Hair_Beard", "Superhero_Male_FullBody" }, 0.82f, 0, Hue(0.3f, 0.22f, 0.16f)),
+            ("treasure hunter", "Female_Ranger", new[] { "Hair_Buns", "Superhero_Female_FullBody" }, 0.78f, 3, Hue(0.2f, 0.16f, 0.14f)),
         };
+
+        const string Bodies = QuaterniusImport.Folder + "UniversalBaseCharacters/Base Characters/Unity/";   // lend their heads
+        const string OutfitTextures = QuaterniusImport.Folder + "ModularOutfitsFantasy/Textures/";
 
         /// Which Universal Animation Library clip plays each UnitAnims state (the first found wins).
         static string HumanClip(string state) => state switch
         {
             UnitAnims.Idle => "Idle_Loop",
             UnitAnims.Walk => "Walk_Loop",
+            UnitAnims.Run => "Jog_Fwd_Loop|Sprint_Loop",
             UnitAnims.Guarding => "Idle_Shield_Loop|Sword_Idle",
             UnitAnims.Sitting => "Sitting_Idle_Loop",
             UnitAnims.SitDown => "Sitting_Enter",
@@ -144,7 +163,7 @@ namespace Wayfarer.Editor
             UnitAnims.Hit => "Hit_Chest",
             UnitAnims.BlockHit => "Shield_OneShot|Hit_Head",
             UnitAnims.Block => "Sword_Block|Shield_OneShot",
-            UnitAnims.Death => "Death",
+            UnitAnims.Death => "Death01|Death",
             UnitAnims.Chop => "Sword_Attack",
             UnitAnims.Slice => "Sword_Regular_A|Sword_Attack",
             UnitAnims.Stab => "Sword_Regular_B|Sword_Attack",
@@ -241,11 +260,12 @@ namespace Wayfarer.Editor
         {
             UnitAnims.Idle => "Idle",
             UnitAnims.Walk => "Walk",
+            UnitAnims.Run => "Gallop|Walk",
             UnitAnims.Guarding or UnitAnims.Block or UnitAnims.StandUp or UnitAnims.Cheer => "Idle_2",
             UnitAnims.Sitting or UnitAnims.SitDown => "Idle_2_HeadLow|Idle_Headlow",
             UnitAnims.Hit => "Idle_HitReact_Left",
             UnitAnims.BlockHit => "Idle_HitReact_Right|Idle_HitReact_Left",
-            UnitAnims.Death => "Death",
+            UnitAnims.Death => "Death01|Death",
             UnitAnims.Interact => "Eating",
             UnitAnims.Dodge => "Gallop_Jump",
             _ => "Attack|Attack_Headbutt",
@@ -303,20 +323,34 @@ namespace Wayfarer.Editor
                 }
             }
             AnimatorController humanController = null;
-            foreach (var (kind, model, hair, scale) in Humans)
+            foreach (var (kind, model, hair, scale, variant, hairColor) in Humans)
             {
                 var path = Outfits + model + ".fbx";
                 var go = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 if (go == null) { Debug.LogWarning($"[Wayfarer] {path} not found; {kind} is skipped"); continue; }
                 humanController ??= BuildController("Quaternius People", Library, HumanClip);
                 var entry = asset.entries.Find(e => e.kind == kind);
-                if (entry == null) asset.entries.Add(entry = new UnitModels.Entry { kind = kind, scale = scale, height = 1.9f * scale });
+                if (entry == null) asset.entries.Add(entry = new UnitModels.Entry { kind = kind });
+                bool switching = entry.controller != humanController;   // a KayKit person until now: its KayKit looks go
                 entry.model = go;
                 entry.controller = humanController;
                 entry.props = new string[0];
                 entry.yaw = 180f;   // Quaternius people face the other way than KayKit
-                if (entry.attachments.Length == 0)
-                    entry.attachments = hair.Select(h => AssetDatabase.LoadAssetAtPath<GameObject>(Hair + h + ".fbx")).Where(h => h != null).ToArray();
+                if (switching || !entry.attachments.Any(x => x != null && x.name.Contains("FullBody")))   // (heads came later)
+                {
+                    entry.scale = scale;
+                    entry.height = 1.9f * scale;
+                    entry.swatches = new UnitModels.Swatch[0];
+                    entry.hide = new string[0];
+                    entry.colors = new UnitModels.Tint[0];
+                    entry.attachments = hair.Select(h => AssetDatabase.LoadAssetAtPath<GameObject>((h.Contains("FullBody") ? Bodies : Hair) + h + ".fbx")).Where(h => h != null).ToArray();
+                    entry.hairColor = hairColor;
+                    var outfit = model.Contains("Peasant") ? "Peasant" : "Ranger";
+                    entry.outfit = variant == 0 ? new Texture2D[0] : new[]
+                    {
+                        AssetDatabase.LoadAssetAtPath<Texture2D>($"{OutfitTextures}{outfit}/T_{outfit}_{variant}_BaseColor.png"),
+                    }.Where(t => t != null).ToArray();
+                }
             }
 
             EditorUtility.SetDirty(asset);
@@ -383,6 +417,7 @@ namespace Wayfarer.Editor
                 }
             }
             foreach (var name in UnitAnims.Final) State(name);
+            State(UnitAnims.Run);
             EditorUtility.SetDirty(controller);
             return controller;
         }

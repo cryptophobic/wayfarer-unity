@@ -15,6 +15,9 @@ namespace Wayfarer.Battle
                             Shoot = "1H_Ranged_Shoot", SpellShoot = "Spellcast_Shoot", SpellRaise = "Spellcast_Raise",
                             SpellLong = "Spellcast_Long", Cheer = "Cheer", Interact = "Interact", Dodge = "Dodge_Forward";
 
+        /// Running (the hero on the map); a loop with no way back of its own, like Walk.
+        public const string Run = "Running_A";
+
         /// States that loop; a unit stays in them until told otherwise.
         public static readonly string[] Resting = { Idle, Walk, Guarding, Sitting };
 

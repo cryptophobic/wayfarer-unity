@@ -1147,6 +1147,7 @@ namespace Wayfarer.View
                 if (!person.TryGetComponent<Animator>(out var animator)) animator = person.gameObject.AddComponent<Animator>();
                 animator.runtimeAnimatorController = entry.controller;   // starts in Idle
                 animator.applyRootMotion = false;
+                animator.Rebind();                                         // a Humanoid takes its pose only once bound
                 animator.Update(Hash01(n.Tile.y, n.Tile.x) * 2f);        // not everyone breathes in step
                 Accessorize(person, entry);                               // in the pose, so things sit right
             }
@@ -1395,13 +1396,20 @@ namespace Wayfarer.View
             Transform Bone(string name)
             {
                 foreach (var t in bones) if (t.name == name) return t;
+                // Quaternius (Humanoid) people name their bones otherwise
+                var other = name switch { "head" => "Head", "chest" => "spine_03", _ => null };
+                if (other != null) foreach (var t in bones) if (t.name == other) return t;
                 return person;
             }
             /// The fist: the middle of the lowest part of an arm's mesh in the current pose.
             Vector3? Fist(string arm)
             {
                 var r = Part(arm);
-                if (r == null) return null;
+                if (r == null)   // no arm of its own (Quaternius): the hand bone
+                {
+                    var hand = Bone(arm == "ArmRight" ? "hand_r" : "hand_l");
+                    return hand != person ? hand.position : null;
+                }
                 var vs = Posed(r);
                 float min = float.MaxValue, max = float.MinValue;
                 foreach (var v in vs) { min = Mathf.Min(min, v.y); max = Mathf.Max(max, v.y); }
@@ -1422,9 +1430,11 @@ namespace Wayfarer.View
                 {
                     case "straw hat":
                     case "veil hat":
-                        if (head == null) continue;
                         bone = Bone("head");
-                        var hb = PosedBounds(head);
+                        if (head == null && bone == person) continue;
+                        // no head of its own (Quaternius): a head-sized box above the head bone
+                        var hb = head != null ? PosedBounds(head)
+                                              : new Bounds(bone.position + Vector3.up * height * 0.06f, Vector3.one * height * 0.13f);
                         mesh = PropMesher.BuildAccessory(thing, Mathf.Max(hb.size.x, hb.size.z), accessoryAtlas);
                         at = new Vector3(hb.center.x, hb.max.y - hb.size.y * 0.3f, hb.center.z);
                         break;
@@ -1467,7 +1477,14 @@ namespace Wayfarer.View
                 if (thing == "lantern") go.transform.localScale = Vector3.one * height * 0.28f / 0.33f;   // the item model is 0.33 tall
                 go.AddComponent<MeshFilter>().sharedMesh = Own(mesh);
                 go.AddComponent<MeshRenderer>().sharedMaterial = accessoryMat;
-                go.transform.SetParent(bone, true);   // keeps where it was put, then follows the bone
+                bool inHand = thing is "crook" or "pitchfork" or "net" or "basket" or "lantern";
+                if (inHand && Part(thing is "basket" or "lantern" ? "ArmLeft" : "ArmRight") == null && bone != person)
+                {
+                    // a Humanoid person's hand bone would lay a stick flat: follow the hand, stay upright
+                    go.transform.SetParent(person, true);
+                    go.AddComponent<FollowUpright>().Follow(bone, person);
+                }
+                else go.transform.SetParent(bone, true);   // keeps where it was put, then follows the bone
             }
         }
 

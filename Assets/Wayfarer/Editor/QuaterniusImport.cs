@@ -17,7 +17,7 @@ namespace Wayfarer.Editor
             { "Idle", "Idle_2", "Idle_2_HeadLow", "Idle_Headlow", "Walk", "Gallop", "Eating" };
         static readonly string[] HumanPacks = { "UniversalBaseCharacters/Base Characters", "ModularOutfitsFantasy", "UniversalAnimationLibrary" };
 
-        public override uint GetVersion() => 3;
+        public override uint GetVersion() => 4;
         public override int GetPostprocessOrder() => 1000;   // after URP has made its Lit material
 
         public static string Short(string clip) => clip.Substring(clip.LastIndexOf('|') + 1);
@@ -33,6 +33,7 @@ namespace Wayfarer.Editor
             importer.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
             importer.importAnimation = Library(assetPath);
             importer.materialSearch = ModelImporterMaterialSearch.Everywhere;   // the textures sit in a folder of their own
+            if (assetPath.Contains("FullBody")) importer.isReadable = true;   // their heads are cut out at run time
         }
 
         void OnPreprocessAnimation()
