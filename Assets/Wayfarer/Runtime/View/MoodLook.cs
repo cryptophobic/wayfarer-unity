@@ -175,10 +175,18 @@ namespace Wayfarer.View
         string biome = "";
 
         /// The hero stepped into a region of this biome.
-        public void EnterBiome(string b)
+        public void EnterBiome(string b) => EnterBiome(b, false);
+
+        /// instant: no flowing over, the mood is there at once (a battle opening behind a fade).
+        public void EnterBiome(string b, bool instant)
         {
             biome = b ?? "";
             target = Pick();
+            if (instant && volume != null)
+            {
+                current = target.Copy();
+                Apply(current);
+            }
         }
 
         Mood Pick()

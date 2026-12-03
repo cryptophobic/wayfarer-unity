@@ -59,6 +59,10 @@ namespace Wayfarer.Battle
         [SerializeField] Color rockColor = new(0.55f, 0.55f, 0.53f);
         [Tooltip("Мох на камнях.")]
         [SerializeField] Color mossColor = new(0.38f, 0.52f, 0.26f);
+        [Tooltip("Приглушить зелень поля и травы вокруг (0 — как задано выше, 1 — совсем серая).")]
+        [Range(0f, 1f)] [SerializeField] float fieldMute = 0.35f;
+        [Tooltip("Настроение места (цвет кадра, солнце, дымка) по биому боя, как в мире.")]
+        [SerializeField] bool moods = true;
         [Tooltip("Цвет и прозрачность (A) линий сетки.")]
         [SerializeField] Color gridColor = new(1f, 1f, 0.92f, 0.22f);
         [Tooltip("Цвет и прозрачность (A) клеток, куда летит заклинание.")]
@@ -832,6 +836,11 @@ namespace Wayfarer.Battle
             root = new GameObject("Battle").transform;
             root.SetParent(transform, false);
             biome = place == Place.Auto ? BattleBackdrop.BiomeOf(Record.Doc) : place.ToString().ToLowerInvariant();
+            if (moods)
+            {
+                if (!TryGetComponent<View.MoodLook>(out var mood)) mood = gameObject.AddComponent<View.MoodLook>();
+                mood.EnterBiome(biome, instant: true);
+            }
             BuildBoard();
             if (place != Place.None) BuildScenery();
             BuildUnits();
@@ -865,7 +874,7 @@ namespace Wayfarer.Battle
             {
                 float n = Mathf.Round(Hash(x, y, 0) * 8f) / 8f * 2f - 1f;
                 if (r.IsBlocked(x, y)) return Tint(rockColor * 0.82f, n * 0.08f);
-                return Tint(grassColor, n * grassVariation);
+                return Tint(Mute(grassColor), n * grassVariation);
             }
             var atlas = new ColorAtlas();
             var mat = Own(MakeMaterial(Color.white));
@@ -882,7 +891,7 @@ namespace Wayfarer.Battle
 
             // grass around the board, so it sits in a field instead of floating in the void
             var ground = Primitive(PrimitiveType.Plane, "Ground", root, new Vector3(r.Width / 2f, -0.02f, r.Height / 2f),
-                                   new Vector3(r.Width + 80f, 1f, r.Height + 80f) / 10f, Own(MakeMaterial(BattleBackdrop.Ground(biome, groundColor))));
+                                   new Vector3(r.Width + 80f, 1f, r.Height + 80f) / 10f, Own(MakeMaterial(BattleBackdrop.Ground(biome, Mute(groundColor)))));
             ground.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
 
             var grid = new GameObject("Grid");
@@ -1294,6 +1303,14 @@ namespace Wayfarer.Battle
                 h ^= h >> 13; h *= 0x5bd1e995; h ^= h >> 15;
                 return (h & 0xffff) / 65535f;
             }
+        }
+
+        /// The field's greens drained toward grey and a little toward olive, by fieldMute.
+        Color Mute(Color c)
+        {
+            float grey = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
+            var olive = new Color(grey * 1.05f, grey, grey * 0.8f);
+            return Color.Lerp(c, olive, fieldMute);
         }
 
         static Color Tint(Color c, float k) =>
