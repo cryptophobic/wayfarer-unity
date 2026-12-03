@@ -17,16 +17,34 @@ namespace Wayfarer.Editor
             { "Idle", "Idle_2", "Idle_2_HeadLow", "Idle_Headlow", "Walk", "Gallop", "Eating" };
         static readonly string[] HumanPacks = { "UniversalBaseCharacters/Base Characters", "ModularOutfitsFantasy", "UniversalAnimationLibrary" };
 
-        public override uint GetVersion() => 4;
+        public override uint GetVersion() => 8;
         public override int GetPostprocessOrder() => 1000;   // after URP has made its Lit material
 
         public static string Short(string clip) => clip.Substring(clip.LastIndexOf('|') + 1);
 
-        static bool Human(string path) => path.StartsWith(Folder) && HumanPacks.Any(p => path.Substring(Folder.Length).StartsWith(p));
+        // (the outfits' loose parts, arms or a body without legs, are no whole skeleton: not Humanoid, not used)
+        static bool Human(string path) => path.StartsWith(Folder) && HumanPacks.Any(p => path.Substring(Folder.Length).StartsWith(p))
+                                          && !path.Contains("/Modular Parts/");
         static bool Library(string path) => path.StartsWith(Folder + "UniversalAnimationLibrary") && path.Contains("UAL");
+        public const string Nature = Folder + "StylizedNatureMegaKit/";
 
         void OnPreprocessModel()
         {
+            if (assetPath.StartsWith(Nature))
+            {
+                var nature = (ModelImporter)assetImporter;
+                nature.animationType = ModelImporterAnimationType.None;
+                nature.importAnimation = false;
+                nature.importCameras = nature.importLights = false;
+                nature.materialSearch = ModelImporterMaterialSearch.Everywhere;
+                return;
+            }
+            if (assetPath.StartsWith(Folder + "ModularOutfitsFantasy") && assetPath.Contains("/Modular Parts/"))
+            {
+                // loose parts (arms, a body without legs): no whole skeleton to make a Humanoid of
+                ((ModelImporter)assetImporter).animationType = ModelImporterAnimationType.Generic;
+                return;
+            }
             if (!Human(assetPath)) return;
             var importer = (ModelImporter)assetImporter;
             importer.animationType = ModelImporterAnimationType.Human;
@@ -34,6 +52,15 @@ namespace Wayfarer.Editor
             importer.importAnimation = Library(assetPath);
             importer.materialSearch = ModelImporterMaterialSearch.Everywhere;   // the textures sit in a folder of their own
             if (assetPath.Contains("FullBody")) importer.isReadable = true;   // their heads are cut out at run time
+            // Unity's guess leaves out the head of a headless outfit now and then (Female_Peasant): the bone is there
+            var hd = importer.humanDescription;
+            if (hd.human != null && hd.human.Length > 0 && !hd.human.Any(b => b.humanName == "Head"))
+            {
+                var head = new HumanBone { boneName = "Head", humanName = "Head" };
+                head.limit.useDefaultValues = true;
+                hd.human = hd.human.Append(head).ToArray();
+                importer.humanDescription = hd;
+            }
         }
 
         void OnPreprocessAnimation()
@@ -71,10 +98,14 @@ namespace Wayfarer.Editor
             if (description.TryGetProperty("DiffuseColor", out TexturePropertyDescription diffuse))
             {
                 var tex = diffuse.texture != null ? diffuse.texture : FindTexture(pack, diffuse.path ?? diffuse.relativePath);
+                // the free kit's bush wears the twisted tree's red leaves (the paid one tints them in a shader)
+                if (tex != null && tex.name == "Leaves_TwistedTree_C" && assetPath.Contains("Bush"))
+                    tex = FindTexture(pack, "Leaves_NormalTree_C.png") ?? tex;
                 if (tex != null)
                 {
                     material.SetTexture("_BaseMap", tex);
                     material.SetColor("_BaseColor", Color.white);
+                    if (pack == Nature.TrimEnd('/') && Cutout(tex.name)) CutOut(material);
                 }
                 else Debug.LogWarning($"[Wayfarer] {Path.GetFileName(assetPath)}: no texture {diffuse.path} for {description.materialName}");
             }
@@ -87,7 +118,21 @@ namespace Wayfarer.Editor
                     material.EnableKeyword("_NORMALMAP");
                 }
             }
-            material.SetFloat("_Smoothness", 0.25f);   // cloth and skin, not plastic
+            material.SetFloat("_Smoothness", pack == Nature.TrimEnd('/') ? 0.05f : 0.25f);   // cloth and skin, bark and stone: not plastic
+            material.enableInstancing = true;
+        }
+
+        /// Leaves, grass and flowers are pictures with holes: their alpha cuts them out.
+        static bool Cutout(string texture) => texture.StartsWith("Lea") || texture.StartsWith("Grass") || texture.StartsWith("Flowers");
+
+        static void CutOut(Material m)
+        {
+            m.SetFloat("_AlphaClip", 1f);
+            m.SetFloat("_Cutoff", 0.5f);
+            m.EnableKeyword("_ALPHATEST_ON");
+            m.SetFloat("_Cull", 0f);   // both sides of a leaf card
+            m.doubleSidedGI = true;
+            m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
         }
 
         static string Pack(string path)
@@ -96,7 +141,7 @@ namespace Wayfarer.Editor
             var rest = path.Substring(Folder.Length);
             int slash = rest.IndexOf('/');
             var pack = slash > 0 ? rest.Substring(0, slash) : null;
-            return pack == "UniversalBaseCharacters" || pack == "ModularOutfitsFantasy" ? Folder + pack : null;
+            return pack is "UniversalBaseCharacters" or "ModularOutfitsFantasy" or "StylizedNatureMegaKit" ? Folder + pack : null;
         }
 
         static Texture2D FindTexture(string pack, string path)
@@ -116,9 +161,12 @@ namespace Wayfarer.Editor
 
         void OnPreprocessTexture()
         {
-            if (!assetPath.StartsWith(Folder + "UniversalBaseCharacters") && !assetPath.StartsWith(Folder + "ModularOutfitsFantasy")) return;
+            if (!assetPath.StartsWith(Folder + "UniversalBaseCharacters") && !assetPath.StartsWith(Folder + "ModularOutfitsFantasy")
+                && !assetPath.StartsWith(Nature)) return;
             var importer = (TextureImporter)assetImporter;
-            if (assetPath.Contains("_Normal")) importer.textureType = TextureImporterType.NormalMap;
+            // a normal map ends so ("Bark_NormalTree" is the bark of a normal tree, not one)
+            var name = Path.GetFileNameWithoutExtension(assetPath);
+            importer.textureType = name.EndsWith("_Normal") ? TextureImporterType.NormalMap : TextureImporterType.Default;
             importer.maxTextureSize = 1024;   // seen from above at a distance
         }
     }

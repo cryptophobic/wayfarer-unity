@@ -363,10 +363,134 @@ namespace Wayfarer.Editor
                 }
             }
 
+            asset.nature = BuildNature();
             EditorUtility.SetDirty(asset);
             AssetDatabase.SaveAssets();
             Debug.Log($"[Wayfarer] {AssetPath}: {asset.entries.Count} kinds with models");
             return asset;
+        }
+
+        const string NaturePath = "Assets/Wayfarer/Look/NatureKit.asset";
+
+        // prop kind -> models of the Stylized Nature MegaKit, height in cells, its spread, how many in a heap
+        static readonly (Wayfarer.View.PropKind kind, string[] models, float height, float spread, int cluster)[] NatureSets =
+        {
+            (Wayfarer.View.PropKind.Tree, new[] { "CommonTree_1", "CommonTree_2", "CommonTree_3", "CommonTree_4", "CommonTree_5" }, 3.4f, 0.25f, 1),
+            (Wayfarer.View.PropKind.Pine, new[] { "Pine_1", "Pine_2", "Pine_3", "Pine_4", "Pine_5" }, 3.8f, 0.25f, 1),
+            (Wayfarer.View.PropKind.DeadTree, new[] { "DeadTree_1", "DeadTree_2", "DeadTree_3", "DeadTree_4", "DeadTree_5" }, 2.8f, 0.25f, 1),
+            (Wayfarer.View.PropKind.Bush, new[] { "Bush_Common", "Bush_Common", "Bush_Common_Flowers", "Fern_1", "Plant_1_Big" }, 0.7f, 0.3f, 1),
+            (Wayfarer.View.PropKind.Rock, new[] { "Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3" }, 0.8f, 0.4f, 1),
+            (Wayfarer.View.PropKind.Rubble, new[] { "Pebble_Round_1", "Pebble_Round_2", "Pebble_Round_3", "Pebble_Square_1", "Pebble_Square_2" }, 0.2f, 0.4f, 3),
+            (Wayfarer.View.PropKind.Boulder, new[] { "Rock_Medium_1", "Rock_Medium_2", "Rock_Medium_3" }, 0.9f, 0.15f, 1),
+        };
+
+        /// The nature kit: made once, then only empty sets are filled (Inspector edits stay).
+        static Wayfarer.View.NatureKit BuildNature()
+        {
+            var kit = AssetDatabase.LoadAssetAtPath<Wayfarer.View.NatureKit>(NaturePath);
+            if (kit == null)
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(NaturePath));
+                kit = ScriptableObject.CreateInstance<Wayfarer.View.NatureKit>();
+                AssetDatabase.CreateAsset(kit, NaturePath);
+            }
+            foreach (var (kind, names, height, spread, cluster) in NatureSets)
+            {
+                var set = kit.sets.Find(s => s.kind == kind);
+                if (set != null && set.models.Length > 0 && set.models.All(m => m != null)) continue;
+                var models = names.Select(n => AssetDatabase.LoadAssetAtPath<GameObject>(QuaterniusImport.Nature + "FBX/" + n + ".fbx"))
+                                  .Where(m => m != null).ToArray();
+                if (models.Length == 0) { Debug.LogWarning($"[Wayfarer] no nature models for {kind}"); continue; }
+                if (set == null) kit.sets.Add(set = new Wayfarer.View.NatureKit.Set { kind = kind, height = height, sizeVariation = spread, cluster = cluster });
+                set.models = models;
+            }
+            EditorUtility.SetDirty(kit);
+            DressNature();
+            return kit;
+        }
+
+        const string NatureMaterials = "Assets/Wayfarer/Look/Nature/";
+
+        // the kit's materials (by their names in the models) -> texture, normal map, cut out, colour
+        static readonly (string name, string texture, string normal, bool cutout, Color tint)[] NatureLooks =
+        {
+            ("Bark_NormalTree", "Bark_NormalTree", "Bark_NormalTree_Normal", false, new Color(0.85f, 0.8f, 0.76f)),
+            ("Bark_DeadTree", "Bark_DeadTree", "Bark_DeadTree_Normal", false, new Color(0.8f, 0.78f, 0.74f)),
+            ("Bark_TwistedTree", "Bark_TwistedTree", "Bark_TwistedTree_Normal", false, Color.white),
+            ("Leaves_NormalTree", "Leaves_NormalTree_C", null, true, new Color(0.78f, 0.84f, 0.72f)),
+            ("Leaves_Pine", "Leaf_Pine_C", null, true, new Color(0.8f, 0.85f, 0.78f)),
+            ("Leaves_TwistedTree", "Leaves_NormalTree_C", null, true, new Color(0.72f, 0.8f, 0.66f)),   // the free kit's are red
+            ("Leaves", "Leaves", null, true, new Color(0.8f, 0.85f, 0.75f)),
+            ("Flowers", "Flowers", null, true, Color.white),
+            ("Grass", "Grass", null, true, new Color(0.8f, 0.85f, 0.75f)),
+            ("Rocks", "Rocks_Diffuse", null, false, Color.white),
+            ("PathRocks", "PathRocks_Diffuse", null, false, Color.white),
+            ("Mushrooms", "Mushrooms", null, false, Color.white),
+        };
+
+        /// Our own materials for the nature kit (made once: colours tuned in them stay), put in place
+        /// of the models' own (whose textures Unity does not reliably find).
+        static void DressNature()
+        {
+            Directory.CreateDirectory(NatureMaterials);
+            var mats = new Dictionary<string, Material>();
+            Texture2D Tex(string n) => n == null ? null : AssetDatabase.LoadAssetAtPath<Texture2D>(QuaterniusImport.Nature + "Textures/" + n + ".png");
+            foreach (var (name, texture, normal, cutout, tint) in NatureLooks)
+            {
+                var path = NatureMaterials + name + ".mat";
+                var m = AssetDatabase.LoadAssetAtPath<Material>(path);
+                if (m == null)
+                {
+                    m = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = name, enableInstancing = true };
+                    m.SetTexture("_BaseMap", Tex(texture));
+                    m.SetColor("_BaseColor", tint);
+                    m.SetFloat("_Smoothness", 0.05f);
+                    var bump = Tex(normal);
+                    if (bump != null) { m.SetTexture("_BumpMap", bump); m.EnableKeyword("_NORMALMAP"); }
+                    if (cutout)
+                    {
+                        m.SetFloat("_AlphaClip", 1f);
+                        m.SetFloat("_Cutoff", 0.5f);
+                        m.EnableKeyword("_ALPHATEST_ON");
+                        m.SetFloat("_Cull", 0f);   // both sides of a leaf card
+                        m.doubleSidedGI = true;
+                        m.renderQueue = (int)UnityEngine.Rendering.RenderQueue.AlphaTest;
+                    }
+                    AssetDatabase.CreateAsset(m, path);
+                }
+                mats[name] = m;
+            }
+            mats["Material"] = mats["Leaves_NormalTree"];   // the bush's second, nameless material
+
+            foreach (var file in Directory.GetFiles(QuaterniusImport.Nature + "FBX", "*.fbx"))
+            {
+                var path = file.Replace('\\', '/');
+                if (AssetImporter.GetAtPath(path) is not ModelImporter importer) continue;
+                var bytes = File.ReadAllBytes(path);
+                bool changed = false;
+                foreach (var (name, mat) in mats)
+                {
+                    // a binary FBX names a material as "<name>, 0, 1, Material"
+                    var key = System.Text.Encoding.ASCII.GetBytes(name + "\0\u0001Material");
+                    if (!Contains(bytes, key)) continue;
+                    var id = new AssetImporter.SourceAssetIdentifier(typeof(Material), name);
+                    if (importer.GetExternalObjectMap().TryGetValue(id, out var had) && had == mat) continue;
+                    importer.AddRemap(id, mat);
+                    changed = true;
+                }
+                if (changed) importer.SaveAndReimport();
+            }
+        }
+
+        static bool Contains(byte[] data, byte[] key)
+        {
+            for (int i = 0; i + key.Length <= data.Length; i++)
+            {
+                int k = 0;
+                while (k < key.Length && data[i + k] == key[k]) k++;
+                if (k == key.Length) return true;
+            }
+            return false;
         }
 
         /// clipFor: the clip that plays a UnitAnims state (null = the clip named like the state).

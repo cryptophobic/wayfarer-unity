@@ -95,6 +95,9 @@ namespace Wayfarer.Battle
 
         public List<Entry> entries = new();
 
+        [Tooltip("Деревья, кусты и камни моделями (вместо нарисованных кодом); пусто — как раньше")]
+        public View.NatureKit nature;
+
         public Entry For(string kind) => entries.Find(e => e.kind == kind && e.model != null);
 
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");

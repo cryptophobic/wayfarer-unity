@@ -48,19 +48,21 @@ namespace Wayfarer.Battle
         [SerializeField] Color targetColor = new(1f, 0.45f, 0.15f, 0.55f);
 
         // The look of the board. Tweak in the Inspector, then |< / >| reopens the battle with it.
-        [Header("Вид поля (после правки нажми |< или >| в игре)")]
+        [Header("Вид поля (цвета травы меняются сразу; остальное — после |< или >|)")]
         [Tooltip("Цвет травы на клетках поля.")]
-        [SerializeField] Color grassColor = new(0.44f, 0.64f, 0.30f);
+        [SerializeField] Color fieldGrass = new(0.24f, 0.33f, 0.19f);
         [Tooltip("Насколько клетки травы отличаются друг от друга (0 = все одинаковые).")]
         [Range(0f, 0.3f)] [SerializeField] float grassVariation = 0.08f;
         [Tooltip("Цвет травы вокруг поля.")]
-        [SerializeField] Color groundColor = new(0.36f, 0.55f, 0.25f);
+        [SerializeField] Color fieldGround = new(0.19f, 0.27f, 0.15f);
         [Tooltip("Цвет камней (непроходимые клетки).")]
         [SerializeField] Color rockColor = new(0.55f, 0.55f, 0.53f);
         [Tooltip("Мох на камнях.")]
         [SerializeField] Color mossColor = new(0.38f, 0.52f, 0.26f);
         [Tooltip("Приглушить зелень поля и травы вокруг (0 — как задано выше, 1 — совсем серая).")]
-        [Range(0f, 1f)] [SerializeField] float fieldMute = 0.35f;
+        [Range(0f, 1f)] [SerializeField] float fieldMuting = 0.15f;
+        [Tooltip("Деревья, кусты и камни — модели Quaternius (снять — нарисованные кодом, как раньше).")]
+        [SerializeField] bool useNatureModels = true;
         [Tooltip("Настроение места (цвет кадра, солнце, дымка) по биому боя, как в мире.")]
         [SerializeField] bool moods = true;
         [Tooltip("Цвет и прозрачность (A) линий сетки.")]
@@ -126,6 +128,7 @@ namespace Wayfarer.Battle
 
         void Update()
         {
+            if (recolor) RepaintField();
             Keys();
             engine?.Pump(LiveFailed);
             var gp = Gamepad.current;
@@ -863,9 +866,26 @@ namespace Wayfarer.Battle
             log.Clear();
         }
 
-        void BuildBoard()
+        Transform field;
+        bool recolor;
+
+        // a colour of the field changed in the Inspector during play: repaint it at once
+        void OnValidate() { if (Application.isPlaying) recolor = true; }
+
+        void RepaintField()
+        {
+            recolor = false;
+            if (root == null || Record == null) return;
+            if (field != null) Destroy(field.gameObject);
+            BuildField();
+        }
+
+        /// The cells' grass and the grass around the board (repainted when their colours change).
+        void BuildField()
         {
             var r = Record;
+            field = new GameObject("Field").transform;
+            field.SetParent(root, false);
             var w = new WorldData { Width = r.Width, Height = r.Height };   // the mesher needs only the size
             // blockers are boulders (as on the world map) on stony ground; grass varies a little per
             // cell (quantized: the atlas holds 4096 colours)
@@ -874,7 +894,7 @@ namespace Wayfarer.Battle
             {
                 float n = Mathf.Round(Hash(x, y, 0) * 8f) / 8f * 2f - 1f;
                 if (r.IsBlocked(x, y)) return Tint(rockColor * 0.82f, n * 0.08f);
-                return Tint(Mute(grassColor), n * grassVariation);
+                return Tint(Mute(fieldGrass), n * grassVariation);
             }
             var atlas = new ColorAtlas();
             var mat = Own(MakeMaterial(Color.white));
@@ -882,17 +902,23 @@ namespace Wayfarer.Battle
             {
                 Own(mesh);
                 var go = new GameObject(mesh.name);
-                go.transform.SetParent(root, false);
+                go.transform.SetParent(field, false);
                 go.AddComponent<MeshFilter>().sharedMesh = mesh;
                 go.AddComponent<MeshRenderer>().sharedMaterial = mat;
             }
             mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
-            BuildBoulders();
 
             // grass around the board, so it sits in a field instead of floating in the void
-            var ground = Primitive(PrimitiveType.Plane, "Ground", root, new Vector3(r.Width / 2f, -0.02f, r.Height / 2f),
-                                   new Vector3(r.Width + 80f, 1f, r.Height + 80f) / 10f, Own(MakeMaterial(BattleBackdrop.Ground(biome, Mute(groundColor)))));
+            var ground = Primitive(PrimitiveType.Plane, "Ground", field, new Vector3(r.Width / 2f, -0.02f, r.Height / 2f),
+                                   new Vector3(r.Width + 80f, 1f, r.Height + 80f) / 10f, Own(MakeMaterial(BattleBackdrop.Ground(biome, Mute(fieldGround)))));
             ground.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        }
+
+        void BuildBoard()
+        {
+            var r = Record;
+            BuildField();
+            BuildBoulders();
 
             var grid = new GameObject("Grid");
             grid.transform.SetParent(root, false);
@@ -922,6 +948,13 @@ namespace Wayfarer.Battle
             var props = new List<PropMesher.Placement>();
             var buildings = new List<PropMesher.Building>();
             BattleBackdrop.Build(biome, r.Width, r.Height, r.Doc.seed + index, sceneryDensity, props, buildings, out var pond);
+            var kit = Nature;
+            if (kit != null)   // trees, bushes, rocks as models; the rest (fences, walls, houses) stays drawn by code
+            {
+                var holder = new GameObject("Nature").transform;
+                holder.SetParent(root, false);
+                props.RemoveAll(p => kit.Has(p.Kind) && kit.Place(p.Kind, p.Position, p.Seed, holder) != null);
+            }
             var atlas = new ColorAtlas();
             if (props.Count > 0 || buildings.Count > 0)
             {
@@ -942,10 +975,31 @@ namespace Wayfarer.Battle
             }
         }
 
+        View.NatureKit Nature => useNatureModels && models != null ? models.nature : null;
+
         /// A boulder on every blocked cell, bigger where blocked cells crowd together, mossy now and then.
         void BuildBoulders()
         {
             var r = Record;
+            var kit = Nature;
+            if (kit != null && kit.Has(View.PropKind.Boulder))
+            {
+                var holder = new GameObject("Boulders").transform;
+                holder.SetParent(root, false);
+                for (int y = 0; y < r.Height; y++)
+                for (int x = 0; x < r.Width; x++)
+                {
+                    if (!r.IsBlocked(x, y)) continue;
+                    int crowd = 0;
+                    for (int dy = -1; dy <= 1; dy++)
+                    for (int dx = -1; dx <= 1; dx++)
+                        if ((dx != 0 || dy != 0) && r.IsBlocked(x + dx, y + dy)) crowd++;
+                    // fills its cell (an obstacle must read as one), taller inside a rock mass
+                    kit.Place(View.PropKind.Boulder, r.CellCenter(x, y), x * 7919 + y * 104729 + 13, holder,
+                              Mathf.Lerp(0.85f, 1.5f, crowd / 8f), 0.95f);
+                }
+                return;
+            }
             var props = new List<PropMesher.Placement>();
             for (int y = 0; y < r.Height; y++)
             for (int x = 0; x < r.Width; x++)
@@ -1310,7 +1364,7 @@ namespace Wayfarer.Battle
         {
             float grey = c.r * 0.3f + c.g * 0.59f + c.b * 0.11f;
             var olive = new Color(grey * 1.05f, grey, grey * 0.8f);
-            return Color.Lerp(c, olive, fieldMute);
+            return Color.Lerp(c, olive, fieldMuting);
         }
 
         static Color Tint(Color c, float k) =>
