@@ -135,6 +135,16 @@ namespace Wayfarer.Editor
             ("new knight", "Male_Ranger", new[] { "Hair_Buzzed", "Hair_Beard", "Superhero_Male_FullBody" }, 0.9f, 0, NoHue),     // Гарт, крупнее
             ("new villager", "Male_Peasant", new[] { "Hair_SimpleParted", "Superhero_Male_FullBody" }, 0.8f, 0, NoHue),
             ("new villager f", "Female_Peasant", new[] { "Hair_Buns", "Superhero_Female_FullBody" }, 0.8f, 0, NoHue),
+            // the party (weapons in hand: later)
+            ("knight", "Male_Ranger", new[] { "Hair_Buzzed", "Hair_Beard", "Superhero_Male_FullBody" }, 0.92f, 3, Hue(0.42f, 0.24f, 0.14f)),   // Гарт: the biggest
+            ("rogue", "Female_Ranger", new[] { "Hair_Long", "Superhero_Female_FullBody" }, 0.8f, 0, Hue(0.55f, 0.22f, 0.1f)),                // Рен
+            ("mage", "Male_Peasant", new[] { "Hair_Long", "Superhero_Male_FullBody" }, 0.82f, 2, Hue(0.16f, 0.14f, 0.14f)),                // Каел
+            ("monk", "Female_Peasant", new[] { "Hair_Buns", "Superhero_Female_FullBody" }, 0.78f, 0, Hue(0.85f, 0.75f, 0.55f)),            // Елі
+            // enemies of enemies.md that are people
+            ("brigand", "Male_Peasant", new[] { "Hair_Buzzed", "Hair_Beard", "Superhero_Male_FullBody" }, 0.84f, 2, Hue(0.2f, 0.17f, 0.15f)),
+            ("cutthroat", "Male_Peasant", new[] { "Hair_Buzzed", "Hair_Beard", "Superhero_Male_FullBody" }, 0.84f, 2, Hue(0.2f, 0.17f, 0.15f)),
+            ("bowman", "Female_Ranger", new[] { "Hair_Buns", "Superhero_Female_FullBody" }, 0.8f, 3, Hue(0.25f, 0.18f, 0.12f)),
+            ("watchman", "Male_Ranger", new[] { "Hair_SimpleParted", "Superhero_Male_FullBody" }, 0.86f, 0, Hue(0.45f, 0.35f, 0.25f)),
             // people of the world map
             ("shepherd", "Male_Peasant", new[] { "Hair_SimpleParted", "Hair_Beard", "Superhero_Male_FullBody" }, 0.8f, 0, Hue(0.62f, 0.6f, 0.56f)),   // сивий
             ("woodcutter", "Male_Peasant", new[] { "Hair_Buzzed", "Hair_Beard", "Superhero_Male_FullBody" }, 0.84f, 2, Hue(0.35f, 0.2f, 0.12f)),

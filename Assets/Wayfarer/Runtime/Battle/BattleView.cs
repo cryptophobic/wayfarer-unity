@@ -501,12 +501,15 @@ namespace Wayfarer.Battle
             {
                 if (!m.TryGetComponent(out Animator a)) a = m.AddComponent<Animator>();
                 a.runtimeAnimatorController = entry.controller;
+                a.Rebind();   // a Humanoid takes its pose only once bound
                 a.Update(0f);
             }
             icons ??= new IconFactory();
             bool beast = entry.fitLength > 0f;
+            bool grownUp = entry.attachments.Length > 0;   // Quaternius people: a small head on a tall body
             return portraits[kind] = beast
                 ? icons.Snap(m, new Vector3(0.55f, -0.3f, -1f), 0.95f)
+                : grownUp ? icons.Snap(m, new Vector3(0.25f, -0.2f, -1f), 0.95f, 0.36f, 0.28f)
                 : icons.Snap(m, new Vector3(0.25f, -0.2f, -1f), 0.95f, 0.22f, 0.55f);
         }
 

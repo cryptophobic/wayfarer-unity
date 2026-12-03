@@ -1774,6 +1774,9 @@ namespace Wayfarer.View
         }
 
         /// A hero's model standing still, for a portrait (null if the models aren't built).
+        /// Whether a kind's model is a Quaternius person (a small head on a tall body: framed higher).
+        public bool GrownUp(string kind) => people != null && people.For(kind) is { } e && e.attachments.Length > 0;
+
         public GameObject PersonModel(string kind)
         {
             var entry = people != null ? people.For(kind) : null;
@@ -1786,6 +1789,7 @@ namespace Wayfarer.View
             {
                 if (!model.TryGetComponent(out Animator a)) a = model.AddComponent<Animator>();
                 a.runtimeAnimatorController = entry.controller;
+                a.Rebind();   // a Humanoid takes its pose only once bound
                 a.Update(0f);
             }
             return model;

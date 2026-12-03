@@ -343,7 +343,9 @@ namespace Wayfarer.View
             var model = view.PersonModel(kind);
             icons ??= new IconFactory();
             // from the front, a little from above: head and shoulders
-            return portraits[kind] = model == null ? null : icons.Snap(model, new Vector3(0.25f, -0.2f, -1f), 0.95f, 0.22f, 0.55f);
+            return portraits[kind] = model == null ? null
+                : view.GrownUp(kind) ? icons.Snap(model, new Vector3(0.25f, -0.2f, -1f), 0.95f, 0.36f, 0.28f)
+                : icons.Snap(model, new Vector3(0.25f, -0.2f, -1f), 0.95f, 0.22f, 0.55f);
         }
 
         PartyJson Party()
