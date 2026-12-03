@@ -42,15 +42,16 @@ namespace Wayfarer.Battle
         /// `shade` are trees whose shadow leaves moss under them.
         public static Texture2D Paint(Recipe k, Rect area, Rect board, IReadOnlyList<Vector3> shade, int seed, int res = 2048)
         {
-            // the broad patches at a quarter of the size, then smoothly enlarged
-            int lo = res / 4;
+            // the broad patches at an eighth of the size, then smoothly enlarged
+            int lo = res / 8;
             var bright = new float[lo * lo];
             var dry = new float[lo * lo];
             var earth = new float[lo * lo];
             var moss = new float[lo * lo];
             float ox = (seed % 997) * 1.37f, oz = (seed % 613) * 2.11f;
             float px = area.width / lo, pz = area.height / lo;   // world units per low pixel
-            for (int j = 0; j < lo; j++)
+            System.Threading.Tasks.Parallel.For(0, lo, j =>   // rows on all the processor's cores
+            {
             for (int i = 0; i < lo; i++)
             {
                 float x = area.xMin + (i + 0.5f) * px, z = area.yMin + (j + 0.5f) * pz;
@@ -59,6 +60,7 @@ namespace Wayfarer.Battle
                 dry[n] = Smooth(0.58f, 0.74f, Fbm(x * 0.13f + 31f + ox, z * 0.13f - 17f + oz)) * k.Dry;
                 earth[n] = Smooth(0.66f, 0.76f, Fbm(x * 0.21f - 53f + ox, z * 0.21f + 29f + oz)) * k.Earth;
             }
+            });
             // moss under the trees: soft dark blobs
             foreach (var t in shade)
             {
@@ -78,37 +80,66 @@ namespace Wayfarer.Battle
             var shadeColor = new Color(k.Grass.r * 0.62f, k.Grass.g * 0.72f, k.Grass.b * 0.66f);
             var pixels = new Color32[res * res];
             float fx = area.width / res, fz = area.height / res;
-            for (int j = 0; j < res; j++)
+            // where each column and row of the picture falls in the coarse grid (the same for all rows)
+            int step = res / lo;
+            var at0 = new int[res];
+            var frac = new float[res];
+            for (int i = 0; i < res; i++)
+            {
+                float l = Mathf.Clamp((i + 0.5f) / step - 0.5f, 0f, lo - 1.001f);
+                at0[i] = (int)l;
+                frac[i] = l - (int)l;
+            }
+            float detail = k.Detail;
+            System.Threading.Tasks.Parallel.For(0, res, j =>   // rows on all the processor's cores
             {
                 float z = area.yMin + (j + 0.5f) * fz;
-                float lj = Mathf.Clamp((j + 0.5f) / 4f - 0.5f, 0f, lo - 1.001f);
-                int j0 = (int)lj; float tj = lj - j0;
+                int r0 = at0[j] * lo, r1 = r0 + lo;
+                float tj = frac[j];
+                float outZ = Mathf.Max(board.yMin - z, z - board.yMax, 0f);
                 for (int i = 0; i < res; i++)
                 {
                     float x = area.xMin + (i + 0.5f) * fx;
-                    float li = Mathf.Clamp((i + 0.5f) / 4f - 0.5f, 0f, lo - 1.001f);
-                    int i0 = (int)li; float ti = li - i0;
-                    float B(float[] a) => Mathf.Lerp(Mathf.Lerp(a[j0 * lo + i0], a[j0 * lo + i0 + 1], ti),
-                                                     Mathf.Lerp(a[(j0 + 1) * lo + i0], a[(j0 + 1) * lo + i0 + 1], ti), tj);
+                    int c0 = at0[i];
+                    float ti = frac[i];
+                    int a00 = r0 + c0, a01 = a00 + 1, a10 = r1 + c0, a11 = a10 + 1;
+                    float w00 = (1f - ti) * (1f - tj), w01 = ti * (1f - tj), w10 = (1f - ti) * tj, w11 = ti * tj;
+                    float vb = bright[a00] * w00 + bright[a01] * w01 + bright[a10] * w10 + bright[a11] * w11;
+                    float vd = dry[a00] * w00 + dry[a01] * w01 + dry[a10] * w10 + dry[a11] * w11;
+                    float ve = earth[a00] * w00 + earth[a01] * w01 + earth[a10] * w10 + earth[a11] * w11;
+                    float vm = moss[a00] * w00 + moss[a01] * w01 + moss[a10] * w10 + moss[a11] * w11;
 
                     // inside the board: its own colour, fading out over a cell and a half
-                    float outX = Mathf.Max(board.xMin - x, x - board.xMax, 0f), outZ = Mathf.Max(board.yMin - z, z - board.yMax, 0f);
-                    float inside = 1f - Smooth(0f, 1.5f, Mathf.Sqrt(outX * outX + outZ * outZ));
-                    var c = Color.Lerp(k.Grass, k.Clearing, inside);
+                    float outX = Mathf.Max(board.xMin - x, x - board.xMax, 0f);
+                    float o = Mathf.Sqrt(outX * outX + outZ * outZ) / 1.5f;
+                    float inside = o >= 1f ? 0f : 1f - o * o * (3f - 2f * o);
                     float calm = 1f - inside * 0.6f;   // the clearing is calmer: its cells must read
+                    float cr = k.Grass.r + (k.Clearing.r - k.Grass.r) * inside;
+                    float cg = k.Grass.g + (k.Clearing.g - k.Grass.g) * inside;
+                    float cb = k.Grass.b + (k.Clearing.b - k.Grass.b) * inside;
 
-                    float detail = k.Detail;
-                    c *= 1f + B(bright) * 0.12f * detail;
-                    c = Color.Lerp(c, k.DryColor, B(dry) * 0.55f * detail * calm);
-                    c = Color.Lerp(c, k.EarthColor, B(earth) * 0.8f * detail * calm);
-                    c = Color.Lerp(c, shadeColor, B(moss) * 0.6f * detail);
+                    float m = 1f + vb * 0.12f * detail;
+                    cr *= m; cg *= m; cb *= m;
+                    float t = vd * 0.55f * detail * calm;
+                    cr += (k.DryColor.r - cr) * t; cg += (k.DryColor.g - cg) * t; cb += (k.DryColor.b - cb) * t;
+                    t = ve * 0.8f * detail * calm;
+                    cr += (k.EarthColor.r - cr) * t; cg += (k.EarthColor.g - cg) * t; cb += (k.EarthColor.b - cb) * t;
+                    t = vm * 0.6f * detail;
+                    cr += (shadeColor.r - cr) * t; cg += (shadeColor.g - cg) * t; cb += (shadeColor.b - cb) * t;
                     // clumps of grass and a fine grain, as brush strokes would leave
                     float clump = Mathf.PerlinNoise(x * 1.7f + ox, z * 2.3f + oz) * 2f - 1f;
                     float grain = Hash(i, j, seed) * 2f - 1f;
-                    c *= 1f + (clump * 0.07f + grain * 0.035f) * detail;
-                    pixels[j * res + i] = new Color(c.r, c.g, c.b, 1f);
+                    m = 1f + (clump * 0.07f + grain * 0.035f) * detail;
+                    cr *= m; cg *= m; cb *= m;
+                    // towards the picture's edge, plain grass (the unpainted ground beyond it)
+                    float edge = Mathf.Min(Mathf.Min(x - area.xMin, area.xMax - x), Mathf.Min(z - area.yMin, area.yMax - z));
+                    float keep = Mathf.Clamp01(edge / 4f);
+                    cr = k.Grass.r + (cr - k.Grass.r) * keep;
+                    cg = k.Grass.g + (cg - k.Grass.g) * keep;
+                    cb = k.Grass.b + (cb - k.Grass.b) * keep;
+                    pixels[j * res + i] = new Color32(Byte(cr), Byte(cg), Byte(cb), 255);
                 }
-            }
+            });
             var tex = new Texture2D(res, res, TextureFormat.RGBA32, true)
             {
                 name = "Battle ground", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Trilinear, anisoLevel = 4,
@@ -133,6 +164,8 @@ namespace Wayfarer.Battle
             m.RecalculateBounds();
             return m;
         }
+
+        static byte Byte(float v) => (byte)(v <= 0f ? 0 : v >= 1f ? 255 : (int)(v * 255f + 0.5f));
 
         static float Fbm(float x, float z) =>
             (Mathf.PerlinNoise(x, z) * 0.55f + Mathf.PerlinNoise(x * 2.03f + 7.1f, z * 2.03f - 3.3f) * 0.3f

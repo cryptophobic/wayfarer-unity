@@ -59,6 +59,8 @@ namespace Wayfarer.Battle
         [SerializeField] Color cellColor = new(1f, 0.97f, 0.86f, 0.07f);
         [Tooltip("Насколько пятнистая земля: выгоревшая трава, проплешины, мох под деревьями (0 — ровная).")]
         [Range(0f, 1.5f)] [SerializeField] float groundDetail = 1f;
+        [Tooltip("Рисовать землю (снять — земля одного цвета, бой открывается быстрее).")]
+        [SerializeField] bool paintGround = true;
         [Tooltip("Цвет камней (непроходимые клетки).")]
         [SerializeField] Color rockColor = new(0.55f, 0.55f, 0.53f);
         [Tooltip("Мох на камнях.")]
@@ -882,13 +884,19 @@ namespace Wayfarer.Battle
         readonly List<Vector3> shade = new();   // trees: moss under them
 
         /// The ground's picture: grass in patches, dry spots, bald earth, moss under the trees.
-        void PaintGround(int res = 2048)
+        void PaintGround(int res = 1024)
         {
             if (groundMat == null || Record == null) return;
             var r = Record;
+            var plain = BattleBackdrop.Ground(biome, Mute(fieldGround));
+            groundMat.SetColor(BaseColorId, paintGround ? Color.white : plain);
+            groundMat.SetTexture(BaseMapId, null);
+            if (!paintGround) return;
+            var clock = System.Diagnostics.Stopwatch.StartNew();
             var recipe = GroundPainter.For(biome, BattleBackdrop.Ground(biome, Mute(fieldGround)), Mute(fieldGrass), groundDetail);
             var tex = Own(GroundPainter.Paint(recipe, groundArea, new Rect(0f, 0f, r.Width, r.Height), shade, r.Doc.seed + index, res));
             groundMat.SetTexture(BaseMapId, tex);
+            Debug.Log($"[Wayfarer] ground painted in {clock.ElapsedMilliseconds} ms");
         }
 
         void RepaintField()
@@ -897,7 +905,7 @@ namespace Wayfarer.Battle
             if (root == null || Record == null) return;
             if (field != null) Destroy(field.gameObject);
             BuildField();
-            PaintGround(1024);   // quicker while a colour is being dragged
+            PaintGround(512);   // quicker while a colour is being dragged
         }
 
         /// The cells' grass and the grass around the board (repainted when their colours change).
@@ -937,7 +945,12 @@ namespace Wayfarer.Battle
             mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
 
             // the ground: under the board and all round it, painted (PaintGround) once the trees stand
-            groundArea = new Rect(r.Width / 2f - (r.Width + 80f) / 2f, r.Height / 2f - (r.Height + 80f) / 2f, r.Width + 80f, r.Height + 80f);
+            // painted near the board (where the eye is), plain grass beyond to the horizon
+            const float near = 16f;
+            groundArea = new Rect(-near, -near, r.Width + 2f * near, r.Height + 2f * near);
+            var far = Primitive(PrimitiveType.Plane, "Far ground", field, new Vector3(r.Width / 2f, -0.03f, r.Height / 2f),
+                                new Vector3(r.Width + 80f, 1f, r.Height + 80f) / 10f, Own(MakeMaterial(BattleBackdrop.Ground(biome, Mute(fieldGround)))));
+            far.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var ground = new GameObject("Ground");
             ground.transform.SetParent(field, false);
             ground.AddComponent<MeshFilter>().sharedMesh = Own(GroundPainter.Quad(groundArea, -0.02f));
@@ -981,6 +994,18 @@ namespace Wayfarer.Battle
             var props = new List<PropMesher.Placement>();
             var buildings = new List<PropMesher.Building>();
             BattleBackdrop.Build(biome, r.Width, r.Height, r.Doc.seed + index, sceneryDensity, props, buildings, out var pond);
+            // thinned per kind (seeded: the same battle keeps the same ones)
+            props.RemoveAll(p =>
+            {
+                float share = p.Kind switch
+                {
+                    View.PropKind.Tree or View.PropKind.Pine or View.PropKind.DeadTree => treeShare,
+                    View.PropKind.Rock or View.PropKind.Rubble => rockShare,
+                    View.PropKind.Bush => bushShare,
+                    _ => 1f,
+                };
+                return share < 1f && Hash(Mathf.RoundToInt(p.Position.x * 10f), Mathf.RoundToInt(p.Position.z * 10f), 5) >= share;
+            });
             shade.Clear();
             foreach (var p in props)
                 if (p.Kind is View.PropKind.Tree or View.PropKind.Pine) shade.Add(p.Position);
@@ -1012,6 +1037,12 @@ namespace Wayfarer.Battle
             }
         }
 
+        [Tooltip("Доля деревьев вокруг поля (1 — все, 0 — ни одного). Общая густота — Scenery Density.")]
+        [Range(0f, 1f)] [SerializeField] float treeShare = 1f;
+        [Tooltip("Доля камней вокруг поля (1 — все, 0 — ни одного).")]
+        [Range(0f, 1f)] [SerializeField] float rockShare = 1f;
+        [Tooltip("Доля кустов и папоротников вокруг поля (1 — все, 0 — ни одного).")]
+        [Range(0f, 1f)] [SerializeField] float bushShare = 1f;
         [Tooltip("Сколько травы, цветов и грибов вокруг поля (0 — нет).")]
         [Range(0f, 3f)] [SerializeField] float groundCover = 1f;
 
