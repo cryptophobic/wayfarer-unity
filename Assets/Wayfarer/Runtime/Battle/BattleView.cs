@@ -850,6 +850,7 @@ namespace Wayfarer.Battle
                 if (!TryGetComponent<View.MoodLook>(out var mood)) mood = gameObject.AddComponent<View.MoodLook>();
                 mood.EnterBiome(biome, instant: true);
             }
+            relief = BattleRelief.Flat;   // until the scenery shapes it
             BuildBoard();
             if (place != Place.None) BuildScenery();
             PaintGround();   // once the trees stand: moss under them
@@ -881,6 +882,20 @@ namespace Wayfarer.Battle
 
         Rect groundArea;
         Material groundMat;
+        MeshFilter groundFilter;
+        BattleRelief relief = BattleRelief.Flat;
+
+        /// The ground's mesh over the whole land (the hills of `relief`; flat at first).
+        void ShapeGround()
+        {
+            if (groundFilter == null || Record == null) return;
+            var r = Record;
+            var all = new Rect(r.Width / 2f - (r.Width + 80f) / 2f, r.Height / 2f - (r.Height + 80f) / 2f, r.Width + 80f, r.Height + 80f);
+            groundFilter.sharedMesh = Own(relief.Mesh(all, groundArea, 0.5f, -0.02f));
+            // a hill casts its shadow down the slope; the flat ground needs none
+            groundFilter.GetComponent<MeshRenderer>().shadowCastingMode = relief == BattleRelief.Flat
+                ? UnityEngine.Rendering.ShadowCastingMode.Off : UnityEngine.Rendering.ShadowCastingMode.On;
+        }
         readonly List<Vector3> shade = new();   // trees: moss under them
 
         /// The ground's picture: grass in patches, dry spots, bald earth, moss under the trees.
@@ -948,16 +963,13 @@ namespace Wayfarer.Battle
             // painted near the board (where the eye is), plain grass beyond to the horizon
             const float near = 16f;
             groundArea = new Rect(-near, -near, r.Width + 2f * near, r.Height + 2f * near);
-            var far = Primitive(PrimitiveType.Plane, "Far ground", field, new Vector3(r.Width / 2f, -0.03f, r.Height / 2f),
-                                new Vector3(r.Width + 80f, 1f, r.Height + 80f) / 10f, Own(MakeMaterial(BattleBackdrop.Ground(biome, Mute(fieldGround)))));
-            far.GetComponent<MeshRenderer>().shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             var ground = new GameObject("Ground");
             ground.transform.SetParent(field, false);
-            ground.AddComponent<MeshFilter>().sharedMesh = Own(GroundPainter.Quad(groundArea, -0.02f));
+            groundFilter = ground.AddComponent<MeshFilter>();
             var groundRenderer = ground.AddComponent<MeshRenderer>();
             groundMat = Own(MakeMaterial(Color.white));
             groundRenderer.sharedMaterial = groundMat;
-            groundRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            ShapeGround();
         }
 
         void BuildBoard()
@@ -1006,6 +1018,13 @@ namespace Wayfarer.Battle
                 };
                 return share < 1f && Hash(Mathf.RoundToInt(p.Position.x * 10f), Mathf.RoundToInt(p.Position.z * 10f), 5) >= share;
             });
+            relief = BattleRelief.For(biome, hills, r.Width, r.Height, r.Doc.seed + index, pond, buildings);
+            for (int i = 0; i < props.Count; i++)   // everything stands on the slope where it is
+            {
+                var p = props[i];
+                props[i] = new PropMesher.Placement(p.Kind, p.Position + Vector3.up * relief.At(p.Position.x, p.Position.z), p.Seed, p.Links);
+            }
+            ShapeGround();
             shade.Clear();
             foreach (var p in props)
                 if (p.Kind is View.PropKind.Tree or View.PropKind.Pine) shade.Add(p.Position);
@@ -1043,6 +1062,8 @@ namespace Wayfarer.Battle
         [Range(0f, 1f)] [SerializeField] float rockShare = 1f;
         [Tooltip("Доля кустов и папоротников вокруг поля (1 — все, 0 — ни одного).")]
         [Range(0f, 1f)] [SerializeField] float bushShare = 1f;
+        [Tooltip("Высота холмов вокруг поля (0 — ровно, 1 — обычно, 2 — вдвое выше). Само поле всегда ровное.")]
+        [Range(0f, 2.5f)] [SerializeField] float hills = 1f;
         [Tooltip("Сколько травы, цветов и грибов вокруг поля (0 — нет).")]
         [Range(0f, 3f)] [SerializeField] float groundCover = 1f;
 
@@ -1075,6 +1096,7 @@ namespace Wayfarer.Battle
                 if (pond.HasValue && Vector3.Distance(at, pond.Value) < 5.5f) continue;
                 float pick = R();
                 var kind = pick < mushrooms ? View.PropKind.Mushrooms : pick < mushrooms + flowers ? View.PropKind.Flowers : View.PropKind.Grass;
+                at.y = relief.At(at.x, at.z);
                 kit.Place(kind, at, rng.Next(), holder);
             }
         }

@@ -162,7 +162,14 @@ namespace Wayfarer.View
             colors.highlightedColor = new Color(1.12f, 1.08f, 1f);
             colors.pressedColor = new Color(0.85f, 0.85f, 0.85f);
             b.colors = colors;
-            b.onClick.AddListener(onClick);
+            // no keyboard focus: else Enter or Space would press the last clicked button again
+            b.navigation = new Navigation { mode = Navigation.Mode.None };
+            b.onClick.AddListener(() =>
+            {
+                if (UnityEngine.EventSystems.EventSystem.current != null)
+                    UnityEngine.EventSystems.EventSystem.current.SetSelectedGameObject(null);
+                onClick();
+            });
             return b;
         }
 
