@@ -48,6 +48,13 @@ namespace Wayfarer.View
     {
         /// Slopes lit smooth (the normal at each corner follows the land), not as flat facets.
         public static bool smoothSlopes = true;
+        /// How smooth (0 facets .. 1 fully smooth) the gentle ground is lit; steep ground keeps
+        /// some of its facets either way.
+        public static float slopeSmoothing = 0.6f;
+        /// The same for stony ground (a rocky mountainside): low keeps its facets.
+        public static float rockSmoothing = 0.1f;
+        /// Which tiles are stony (null: none).
+        public static Func<int, int, bool> stony;
 
         public const float SideShade = 0.8f;
         const float EdgeBase = -1f;   // sides at the map border go down to here
@@ -99,6 +106,7 @@ namespace Wayfarer.View
             var uvs = new List<Vector2>();
             var tris = new List<int>();
             int cw = w.Width + 1;
+            float tileSmoothing = slopeSmoothing;   // this tile's (stony ground keeps its facets)
             float G(int cx, int cy) => corners == null ? 0f : corners[cy * cw + cx];
 
             // a flat-shaded triangle facing `facing` (its winding is fixed to match)
@@ -121,7 +129,11 @@ namespace Wayfarer.View
                 n = smooth ? Vector3.up : n.normalized;   // smooth: lit as level ground, no facets
                 int i = verts.Count;
                 verts.Add(a); verts.Add(b); verts.Add(c);
-                if (na.HasValue && smoothSlopes) { normals.Add(na.Value); normals.Add(nb.Value); normals.Add(nc.Value); }
+                if (na.HasValue && smoothSlopes)
+                {
+                    float k = tileSmoothing;
+                    normals.Add(Vector3.Slerp(n, na.Value, k)); normals.Add(Vector3.Slerp(n, nb.Value, k)); normals.Add(Vector3.Slerp(n, nc.Value, k));
+                }
                 else { normals.Add(n); normals.Add(n); normals.Add(n); }
                 if (mapped) { uvs.Add(topUV(a)); uvs.Add(topUV(b)); uvs.Add(topUV(c)); }
                 else { uvs.Add(uv); uvs.Add(uv); uvs.Add(uv); }
@@ -132,6 +144,7 @@ namespace Wayfarer.View
             foreach (var tile in tiles)
             {
                 int x = tile.x, y = tile.y;
+                tileSmoothing = stony != null && stony(x, y) ? rockSmoothing : slopeSmoothing;
                 float o = offset(x, y);
                 Color32 c = color(x, y);
                 bool mapped = topUV != null;

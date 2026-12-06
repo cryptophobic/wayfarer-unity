@@ -103,11 +103,15 @@ namespace Wayfarer.View
         [Tooltip("Неровность границы: 0 — гладкие дуги, больше — рваный, «рукотворный» край.")]
         [Range(0f, 0.8f)] [SerializeField] float borderRagged = 0.35f;
         [Tooltip("Ширина мягкого перехода между видами земли (0 — резкий край).")]
-        [Range(0f, 0.3f)] [SerializeField] float borderFeather = 0.08f;
-        [Tooltip("Оттенки соседних клеток (склоны, трава) перетекают друг в друга, а не идут квадратами.")]
-        [SerializeField] bool blendShades = true;
+        [Range(0f, 0.3f)] [SerializeField] float borderSoftEdge = 0.04f;
+        [Tooltip("Насколько оттенки соседних клеток (склоны, трава) перетекают друг в друга: 0 — каждая клетка своим цветом, 1 — сплошь размыто.")]
+        [Range(0f, 1f)] [SerializeField] float shadeBlend = 0.4f;
         [Tooltip("Склоны освещены плавно, без граней-«квадратов».")]
         [SerializeField] bool smoothSlopes = true;
+        [Tooltip("Насколько плавно освещены склоны: 0 — грани, 1 — гладко (крутые склоны гор всегда сохраняют часть граней).")]
+        [Range(0f, 1f)] [SerializeField] float groundSmoothing = 1f;
+        [Tooltip("То же для каменной земли (склоны гор): 0 — угловатые грани, 1 — гладко.")]
+        [Range(0f, 1f)] [SerializeField] float rockSmoothing = 0.1f;
         [Tooltip("Насколько скруглены границы: 0.3 — почти квадраты, 0.6 — плавные изгибы, 0.8 — мягкие пятна (узкие полоски могут пропадать).")]
         [Range(0.3f, 0.8f)] [SerializeField] float groundSoftness = 0.6f;
         [Tooltip("Берег не ступенькой, а пологим спуском в воду: линия воды идёт наискосок через углы клеток.")]
@@ -566,6 +570,9 @@ namespace Wayfarer.View
 
             var atlas = new ColorAtlas();
             TerrainMesher.smoothSlopes = smoothSlopes;
+            TerrainMesher.slopeSmoothing = groundSmoothing;
+            TerrainMesher.rockSmoothing = rockSmoothing;
+            TerrainMesher.stony = (x, y) => model[w.Tiles[w.Index(x, y)]] is PropKind.Rock or PropKind.Rubble;
             var mat = Own(MakeMaterial(Color.white));
             // rounded borders between kinds of ground: a painted texture instead of a colour per tile
             Texture2D groundTex = null;
@@ -575,8 +582,8 @@ namespace Wayfarer.View
                 int dirtId = w.MaterialId("dirt");
                 groundTex = Own(GroundPainter.Paint(w, Col, Offset, m => m == dirtId ? roadPull : 0f, borderRagged, groundSoftness, w.Seed,
                                                     (x, y) => Beach(x, y) && model[w.Tiles[w.Index(x, y)]] == PropKind.None ? sandId : w.Tiles[w.Index(x, y)],
-                                                    m => blendShades || smoothBed && m == water,   // the lake bed shades from shallow to deep
-                                                    borderFeather));
+                                                    m => smoothBed && m == water,   // the lake bed shades from shallow to deep
+                                                    borderSoftEdge, shadeBlend));
                 topUV = p => new Vector2(p.x / w.Width, p.z / w.Height);
             }
             // the shore and the lake bed: four triangles a tile, lit smooth (no facets on the beach)

@@ -23,7 +23,7 @@ namespace Wayfarer.View
         /// steps of a road stay joined); noise: how ragged the borders are, in tile weights.
         public static Texture2D Paint(WorldData w, Func<int, int, Color32> color, Func<int, int, float> offset,
                                       Func<int, float> pull, float noise, float softness, int seed, Func<int, int, int> kindOf = null,
-                                      Func<int, bool> smoothColour = null, float feather = 0.08f)
+                                      Func<int, bool> smoothColour = null, float feather = 0.08f, float shadeBlend = 0f)
         {
             int W = w.Width, H = w.Height, k = Detail(w);
             var col = new Color32[W * H];
@@ -103,7 +103,8 @@ namespace Wayfarer.View
                     }
                 }
                 Color32 own32;
-                if (smoothColour != null && smoothColour(bestKind))
+                bool flows = smoothColour != null && smoothColour(bestKind);
+                if (flows || shadeBlend > 0f)
                 {
                     // a kind whose shade flows (the lake bed: shallow to deep): the colours of its
                     // tiles around, mixed by the same soft weights, instead of the nearest one's
@@ -115,6 +116,7 @@ namespace Wayfarer.View
                         r += c.r * ws[b]; g += c.g * ws[b]; bl += c.b * ws[b]; sum += ws[b];
                     }
                     own32 = sum > 0f ? new Color32((byte)(r / sum), (byte)(g / sum), (byte)(bl / sum), 255) : col[pick];
+                    if (!flows) own32 = Color32.Lerp(col[pick], own32, shadeBlend);   // its own shade, softened at the edges
                 }
                 else own32 = col[pick];
                 // right at a border the two grounds fade into each other over a pixel or two
