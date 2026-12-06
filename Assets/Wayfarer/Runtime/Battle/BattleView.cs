@@ -69,6 +69,8 @@ namespace Wayfarer.Battle
         [Range(0f, 1f)] [SerializeField] float fieldMuting = 0.15f;
         [Tooltip("Деревья, кусты и камни — модели Quaternius (снять — нарисованные кодом, как раньше).")]
         [SerializeField] bool useNatureModels = true;
+        [Tooltip("Камера плавно переезжает к тому, чей ход, и крутится вокруг него (снять — смотрит на середину поля).")]
+        [SerializeField] bool followTurn = true;
         [Tooltip("Настроение места (цвет кадра, солнце, дымка) по биому боя, как в мире.")]
         [SerializeField] bool moods = true;
         [Tooltip("Цвет и прозрачность (A) линий сетки.")]
@@ -165,6 +167,7 @@ namespace Wayfarer.Battle
         {
             if (Screen.width != screenSize.x || Screen.height != screenSize.y) ArenaChanged();
             if (controls != null && !controls.Shown) IdleCard();
+            WatchActive();
             var cam = Camera.main;
             if (cam == null) return;
             foreach (var v in views.Values) v.FaceCamera(cam.transform.rotation);
@@ -229,6 +232,19 @@ namespace Wayfarer.Battle
         }
 
         public bool FreeCameraOn { get; private set; }
+
+        /// The map camera glides over to whoever's turn it is and turns round them.
+        void WatchActive()
+        {
+            if (mapCamera == null) return;
+            Transform who = null;
+            if (followTurn && Record != null && Record.Frames > 0)
+            {
+                var s = Record.Frame(Mathf.Clamp(CurrentFrame, 0, Record.Frames - 1));
+                if (s.active >= 0 && s.winner < 0 && views.TryGetValue(s.active, out var v)) who = v.Root;
+            }
+            mapCamera.Watch(who);
+        }
 
         public void ToggleFreeCamera()
         {

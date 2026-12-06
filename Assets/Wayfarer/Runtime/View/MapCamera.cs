@@ -33,7 +33,13 @@ namespace Wayfarer.View
         [Tooltip("Насколько герой ниже середины экрана: 0 — в центре, 0.5 — на полпути к нижнему краю, 1 — у самого края. Видно больше того, что впереди.")]
         [Range(0f, 0.9f)] [SerializeField] float heroLow = 0.45f;
 
+        [Header("Бой")]
+        [Tooltip("За сколько секунд камера переезжает к тому, чей ход (больше — плавнее).")]
+        [Range(0.1f, 2f)] [SerializeField] float glideTime = 0.6f;
+
         Vector3 target;
+        Vector3 glideVelocity;
+        bool exploring = true;   // following the hero on the map (else: whoever's turn it is in battle)
         Rect bounds = new(0, 0, 1000, 1000);
         Camera cam;
         Transform follow;   // the hero, when exploring: the camera keeps it in the middle
@@ -43,10 +49,21 @@ namespace Wayfarer.View
 
         public float Yaw => yaw;
 
+        /// In battle: glide over to `who` (whose turn it is) and orbit it, keeping the turn, tilt
+        /// and distance the player chose. Null: stay where it is.
+        public void Watch(Transform who)
+        {
+            if (who == follow) return;
+            exploring = false;
+            follow = who;
+            if (who != null) lastFollow = who.position;
+        }
+
         /// Keep `who` in the middle of the view from `dist` (null: free again). While following,
         /// WASD and dragging belong to the hero; rotating and zooming still work.
         public void FollowTarget(Transform who, float dist)
         {
+            exploring = true;
             if (who != null && follow != who) distance = Mathf.Clamp(dist, distanceRange.x, distanceRange.y);
             follow = who;
             if (who != null)
@@ -119,11 +136,13 @@ namespace Wayfarer.View
             else if (touches.Count == 1 && follow == null) Pan(touches[0].screenPosition - touches[0].delta, touches[0].screenPosition);
             else MouseAndKeyboard();
             Pad();
-            if (follow != null)   // ease after the hero, so steps don't jolt the view
+            if (follow != null && exploring)   // ease after the hero, so steps don't jolt the view
             {
                 target = Vector3.Lerp(target, follow.position, 1f - Mathf.Exp(-8f * Time.unscaledDeltaTime));
                 Behind();
             }
+            else if (follow != null)   // battle: a smooth glide to whoever acts, then along with it
+                target = Vector3.SmoothDamp(target, follow.position, ref glideVelocity, glideTime, float.PositiveInfinity, Time.unscaledDeltaTime);
             Apply();
         }
 
@@ -225,7 +244,7 @@ namespace Wayfarer.View
             target.z = Mathf.Clamp(target.z, bounds.yMin, bounds.yMax);
             var rot = Quaternion.Euler(pitch, yaw, 0f);
             var at = target - rot * Vector3.forward * distance;
-            if (follow != null && cam != null && !cam.orthographic)   // lift the view: the hero sits lower on screen
+            if (follow != null && exploring && cam != null && !cam.orthographic)   // lift the view: the hero sits lower on screen
                 at += rot * Vector3.up * (heroLow * distance * Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad));
             transform.SetPositionAndRotation(at, rot);
         }

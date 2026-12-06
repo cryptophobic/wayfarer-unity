@@ -191,6 +191,7 @@ namespace Wayfarer.Battle
         }
 
         public Vector3 Position => go.transform.position;
+        public Transform Root => go.transform;
         public int Id => info.id;
 
         // ---------- state ----------
