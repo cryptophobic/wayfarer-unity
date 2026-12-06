@@ -17,8 +17,8 @@ namespace Wayfarer.View
     public sealed class Explorer : MonoBehaviour
     {
         const float Radius = 0.28f;        // tiles: the hero's footprint against solid tiles
-        const float WalkSpeed = 2.2f;      // tiles per second
-        const float RunSpeed = 4f;
+        float WalkSpeed => view != null ? view.HeroWalkSpeed : 2.4f;   // tiles per second (the World's Inspector)
+        float RunSpeed => view != null ? view.HeroRunSpeed : 5.5f;
         const float TurnSpeed = 720f;      // degrees per second
 
         WorldView view;
@@ -500,7 +500,7 @@ namespace Wayfarer.View
             // a run of its own when the model has one (built before it: the walk, only quicker)
             run &= on && animator.HasState(0, RunHash);
             if (run) pace *= WalkSpeed / RunSpeed;
-            animator.speed = on ? Mathf.Clamp(pace, 0.8f, 1.8f) : 1f;
+            animator.speed = !on ? 1f : run ? Mathf.Clamp(pace, 0.5f, 1f) * view.HeroRunAnim : Mathf.Clamp(pace, 0.8f, 1.8f) * view.HeroWalkAnim;
             int now = !on ? 0 : run ? 2 : 1;
             if (now == moving) return;
             moving = now;

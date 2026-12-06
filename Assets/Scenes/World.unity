@@ -403,6 +403,8 @@ MonoBehaviour:
     height: 6
   regionLabels: 1
   plantModels: 1
+  natureModels: 1
+  natureScale: 0.65
   forestFloor: {r: 0.27, g: 0.45, b: 0.22, a: 1}
   treeLeaves: {r: 0.33, g: 0.62, b: 0.25, a: 1}
   pineNeedles: {r: 0.16, g: 0.4, b: 0.26, a: 1}
@@ -427,7 +429,12 @@ MonoBehaviour:
   windowColor: {r: 0.16, g: 0.18, b: 0.26, a: 1}
   smoothGround: 1
   roadPull: 0.06
-  groundRagged: 0.12
+  borderRagged: 0.35
+  borderSoftEdge: 0.04
+  shadeBlend: 0.4
+  smoothSlopes: 1
+  groundSmoothing: 1
+  rockSmoothing: 0.1
   groundSoftness: 0.6
   smoothShore: 1
   smoothBed: 1
@@ -455,6 +462,10 @@ MonoBehaviour:
   stubDensity: 0.16
   explore: 1
   heroKind: new rogue
+  heroWalkSpeed: 2.4
+  heroRunSpeed: 5.5
+  heroWalkAnim: 2
+  heroRunAnim: 1.4
   people: {fileID: 11400000, guid: 548a880b92f9b4496846cb81416e83a7, type: 2}
   peopleScale: 0.65
   outskirts: 1
@@ -696,6 +707,7 @@ MonoBehaviour:
   behindLag: 1.2
   manualPause: 3
   heroLow: 0.45
+  glideTime: 0.6
 --- !u!81 &2137869027
 AudioListener:
   m_ObjectHideFlags: 0

@@ -165,7 +165,7 @@ namespace Wayfarer.Editor
         {
             UnitAnims.Idle => "Idle_Loop",
             UnitAnims.Walk => "Walk_Loop",
-            UnitAnims.Run => "Jog_Fwd_Loop|Sprint_Loop",
+            UnitAnims.Run => "Sprint_Loop|Jog_Fwd_Loop",   // a real run (the jog bobs up and down)
             UnitAnims.Guarding => "Idle_Shield_Loop|Sword_Idle",
             UnitAnims.Sitting => "Sitting_Idle_Loop",
             UnitAnims.SitDown => "Sitting_Enter",

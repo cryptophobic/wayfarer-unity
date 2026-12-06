@@ -175,6 +175,19 @@ namespace Wayfarer.View
         [SerializeField] bool explore = true;
         [Tooltip("Кем ходить: вид из UnitModels (rogue — Рен, knight — Гарт, mage — Каел, monk — Елі).")]
         [SerializeField] string heroKind = "rogue";
+        [Tooltip("Скорость шага героя, клеток в секунду.")]
+        [Range(1f, 5f)] [SerializeField] float heroWalkSpeed = 2.4f;
+        [Tooltip("Скорость бега героя (Shift или правый курок), клеток в секунду.")]
+        [Range(2f, 10f)] [SerializeField] float heroRunSpeed = 5.5f;
+        [Tooltip("Насколько быстрее играет анимация шага (1 — как в модели). Подбирай, чтобы ноги не скользили.")]
+        [Range(0.5f, 2.5f)] [SerializeField] float heroWalkAnim = 1f;
+        [Tooltip("Насколько быстрее играет анимация бега (1 — как в модели). Подбирай, чтобы ноги не скользили.")]
+        [Range(0.5f, 2.5f)] [SerializeField] float heroRunAnim = 1.4f;
+
+        public float HeroWalkSpeed => heroWalkSpeed;
+        public float HeroRunSpeed => heroRunSpeed;
+        public float HeroRunAnim => heroRunAnim;
+        public float HeroWalkAnim => heroWalkAnim;
 
         [Header("Жители")]
         [Tooltip("Какие модели у жителей (пастух, дроворуб...): тот же список, что у бойцов. Пусто — капсулы.")]
