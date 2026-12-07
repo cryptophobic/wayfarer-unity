@@ -39,14 +39,11 @@ namespace Wayfarer.Battle
         public bool Alive => process != null && !process.HasExited;
 
         /// `python`: the interpreter (absolute, or relative to `project`); `project`: the Python
-        /// repository (absolute, or relative to the Unity project folder).
+        /// repository (absolute, or relative to the Unity project folder). Both are first guesses:
+        /// see Locate for where else it looks, so one scene works on Windows and on a Mac.
         public PythonEngine(string python, string project)
         {
-            string root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
-            project = Path.GetFullPath(Path.Combine(root, project));
-            python = Path.GetFullPath(Path.Combine(project, python));
-            if (!File.Exists(python)) throw new FileNotFoundException($"Python not found: {python}");
-            if (!File.Exists(Path.Combine(project, "tools", "serve.py"))) throw new FileNotFoundException($"no tools/serve.py in {project}");
+            (project, python) = Locate(python, project);
             var info = new ProcessStartInfo(python, "tools/serve.py")
             {
                 WorkingDirectory = project, UseShellExecute = false, CreateNoWindow = true,
@@ -59,6 +56,58 @@ namespace Wayfarer.Battle
             input = new StreamWriter(process.StandardInput.BaseStream, new UTF8Encoding(false)) { AutoFlush = true, NewLine = "\n" };
             Read(process.StandardOutput, answers);
             Read(process.StandardError, logs);
+        }
+
+        /// Environment variable with the Python project folder, for a machine where it lies elsewhere.
+        public const string ProjectVariable = "WAYFARER_PYTHON";
+
+        static readonly string[] Interpreters =
+        {
+            ".venv/Scripts/python.exe", ".venv/bin/python", ".venv/bin/python3",   // Windows, Mac/Linux
+            "venv/Scripts/python.exe", "venv/bin/python", "venv/bin/python3",
+        };
+
+        /// The Python project (the first folder with tools/serve.py) and its interpreter. Looks in
+        /// $WAYFARER_PYTHON, then `project`, then PycharmProjects/Wayfarer next to the Unity project,
+        /// one level up and in the home folder; the interpreter is `python`, else the usual virtual
+        /// environment places on Windows and on a Mac.
+        public static (string project, string python) Locate(string python, string project)
+        {
+            string root = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            string home = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            var places = new List<string>();
+            void Add(string dir)
+            {
+                if (string.IsNullOrWhiteSpace(dir)) return;
+                dir = Path.GetFullPath(Path.Combine(root, dir.Trim()));
+                if (!places.Contains(dir)) places.Add(dir);
+            }
+            Add(Environment.GetEnvironmentVariable(ProjectVariable));
+            Add(project);
+            Add("../PycharmProjects/Wayfarer");
+            Add("../../PycharmProjects/Wayfarer");
+            if (!string.IsNullOrEmpty(home)) Add(Path.Combine(home, "PycharmProjects", "Wayfarer"));
+
+            string dirFound = places.Find(d => File.Exists(Path.Combine(d, "tools", "serve.py")));
+            if (dirFound == null)
+                throw new FileNotFoundException(
+                    $"no Python project (tools/serve.py) in: {string.Join("; ", places)}. " +
+                    $"Set the folder in Battle Replay > Python project, or in the {ProjectVariable} environment variable.");
+
+            var tried = new List<string>();
+            foreach (var exe in Prepend(python, Interpreters))
+            {
+                string path = Path.GetFullPath(Path.Combine(dirFound, exe.Trim()));
+                if (File.Exists(path)) return (dirFound, path);
+                if (!tried.Contains(path)) tried.Add(path);
+            }
+            throw new FileNotFoundException($"Python not found, tried: {string.Join("; ", tried)}");
+        }
+
+        static IEnumerable<string> Prepend(string first, string[] rest)
+        {
+            if (!string.IsNullOrWhiteSpace(first)) yield return first;
+            foreach (var r in rest) yield return r;
         }
 
         static void Read(StreamReader from, ConcurrentQueue<string> to)

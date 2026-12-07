@@ -514,9 +514,12 @@ namespace Wayfarer.Editor
                 clips = Clips();
             }
 
+            // Built aside and kept only if it differs from the one there: a rebuild makes new
+            // internal ids every time, which would show up in git as a change to every controller.
             var path = $"{ControllerFolder}/{model}.controller";
-            AssetDatabase.DeleteAsset(path);
-            var controller = AnimatorController.CreateAnimatorControllerAtPath(path);
+            var fresh = $"{ControllerFolder}/{model}.new.controller";
+            AssetDatabase.DeleteAsset(fresh);
+            var controller = AnimatorController.CreateAnimatorControllerAtPath(fresh);
             controller.AddParameter(UnitAnims.RestParam, AnimatorControllerParameterType.Int);
             var sm = controller.layers[0].stateMachine;
 
@@ -556,7 +559,49 @@ namespace Wayfarer.Editor
             foreach (var name in UnitAnims.Final) State(name);
             State(UnitAnims.Run);
             EditorUtility.SetDirty(controller);
-            return controller;
+            AssetDatabase.SaveAssetIfDirty(controller);
+            return KeepIfSame(controller, fresh, path);
+        }
+
+        /// The controller at `path` if it is the same as the one just built at `fresh` (which is
+        /// then deleted); otherwise the new one takes its place.
+        static AnimatorController KeepIfSame(AnimatorController built, string fresh, string path)
+        {
+            var old = AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
+            if (old != null && Describe(old) == Describe(built))
+            {
+                AssetDatabase.DeleteAsset(fresh);
+                return old;
+            }
+            AssetDatabase.DeleteAsset(path);
+            var error = AssetDatabase.MoveAsset(fresh, path);
+            if (!string.IsNullOrEmpty(error)) Debug.LogError($"[Wayfarer] {path}: {error}");
+            return AssetDatabase.LoadAssetAtPath<AnimatorController>(path);
+        }
+
+        /// What a built controller does, in words: parameters, states with their clips, transitions.
+        static string Describe(AnimatorController c)
+        {
+            var sb = new System.Text.StringBuilder();
+            foreach (var p in c.parameters) sb.Append($"param {p.name} {p.type}\n");
+            foreach (var layer in c.layers)
+            {
+                var sm = layer.stateMachine;
+                sb.Append($"layer {layer.name} default {(sm.defaultState != null ? sm.defaultState.name : "-")}\n");
+                foreach (var child in sm.states.OrderBy(x => x.state.name, System.StringComparer.Ordinal))
+                {
+                    var st = child.state;
+                    var clip = st.motion != null ? GlobalObjectId.GetGlobalObjectIdSlow(st.motion).ToString() : "-";
+                    sb.Append($"state {st.name} {clip} {st.writeDefaultValues} {st.speed}\n");
+                    foreach (var t in st.transitions)
+                    {
+                        sb.Append($"  to {(t.destinationState != null ? t.destinationState.name : "-")} {t.hasExitTime} {t.exitTime} {t.duration}");
+                        foreach (var k in t.conditions) sb.Append($" [{k.parameter} {k.mode} {k.threshold}]");
+                        sb.Append('\n');
+                    }
+                }
+            }
+            return sb.ToString();
         }
     }
 }
