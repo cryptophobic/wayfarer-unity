@@ -509,12 +509,22 @@ namespace Wayfarer.Battle
                 var start = Array.Find(Record.Frame(0).units, u => u.id == id);
                 lines.Add($"{Dim("Дух")} {Val($"{now.spirit:0.#}/{(start != null ? start.spirit : now.spirit):0.#}", new Color(0.85f, 0.75f, 1f))}");
             }
+            if (info.levels > 0)
+            {
+                var stance = BattleText.Stance(now.stance);
+                lines.Add($"{Dim("Стійка")} {Val(now.stance == "attack" ? $"{stance}, рівень {now.level}/{info.levels}" : stance, UiKit.Gold)}");
+            }
+            else if (info.abilities != null && Array.Exists(info.abilities, a => a == "wait" || a == "slip"))
+                lines.Add($"{Dim("Хитрість")} {Val(now.trick ? "є" : "нема", now.trick ? UiKit.Gold : UiKit.Stone)}");
             if (info.move > 0) lines.Add($"{Dim("Хід")} {Val(info.move, UiKit.Cream)}    {Dim("Ініціатива")} {Val(info.initiative, UiKit.Cream)}");
             return new HeroControls.Card { Name = info.label, Stats = string.Join("\n", lines), Portrait = Portrait(info.kind) };
         }
 
         IconFactory icons;
         readonly Dictionary<string, Sprite> portraits = new();
+
+        /// A unit kind's face for the turn order; null when the kind has no model.
+        internal Sprite PortraitOf(string kind) => string.IsNullOrEmpty(kind) ? null : Portrait(kind);
 
         /// A unit kind's face, photographed from its own model (an animal whole, a person head and shoulders).
         Sprite Portrait(string kind)

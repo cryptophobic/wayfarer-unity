@@ -38,6 +38,7 @@ namespace Wayfarer.Battle
         public int id, side;
         public string kind, label, labelEn;
         public int hp, shield;
+        public int levels;               // > 0: a unit with stances (Gart), its highest blow level
         public int move, initiative;     // 0 in battles exported before they were added
         public float fear;               // > 0: has spirit and may yield
         public string[] abilities;
@@ -55,6 +56,8 @@ namespace Wayfarer.Battle
     public class StateJson
     {
         public int round, active, mp, winner;
+        public int[] queue;              // who still acts this round, the active one first (absent in older files)
+        public int[] next;               // the next round's order as it stands now
         public UnitStateJson[] units;    // every unit of the battle, in id order; the gone ones !alive
     }
 
@@ -68,6 +71,8 @@ namespace Wayfarer.Battle
         public float spirit;
         public int shield;
         public string stance;            // "defense" | "attack" | ""
+        public int level;                // blow level in attack (Gart), 0..levels
+        public bool trick;               // a trick (wait, slip) at hand (Rhen)
         public int focus;
         public string casting;           // ability being cast, "" if none
         public int cx, cy;               // ... on this cell

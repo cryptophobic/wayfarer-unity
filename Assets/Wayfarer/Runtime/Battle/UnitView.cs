@@ -54,6 +54,8 @@ namespace Wayfarer.Battle
         float spirit;
         bool held, guarded, winded;
         string stance = "";
+        int level;
+        bool trick;
 
         public UnitView(UnitInfoJson info, UnitLook look, UnitModels.Entry model, Transform board, Material body,
                         Material side, Material shieldMat, Material bladeMat, Material areaMat)
@@ -135,35 +137,43 @@ namespace Wayfarer.Battle
         /// Names over the units (else only states like "слухає"); BattleView sets it from its Inspector.
         public static bool ShowNames;
 
-        const float Seg = 0.11f, Gap = 0.025f, BarH = 0.075f, Rim = 0.03f;
+        const float BarW = 0.9f, BarH = 0.075f, Rim = 0.03f, Tick = 0.012f, TickHp = 10f;
         static readonly Color HeroFill = new(0.40f, 0.85f, 0.45f), FoeFill = new(0.95f, 0.32f, 0.26f),
                               Empty = new(0.17f, 0.17f, 0.19f), Back = new(0.04f, 0.04f, 0.05f),
-                              ShieldFill = new(0.50f, 0.78f, 1f), SpiritFill = new(1f, 0.78f, 0.30f);
+                              SpiritFill = new(1f, 0.78f, 0.30f);
         static readonly Dictionary<Color, Material> flat = new();
-        readonly List<Renderer> hpSegs = new(), shieldSegs = new();
-        Transform spiritFill;
-        float barWidth, spiritMax;
+        Transform hpFill, spiritFill;
+        float spiritMax;
 
-        /// A segmented health bar (one segment per hit point), shield pips after a gap, and a thin
-        /// spirit line under it for units that may lose heart; all flat quads facing the camera.
+        /// A health bar of one width for everyone (the numbers are in tens: a wolf has 60), with a
+        /// tick every 10 HP while they stay readable, and a thin spirit line under it for units
+        /// that may lose heart; all flat quads facing the camera.
         void BuildBars()
         {
-            int n = Mathf.Max(1, info.hp), s = info.shield;
-            float hpW = n * Seg + (n - 1) * Gap, shW = s > 0 ? s * Seg + (s - 1) * Gap + Gap * 3f : 0f;
-            barWidth = hpW + shW;
             bool spiritBar = info.fear > 0f;
-            float spiritH = spiritBar ? 0.035f : 0f, below = spiritBar ? spiritH + Gap : 0f;
-            Quad("Back", new Vector3(0, -below / 2f, 0), new Vector2(barWidth + Rim * 2f, BarH + below + Rim * 2f), Back);
-            float x = -barWidth / 2f + Seg / 2f;
-            for (int i = 0; i < n; i++, x += Seg + Gap) hpSegs.Add(Quad("HP", new Vector3(x, 0, -0.005f), new Vector2(Seg, BarH), Empty));
-            x += Gap * 2f;
-            for (int i = 0; i < s; i++, x += Seg + Gap) shieldSegs.Add(Quad("Shield", new Vector3(x, 0, -0.005f), new Vector2(Seg, BarH), Empty));
+            float spiritH = spiritBar ? 0.035f : 0f, gap = 0.025f, below = spiritBar ? spiritH + gap : 0f;
+            Quad("Back", new Vector3(0, -below / 2f, 0), new Vector2(BarW + Rim * 2f, BarH + below + Rim * 2f), Back);
+            Quad("HP", new Vector3(0, 0, -0.004f), new Vector2(BarW, BarH), Empty);
+            hpFill = Quad("HPFill", new Vector3(0, 0, -0.006f), new Vector2(BarW, BarH),
+                          info.side == 0 ? HeroFill : FoeFill).transform;
+            int ticks = Mathf.CeilToInt(Mathf.Max(1, info.hp) / TickHp) - 1;
+            if (ticks <= 15)
+                for (int i = 1; i <= ticks; i++)
+                    Quad("Tick", new Vector3(-BarW / 2f + BarW * i * TickHp / info.hp, 0, -0.008f), new Vector2(Tick, BarH), Back);
             if (spiritBar)
             {
-                float y = -BarH / 2f - Gap - spiritH / 2f;
-                Quad("Spirit", new Vector3(0, y, -0.004f), new Vector2(barWidth, spiritH), Empty);
-                spiritFill = Quad("SpiritFill", new Vector3(0, y, -0.006f), new Vector2(barWidth, spiritH), SpiritFill).transform;
+                float y = -BarH / 2f - gap - spiritH / 2f;
+                Quad("Spirit", new Vector3(0, y, -0.004f), new Vector2(BarW, spiritH), Empty);
+                spiritFill = Quad("SpiritFill", new Vector3(0, y, -0.006f), new Vector2(BarW, spiritH), SpiritFill).transform;
             }
+        }
+
+        /// Fill a bar quad from the left to `k` of the full width.
+        static void FillTo(Transform bar, float k)
+        {
+            k = Mathf.Clamp01(k);
+            bar.localScale = new Vector3(Mathf.Max(0.0001f, BarW * k), bar.localScale.y, 1f);
+            bar.localPosition = new Vector3(-BarW / 2f + BarW * k / 2f, bar.localPosition.y, bar.localPosition.z);
         }
 
         Renderer Quad(string name, Vector3 at, Vector2 size, Color color)
@@ -210,7 +220,7 @@ namespace Wayfarer.Battle
             go.SetActive(true);
             go.transform.position = r.CellCenter(s.x, s.y);
             pivot.rotation = Facing(s.fx, s.fy);
-            hp = s.hp; shield = s.shield; spirit = s.spirit;
+            hp = s.hp; shield = s.shield; spirit = s.spirit; level = s.level; trick = s.trick;
             held = s.held; guarded = s.guarded; winded = s.winded;
             SetStance(s.stance);
             if (settle) Rest();
@@ -277,19 +287,25 @@ namespace Wayfarer.Battle
 
         void UpdateLabel()
         {
-            var fill = Flat(info.side == 0 ? HeroFill : FoeFill);
-            for (int i = 0; i < hpSegs.Count; i++) hpSegs[i].sharedMaterial = i < hp ? fill : Flat(Empty);
-            for (int i = 0; i < shieldSegs.Count; i++) shieldSegs[i].sharedMaterial = i < shield ? Flat(ShieldFill) : Flat(Empty);
+            if (hpFill != null) FillTo(hpFill, hp / (float)Mathf.Max(1, info.hp));
             if (spiritFill != null)
             {
                 spiritMax = Mathf.Max(spiritMax, spirit, 0.01f);
-                float k = Mathf.Clamp01(spirit / spiritMax);
-                spiritFill.localScale = new Vector3(Mathf.Max(0.0001f, barWidth * k), spiritFill.localScale.y, 1f);
-                spiritFill.localPosition = new Vector3(-barWidth / 2f + barWidth * k / 2f, spiritFill.localPosition.y, spiritFill.localPosition.z);
+                FillTo(spiritFill, spirit / spiritMax);
             }
-            string state = held ? "слухає" : winded ? "видихся" : guarded ? "захист" : "";
+            string state = held ? "слухає" : winded ? "видихся" : guarded ? "захист" : StanceWord();
             label.text = ShowNames ? (state.Length > 0 ? $"{info.label} · {state}" : info.label) : state;
         }
+
+        /// Gart's stance and blow level, Rhen's trick at hand: what the bar alone doesn't say.
+        string StanceWord()
+        {
+            if (info.levels > 0)
+                return stance == "attack" ? (level > 0 ? $"атака {level}" : "атака") : stance == "defense" ? "захист" : "";
+            return trick && HasTricks ? "хитрий" : "";
+        }
+
+        bool HasTricks => info.abilities != null && System.Array.Exists(info.abilities, a => a == "wait" || a == "slip");
 
         public void FaceCamera(Quaternion rotation)
         {

@@ -12,14 +12,14 @@ namespace Wayfarer.Battle
 
         public static string Stance(string s) => s switch
         {
-            "defense" => "оборона",
+            "defense" => "захист",
             "attack" => "атака",
             _ => "без стійки",
         };
 
         // Events after a "used" that already tell what the ability did: then "used" says nothing.
         static readonly string[] Effects =
-            { "hit", "cast", "calmed", "stance", "guarded", "held", "turned", "unmoved", "rallied", "dashed" };
+            { "hit", "cast", "calmed", "stance", "level", "guarded", "held", "turned", "unmoved", "rallied", "dashed" };
 
         /// A line for the log, or null for what the picture shows well enough (steps, ends of
         /// turns, an ability whose effect has its own line). Written with arrows and colons, so
@@ -36,6 +36,9 @@ namespace Wayfarer.Battle
                     if (step != null && Array.Exists(step.events, x => x != e && x.unit == e.unit && Array.IndexOf(Effects, x.type) >= 0))
                         return null;
                     return e.target >= 0 && e.target != e.unit ? $"{u} → {t}: {a}" : $"{u}: {a}";
+                case "level": return e.amount > 0 ? $"{u}: рівень удару {n}" : $"{u}: розгін згас";
+                case "cooling": return $"{u}: {a} відновлюється";
+                case "wary": return $"{u}: більше не підставить спину";
                 case "hit": return $"{u} → {t}: {a}, {dmg}";
                 case "opportunity": return $"{u} → {t}: навздогін, {a}, {dmg}";
                 case "blocked": return $"{u}: щит тримає {n}";

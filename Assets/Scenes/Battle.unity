@@ -163,6 +163,7 @@ MonoBehaviour:
   behindLag: 1.2
   manualPause: 3
   heroLow: 0.45
+  glideTime: 0.6
 --- !u!81 &9113680
 AudioListener:
   m_ObjectHideFlags: 0
@@ -438,15 +439,12 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Wayfarer.Runtime::Wayfarer.Battle.BattleView
   battles:
-  - {fileID: 4900000, guid: 8e82184502b3e4b2e8af43bc9999eabd, type: 3}
-  - {fileID: 4900000, guid: 2d80815e82a124ff49459deef8ab6fa2, type: 3}
-  - {fileID: 4900000, guid: 57b3317e5e3344f859d2a0c8fc881124, type: 3}
-  - {fileID: 4900000, guid: 58b6353bcac194668a01645edb226e4e, type: 3}
-  - {fileID: 4900000, guid: aea433b86eb6f49e2a9286786478f130, type: 3}
-  - {fileID: 4900000, guid: 4ad4561de619345948c4e30639ab3c7e, type: 3}
-  - {fileID: 4900000, guid: 1f543bf8a26bf481d8396d9af6c57809, type: 3}
-  - {fileID: 4900000, guid: 75137b9dc3fab42deab79e81154de895, type: 3}
-  - {fileID: 4900000, guid: 8acbd606fea744f40ad338591371ec71, type: 3}
+  - {fileID: 4900000, guid: 68f5e46e338974056a56ed908317b5d4, type: 3}
+  - {fileID: 4900000, guid: 98cbb4236ae694ad8bf5187cdc8ea83d, type: 3}
+  - {fileID: 4900000, guid: 4178d81f589c14c8e978485f6e060ac5, type: 3}
+  - {fileID: 4900000, guid: 4e62c823ed92343f0bdc293187ad83e2, type: 3}
+  - {fileID: 4900000, guid: 6a3cf26f0735e4ac3b3cd1f3e3dfe577, type: 3}
+  - {fileID: 4900000, guid: 635542aaeb5514e67ad2822ba1067ae3, type: 3}
   index: 0
   baseMaterial: {fileID: 2100000, guid: 34fe787293e984ee38b2b1494739537e, type: 2}
   models: {fileID: 11400000, guid: 548a880b92f9b4496846cb81416e83a7, type: 2}
@@ -459,14 +457,22 @@ MonoBehaviour:
   liveScenario: knight_rogue_vs_troll
   liveSeed: 0
   heroesByAi: 0
+  pickParty: 1
   moveColor: {r: 1, g: 0.97, b: 0.85, a: 0.3}
   riskyMoveColor: {r: 1, g: 0.72, b: 0.3, a: 0.38}
   targetColor: {r: 1, g: 0.45, b: 0.15, a: 0.55}
-  grassColor: {r: 0.44, g: 0.64, b: 0.3, a: 1}
+  fieldGrass: {r: 0.24, g: 0.33, b: 0.19, a: 1}
   grassVariation: 0.08
-  groundColor: {r: 0.36, g: 0.55, b: 0.25, a: 1}
+  fieldGround: {r: 0.19, g: 0.27, b: 0.15, a: 1}
+  cellColor: {r: 1, g: 0.97, b: 0.86, a: 0.07}
+  groundDetail: 1
+  paintGround: 1
   rockColor: {r: 0.55, g: 0.55, b: 0.53, a: 1}
   mossColor: {r: 0.38, g: 0.52, b: 0.26, a: 1}
+  fieldMuting: 0.15
+  useNatureModels: 1
+  followTurn: 1
+  moods: 1
   gridColor: {r: 1, g: 1, b: 0.92, a: 0.22}
   spellAreaColor: {r: 1, g: 0.38, b: 0.12, a: 0.5}
   place: 0
@@ -474,6 +480,11 @@ MonoBehaviour:
   showNames: 0
   activeGlow: {r: 1.6, g: 1.25, b: 0.45, a: 0.9}
   spellLandColor: {r: 1, g: 0.8, b: 0.25, a: 0.75}
+  treeShare: 1
+  rockShare: 1
+  bushShare: 1
+  hills: 1
+  groundCover: 1
 --- !u!4 &1058755722
 Transform:
   m_ObjectHideFlags: 0

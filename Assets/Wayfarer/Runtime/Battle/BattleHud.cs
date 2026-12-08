@@ -10,12 +10,13 @@ using Wayfarer.View;
 namespace Wayfarer.Battle
 {
     /// The battle's screen in our own style (UiKit), laid out around the arena rather than over
-    /// it: a strip at the top (who fights whom, the round, whose turn; the camera, the screen and
-    /// the log buttons), a column on the left (a live battle: the hero's turn, HeroControls; a
+    /// it: a strip at the top (who fights whom, the round, whose turn; the turn order; the log
+    /// button), a column on the left (a live battle: the hero's turn, HeroControls; a
     /// recorded one: playback), the course of the battle in a column on the right that can be
     /// folded away. The 3D view is drawn only in what is left (ArenaViewport). 1920x1080 reference.
     sealed class BattleHud
     {
+        const float TitleW = 760f, LogButtonW = 250f, SlotW = 78f, SlotStep = 86f, FaceH = 64f;
         public const float TopH = 118f, LeftW = 330f, RightW = 430f, Gap = 10f;
         const int LogLines = 22;
         const string LogPref = "wayfarer.battle.log";
@@ -23,7 +24,9 @@ namespace Wayfarer.Battle
 
         readonly BattleView view;
         readonly RectTransform canvasRt, arena, right;
-        readonly TextMeshProUGUI title, source, status, logText, logLabel, cameraLabel;
+        readonly TextMeshProUGUI title, status, logText, logLabel;
+        readonly RectTransform queueRow;
+        readonly List<QueueSlot> queueSlots = new();
         readonly TextMeshProUGUI playLabel, speedLabel;   // recorded battles only
         bool logOn;
 
@@ -50,18 +53,19 @@ namespace Wayfarer.Battle
             // top: who fights whom, the round and whose turn; buttons on the right
             var top = Strip(c, "Top", new Vector4(Gap, 0, Gap, Gap), TopH, true);
             title = UiKit.Text(top, "Title", 32, UiKit.Gold, TextAlignmentOptions.TopLeft, bold: true);
-            UiKit.Fill(title.rectTransform, new Vector4(28, 60, 820, 16));
+            LeftBlock(title.rectTransform, 60, 16);
             title.textWrappingMode = TextWrappingModes.NoWrap;
             title.overflowMode = TextOverflowModes.Truncate;
             status = UiKit.Text(top, "Status", 26, UiKit.Cream, TextAlignmentOptions.BottomLeft);
-            UiKit.Fill(status.rectTransform, new Vector4(28, 16, 820, 60));
-            source = UiKit.Text(top, "Source", 17, UiKit.Stone, TextAlignmentOptions.BottomRight);
-            UiKit.Fill(source.rectTransform, new Vector4(0, 14, 800, 60));
-            float x = -20f;
-            if (View.ScreenMode.CanToggle) { Button(top, "FullScreen", "Повний екран", view.ToggleFullScreen, new Vector2(1, 0.5f), new Vector2(230, 64), new Vector2(x, 0)); x -= 240f; }
-            cameraLabel = Button(top, "Camera", "Камера: карта", view.ToggleFreeCamera, new Vector2(1, 0.5f), new Vector2(250, 64), new Vector2(x, 0));
-            x -= 260f;
-            logLabel = Button(top, "LogToggle", "Перебіг бою", ToggleLog, new Vector2(1, 0.5f), new Vector2(250, 64), new Vector2(x, 0));
+            LeftBlock(status.rectTransform, 16, 60);
+            status.textWrappingMode = TextWrappingModes.NoWrap;
+            status.overflowMode = TextOverflowModes.Truncate;
+            logLabel = Button(top, "LogToggle", "Перебіг бою", ToggleLog, new Vector2(1, 0.5f), new Vector2(LogButtonW, 64), new Vector2(-20, 0));
+
+            // between them: who acts now and after, left to right
+            queueRow = UiKit.Rect(top, "Queue", Vector2.zero, Vector2.one, new Vector2(0, 0.5f), Vector2.zero, Vector2.zero);
+            queueRow.offsetMin = new Vector2(28 + TitleW + 20, 6);
+            queueRow.offsetMax = new Vector2(-(20 + LogButtonW + 24), -6);
 
             // left: actions (live) or playback (recorded)
             var left = Column(c, "Left", true, LeftW);
@@ -100,6 +104,16 @@ namespace Wayfarer.Battle
             logText.overflowMode = TextOverflowModes.Truncate;
 
             Layout();
+        }
+
+        /// The left part of the top strip, TitleW wide, `bottom` and `top` in from its edges.
+        static void LeftBlock(RectTransform rt, float bottom, float top)
+        {
+            rt.anchorMin = Vector2.zero;
+            rt.anchorMax = new Vector2(0, 1);
+            rt.pivot = new Vector2(0, 0.5f);
+            rt.offsetMin = new Vector2(28, bottom);
+            rt.offsetMax = new Vector2(28 + TitleW, -top);
         }
 
         /// A panel across the top (or bottom) `height` tall, inset by `pad` (left, bottom, right, top).
@@ -164,7 +178,7 @@ namespace Wayfarer.Battle
         {
             status.text = message;
             title.text = "";
-            source.text = "";
+            ShowQueue(null, null);
             logText.text = "";
         }
 
@@ -190,18 +204,85 @@ namespace Wayfarer.Battle
             var r = view.Record;
             if (playLabel != null) playLabel.text = view.Playing ? "Пауза" : "Пуск";
             if (speedLabel != null) speedLabel.text = "Швидкість " + view.SpeedLabel;
-            cameraLabel.text = view.FreeCameraOn ? "Камера: вільна" : "Камера: карта";
-            if (r == null) return;
+            if (r == null) { ShowQueue(null, null); return; }
             string Side(int side) => string.Join(", ", r.Units.Where(u => u.side == side).Select(u => u.label));
             title.text = $"{Side(0)}  <color=#{UiKit.Hex(UiKit.Cream)}>проти</color>  {Side(1)}";
-            source.text = view.Live ? r.Doc.source : $"{view.BattleIndex + 1}/{view.BattleCount}  {r.Doc.source}";
             var s = r.Frame(view.CurrentFrame);
             string Dim(string t) => $"<color=#{UiKit.Hex(UiKit.Stone)}>{t}</color>";
             var line = $"{Dim("раунд")} {s.round}";
             if (!view.Live) line += $"    {Dim("крок")} {view.CurrentFrame}/{r.Frames - 1}";
             if (s.winner >= 0) line += $"    <color=#{UiKit.Hex(UiKit.Gold)}><b>{BattleText.Winner(s.winner)}</b></color>";
             else if (s.active >= 0) line += $"    {Dim("ходить:")} <color=#{UiKit.Hex(UiKit.Gold)}>{BattleText.Name(r, s.active)}</color>";
-            status.text = line;
+            string where = view.Live ? r.Doc.source : $"{view.BattleIndex + 1}/{view.BattleCount}  {r.Doc.source}";
+            status.text = line + $"    <size=17>{Dim(where)}</size>";
+            ShowQueue(r, s);
+        }
+
+        // ---------- the turn order ----------
+
+        sealed class QueueSlot
+        {
+            public GameObject Root;
+            public Image Frame, Face, Side;
+            public TextMeshProUGUI Hp, Spirit, Initials;
+        }
+
+        /// Who acts, left to right: the active unit, the rest of this round, then the next round
+        /// (Python's `queue` and `next`). As many as there are living units, fewer if the strip is
+        /// narrow; a unit may stand twice (Rhen waits to the end of this round and leads the next)
+        /// and then the one at the end drops out.
+        void ShowQueue(BattleRecord r, StateJson s)
+        {
+            var order = new List<int>();
+            if (r != null && s != null && s.winner < 0)
+            {
+                var alive = new HashSet<int>(s.units.Where(u => u.alive).Select(u => u.id));
+                if (s.queue != null) order.AddRange(s.queue.Where(alive.Contains));
+                else if (s.active >= 0) order.Add(s.active);   // an older file: only who acts now
+                if (s.next != null) order.AddRange(s.next.Where(alive.Contains));
+                float width = queueRow.rect.width > 1f ? queueRow.rect.width
+                    : canvasRt.rect.width - (28 + TitleW + 20) - (20 + LogButtonW + 24) - 2 * Gap;
+                int fits = Mathf.Max(1, Mathf.FloorToInt((width - SlotW) / SlotStep) + 1);
+                int count = Mathf.Min(order.Count, Mathf.Min(alive.Count, fits));
+                order.RemoveRange(count, order.Count - count);
+            }
+            while (queueSlots.Count < order.Count) queueSlots.Add(NewSlot(queueSlots.Count));
+            for (int i = 0; i < queueSlots.Count; i++)
+            {
+                var slot = queueSlots[i];
+                slot.Root.SetActive(i < order.Count);
+                if (i >= order.Count) continue;
+                var info = r.Unit(order[i]);
+                var now = Array.Find(s.units, u => u.id == order[i]);
+                slot.Frame.sprite = i == 0 ? UiKit.SlotLit : UiKit.Slot;
+                var face = view.PortraitOf(info?.kind);
+                slot.Face.sprite = face;
+                slot.Face.enabled = face != null;
+                slot.Initials.text = face == null && info != null ? info.label : "";
+                slot.Side.color = info != null && info.side == 0 ? new Color(0.40f, 0.85f, 0.45f) : new Color(0.95f, 0.32f, 0.26f);
+                slot.Hp.text = now != null ? Mathf.Max(0, now.hp).ToString() : "";
+                slot.Spirit.text = now != null && info != null && info.fear > 0f ? now.spirit.ToString("0") : "";
+            }
+        }
+
+        QueueSlot NewSlot(int i)
+        {
+            var frame = UiKit.Box(queueRow, $"Slot {i}", UiKit.Slot, new Vector2(0, 1), new Vector2(SlotW, FaceH), new Vector2(i * SlotStep, 0), new Vector2(0, 1));
+            frame.raycastTarget = false;
+            var face = UiKit.Icon(frame.transform, null, new Vector4(4, 4, 4, 4));
+            var initials = UiKit.Text(frame.transform, "Name", 14, UiKit.Cream, TextAlignmentOptions.Center);
+            UiKit.Fill(initials.rectTransform, new Vector4(4, 4, 4, 4));
+            var side = UiKit.Box(frame.transform, "Side", null, new Vector2(0.5f, 0), new Vector2(SlotW - 16, 4), new Vector2(0, 2), new Vector2(0.5f, 0));
+            side.raycastTarget = false;
+            var hp = UiKit.Text(frame.transform, "HP", 19, UiKit.Grass, TextAlignmentOptions.TopLeft, bold: true);
+            var hr = hp.rectTransform;
+            hr.anchorMin = new Vector2(0, 0); hr.anchorMax = new Vector2(0.5f, 0); hr.pivot = new Vector2(0, 1);
+            hr.sizeDelta = new Vector2(0, 24); hr.anchoredPosition = new Vector2(2, -2);
+            var spirit = UiKit.Text(frame.transform, "Spirit", 19, new Color(0.85f, 0.75f, 1f), TextAlignmentOptions.TopRight, bold: true);
+            var sr = spirit.rectTransform;
+            sr.anchorMin = new Vector2(0.5f, 0); sr.anchorMax = new Vector2(1, 0); sr.pivot = new Vector2(1, 1);
+            sr.sizeDelta = new Vector2(0, 24); sr.anchoredPosition = new Vector2(-2, -2);
+            return new QueueSlot { Root = frame.gameObject, Frame = frame, Face = face, Side = side, Hp = hp, Spirit = spirit, Initials = initials };
         }
 
         static TextMeshProUGUI Button(Transform parent, string name, string label, Action onClick, Vector2 anchor, Vector2 size,

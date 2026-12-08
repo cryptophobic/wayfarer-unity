@@ -19,7 +19,7 @@ namespace Wayfarer.Tests
         public void EveryDemoBattleLoads()
         {
             var files = Files();
-            Assert.GreaterOrEqual(files.Length, 9);
+            Assert.IsNotEmpty(files, "no demo battles (tools/export_battle.py)");
             foreach (var f in files)
             {
                 var r = Load(f);
