@@ -135,7 +135,7 @@ namespace Wayfarer.Editor
             ("new knight", "Male_Ranger", new[] { "Hair_Buzzed", "Hair_Beard", "Superhero_Male_FullBody" }, 0.9f, 0, NoHue),     // Гарт, крупнее
             ("new villager", "Male_Peasant", new[] { "Hair_SimpleParted", "Superhero_Male_FullBody" }, 0.8f, 0, NoHue),
             ("new villager f", "Female_Peasant", new[] { "Hair_Buns", "Superhero_Female_FullBody" }, 0.8f, 0, NoHue),
-            // the party (weapons in hand: later)
+            // the party (weapons in hand: Arms)
             ("knight", "Male_Ranger", new[] { "Hair_Buzzed", "Hair_Beard", "Superhero_Male_FullBody" }, 0.92f, 3, Hue(0.42f, 0.24f, 0.14f)),   // Гарт: the biggest
             ("rogue", "Female_Ranger", new[] { "Hair_Long", "Superhero_Female_FullBody" }, 0.8f, 0, Hue(0.55f, 0.22f, 0.1f)),                // Рен
             ("mage", "Male_Peasant", new[] { "Hair_Long", "Superhero_Male_FullBody" }, 0.82f, 2, Hue(0.16f, 0.14f, 0.14f)),                // Каел
@@ -156,6 +156,48 @@ namespace Wayfarer.Editor
             ("hunter", "Male_Ranger", new[] { "Hair_Buzzed", "Hair_Beard", "Superhero_Male_FullBody" }, 0.82f, 0, Hue(0.3f, 0.22f, 0.16f)),
             ("treasure hunter", "Female_Ranger", new[] { "Hair_Buns", "Superhero_Female_FullBody" }, 0.78f, 3, Hue(0.2f, 0.16f, 0.14f)),
         };
+
+        // things in the hands (Fantasy Props MegaKit): the model, how it is held, where it is gripped
+        // (in its own units, read off the models), which way is along the fist and which forward
+        static readonly Dictionary<string, (HeldWay way, Vector3 grip, Vector3 along, Vector3 front)> Things = new()
+        {
+            ["Sword_Bronze"] = (HeldWay.Grip, new Vector3(0f, -0.1f, 0f), Vector3.up, Vector3.right),
+            ["Axe_Bronze"] = (HeldWay.Grip, new Vector3(0f, -0.25f, 0f), Vector3.up, Vector3.right),   // the blade sticks out to +x (in Unity)
+            ["Pickaxe_Bronze"] = (HeldWay.Grip, new Vector3(0f, -0.32f, 0f), Vector3.up, Vector3.right),
+            ["Shield_Wooden"] = (HeldWay.Forearm, Vector3.zero, Vector3.forward, Vector3.up),          // its face looks to +z
+            ["Book_7"] = (HeldWay.Palm, new Vector3(0f, -0.034f, 0f), Vector3.up, Vector3.forward),
+        };
+
+        // who holds what: (thing, hand, size); filled only into an empty list, so Inspector tweaks survive.
+        // The free kit has no bow and no staff: the bowman and the monk stay empty-handed for now.
+        static readonly (string kind, (string thing, HeldHand hand, float scale)[] held)[] Arms =
+        {
+            ("knight", new[] { ("Sword_Bronze", HeldHand.Right, 0.85f), ("Shield_Wooden", HeldHand.Left, 0.9f) }),   // Гарт
+            ("rogue", new[] { ("Sword_Bronze", HeldHand.Right, 0.55f) }),                                               // Рен: a short blade
+            ("mage", new[] { ("Book_7", HeldHand.Left, 0.8f) }),                                                        // Каел
+            ("brigand", new[] { ("Axe_Bronze", HeldHand.Right, 1f) }),
+            ("cutthroat", new[] { ("Sword_Bronze", HeldHand.Right, 0.55f) }),
+            ("watchman", new[] { ("Sword_Bronze", HeldHand.Right, 0.8f), ("Shield_Wooden", HeldHand.Left, 0.85f) }),
+            ("woodcutter", new[] { ("Axe_Bronze", HeldHand.Right, 1f) }),
+            ("scholar", new[] { ("Book_7", HeldHand.Left, 0.8f) }),
+            ("treasure hunter", new[] { ("Pickaxe_Bronze", HeldHand.Right, 0.8f) }),
+        };
+
+        static Held[] HeldOf(string kind)
+        {
+            int i = System.Array.FindIndex(Arms, a => a.kind == kind);
+            if (i < 0) return new Held[0];
+            var list = new List<Held>();
+            foreach (var (thing, hand, scale) in Arms[i].held)
+            {
+                var path = QuaterniusImport.Props + "FBX/" + thing + ".fbx";
+                var go = AssetDatabase.LoadAssetAtPath<GameObject>(path);
+                if (go == null) { Debug.LogWarning($"[Wayfarer] {path} not found; {kind} goes without it"); continue; }
+                var t = Things[thing];
+                list.Add(new Held(go, hand, t.way, scale, t.grip, t.along, t.front));
+            }
+            return list.ToArray();
+        }
 
         const string Bodies = QuaterniusImport.Folder + "UniversalBaseCharacters/Base Characters/Unity/";   // lend their heads
         const string OutfitTextures = QuaterniusImport.Folder + "ModularOutfitsFantasy/Textures/";
@@ -361,6 +403,7 @@ namespace Wayfarer.Editor
                         AssetDatabase.LoadAssetAtPath<Texture2D>($"{OutfitTextures}{outfit}/T_{outfit}_{variant}_BaseColor.png"),
                     }.Where(t => t != null).ToArray();
                 }
+                if (entry.held == null || entry.held.Length == 0) entry.held = HeldOf(kind);
             }
 
             asset.nature = BuildNature();

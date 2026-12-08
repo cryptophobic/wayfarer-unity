@@ -17,7 +17,7 @@ namespace Wayfarer.Editor
             { "Idle", "Idle_2", "Idle_2_HeadLow", "Idle_Headlow", "Walk", "Gallop", "Eating" };
         static readonly string[] HumanPacks = { "UniversalBaseCharacters/Base Characters", "ModularOutfitsFantasy", "UniversalAnimationLibrary" };
 
-        public override uint GetVersion() => 9;
+        public override uint GetVersion() => 10;
         public override int GetPostprocessOrder() => 1000;   // after URP has made its Lit material
 
         public static string Short(string clip) => clip.Substring(clip.LastIndexOf('|') + 1);
@@ -27,6 +27,7 @@ namespace Wayfarer.Editor
                                           && !path.Contains("/Modular Parts/");
         static bool Library(string path) => path.StartsWith(Folder + "UniversalAnimationLibrary") && path.Contains("UAL");
         public const string Nature = Folder + "StylizedNatureMegaKit/";
+        public const string Props = Folder + "FantasyPropsMegaKit/";
 
         void OnPreprocessModel()
         {
@@ -39,6 +40,17 @@ namespace Wayfarer.Editor
                 nature.materialSearch = ModelImporterMaterialSearch.Everywhere;
                 // simpler shapes far from the camera (a forest of the world map is thousands of trees)
                 nature.generateMeshLods = true;
+                return;
+            }
+            if (assetPath.StartsWith(Props))
+            {
+                // things in the hands: still models; readable, their corner colours are made into parts at run time
+                var props = (ModelImporter)assetImporter;
+                props.animationType = ModelImporterAnimationType.None;
+                props.importAnimation = false;
+                props.importCameras = props.importLights = false;
+                props.materialSearch = ModelImporterMaterialSearch.Everywhere;
+                props.isReadable = true;
                 return;
             }
             if (assetPath.StartsWith(Folder + "ModularOutfitsFantasy") && assetPath.Contains("/Modular Parts/"))
@@ -143,7 +155,7 @@ namespace Wayfarer.Editor
             var rest = path.Substring(Folder.Length);
             int slash = rest.IndexOf('/');
             var pack = slash > 0 ? rest.Substring(0, slash) : null;
-            return pack is "UniversalBaseCharacters" or "ModularOutfitsFantasy" or "StylizedNatureMegaKit" ? Folder + pack : null;
+            return pack is "UniversalBaseCharacters" or "ModularOutfitsFantasy" or "StylizedNatureMegaKit" or "FantasyPropsMegaKit" ? Folder + pack : null;
         }
 
         static Texture2D FindTexture(string pack, string path)
@@ -164,12 +176,12 @@ namespace Wayfarer.Editor
         void OnPreprocessTexture()
         {
             if (!assetPath.StartsWith(Folder + "UniversalBaseCharacters") && !assetPath.StartsWith(Folder + "ModularOutfitsFantasy")
-                && !assetPath.StartsWith(Nature)) return;
+                && !assetPath.StartsWith(Nature) && !assetPath.StartsWith(Props)) return;
             var importer = (TextureImporter)assetImporter;
             // a normal map ends so ("Bark_NormalTree" is the bark of a normal tree, not one)
             var name = Path.GetFileNameWithoutExtension(assetPath);
             importer.textureType = name.EndsWith("_Normal") ? TextureImporterType.NormalMap : TextureImporterType.Default;
-            importer.maxTextureSize = 1024;   // seen from above at a distance
+            importer.maxTextureSize = assetPath.StartsWith(Props) ? 512 : 1024;   // seen from above at a distance (a sword in a hand: smaller still)
         }
     }
 }

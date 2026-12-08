@@ -36,6 +36,8 @@ namespace Wayfarer.Battle
             public string[] accessories = Array.Empty<string>();
             [Tooltip("Отдельные модели на том же скелете: волосы, борода, брови (Quaternius)")]
             public GameObject[] attachments = Array.Empty<GameObject>();
+            [Tooltip("Оружие и вещи в руках (люди Quaternius): меч, топор, щит, книга")]
+            public Held[] held = Array.Empty<Held>();
             [Tooltip("Другая расцветка одежды (Quaternius): текстура вместо той, что с тем же именем без номера, например T_Peasant_2_BaseColor вместо T_Peasant_BaseColor")]
             public Texture2D[] outfit = Array.Empty<Texture2D>();
             [Tooltip("Цвет волос, бороды и бровей (прозрачный — как в модели)")]
@@ -127,6 +129,7 @@ namespace Wayfarer.Battle
                 if (Array.IndexOf(e.hide, r.name) >= 0) r.gameObject.SetActive(false);
             if (e.swatches.Length > 0) Repaint(model, e);
             foreach (var a in e.attachments) if (a != null) Attach(model, a);
+            if (e.held != null) foreach (var h in e.held) HeldItems.Hold(model, h);
             if (e.outfit.Length > 0) Reclothe(model, e.outfit);
             if (e.hairColor.a > 0f)
             {
