@@ -44,7 +44,7 @@ namespace Wayfarer.View
 
         [Header("Деревья и кусты")]
         [Tooltip("Цвет земли под деревьями.")]
-        [SerializeField] Color forestFloor = new(0.27f, 0.45f, 0.22f);
+        [SerializeField] Color forestFloor = new(0.25f, 0.40f, 0.20f);
         [Tooltip("Листва лиственных деревьев.")]
         [SerializeField] Color treeLeaves = new(0.33f, 0.62f, 0.25f);
         [Tooltip("Хвоя елей.")]
@@ -229,7 +229,7 @@ namespace Wayfarer.View
 
         [Header("Склоны")]
         [Tooltip("Трава на крутых склонах.")]
-        [SerializeField] Color slopeGrass = new(0.40f, 0.58f, 0.27f);
+        [SerializeField] Color slopeGrass = new(0.30f, 0.43f, 0.21f);
         [Tooltip("Глина в оврагах на самых крутых местах.")]
         [SerializeField] Color clayColor = new(0.70f, 0.46f, 0.31f);
         [Tooltip("Сколько глины на обрывах (0 — только трава).")]

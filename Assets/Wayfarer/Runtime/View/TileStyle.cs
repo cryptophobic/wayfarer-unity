@@ -24,14 +24,14 @@ namespace Wayfarer.View
         // Placeholder look: flat ground, blockers as boxes. Replace with meshes/props later.
         public static List<TileStyle> Defaults() => new()
         {
-            new("grass",      C(0x5c9e4a), 0f),
-            new("flowers",    C(0x8fb35a), 0f),
+            new("grass",      C(0x476b35), 0f),
+            new("flowers",    C(0x57733b), 0f),
             new("dirt",       C(0x9c7a4d), 0f),
             new("sand",       C(0xdcc98c), 0f),
             new("floor",      C(0x9e9a8f), 0f),
             new("boards",     C(0x8c6234), 0.05f),
             new("mud",        C(0x615238), -0.05f),
-            new("reeds",      C(0x7f9a4c), 0.15f),
+            new("reeds",      C(0x5c7338), 0.15f),
             new("door",       C(0x74502a), 0f),
             new("tower door", C(0xd0a634), 0f),
             new("water",      C(0x3573bf), -0.3f),
