@@ -28,6 +28,7 @@ namespace Wayfarer.Editor
         static bool Library(string path) => path.StartsWith(Folder + "UniversalAnimationLibrary") && path.Contains("UAL");
         public const string Nature = Folder + "StylizedNatureMegaKit/";
         public const string Props = Folder + "FantasyPropsMegaKit/";
+        public const string Village = Folder + "MedievalVillageMegaKit/";
 
         void OnPreprocessModel()
         {
@@ -40,6 +41,16 @@ namespace Wayfarer.Editor
                 nature.materialSearch = ModelImporterMaterialSearch.Everywhere;
                 // simpler shapes far from the camera (a forest of the world map is thousands of trees)
                 nature.generateMeshLods = true;
+                return;
+            }
+            if (assetPath.StartsWith(Village))
+            {
+                // the pieces houses are put together from (View/KitHouse.cs): still models
+                var village = (ModelImporter)assetImporter;
+                village.animationType = ModelImporterAnimationType.None;
+                village.importAnimation = false;
+                village.importCameras = village.importLights = false;
+                village.materialSearch = ModelImporterMaterialSearch.Everywhere;
                 return;
             }
             if (assetPath.StartsWith(Props))
@@ -133,7 +144,26 @@ namespace Wayfarer.Editor
                 }
             }
             material.SetFloat("_Smoothness", pack == Nature.TrimEnd('/') ? 0.05f : 0.25f);   // cloth and skin, bark and stone: not plastic
+            if (pack == Village.TrimEnd('/')) VillageMaterial(description.materialName, material);
             material.enableInstancing = true;
+        }
+
+        /// The village kit tints in its shaders what Unity's Lit cannot: the vine's grey leaves get
+        /// their green and a cut-out, the window glass (almost clear there) a dark pane; plaster and
+        /// stone stay matte.
+        static void VillageMaterial(string name, Material m)
+        {
+            m.SetFloat("_Smoothness", 0.1f);
+            if (name == "MI_Vine")
+            {
+                m.SetColor("_BaseColor", new Color(0.30f, 0.46f, 0.16f));
+                CutOut(m);
+            }
+            else if (name == "MI_WindowGlass")
+            {
+                m.SetColor("_BaseColor", new Color(0.13f, 0.15f, 0.17f));
+                m.SetFloat("_Smoothness", 0.7f);
+            }
         }
 
         /// Leaves, grass and flowers are pictures with holes: their alpha cuts them out.
@@ -155,7 +185,8 @@ namespace Wayfarer.Editor
             var rest = path.Substring(Folder.Length);
             int slash = rest.IndexOf('/');
             var pack = slash > 0 ? rest.Substring(0, slash) : null;
-            return pack is "UniversalBaseCharacters" or "ModularOutfitsFantasy" or "StylizedNatureMegaKit" or "FantasyPropsMegaKit" ? Folder + pack : null;
+            return pack is "UniversalBaseCharacters" or "ModularOutfitsFantasy" or "StylizedNatureMegaKit" or "FantasyPropsMegaKit"
+                or "MedievalVillageMegaKit" ? Folder + pack : null;
         }
 
         static Texture2D FindTexture(string pack, string path)
@@ -176,12 +207,19 @@ namespace Wayfarer.Editor
         void OnPreprocessTexture()
         {
             if (!assetPath.StartsWith(Folder + "UniversalBaseCharacters") && !assetPath.StartsWith(Folder + "ModularOutfitsFantasy")
-                && !assetPath.StartsWith(Nature) && !assetPath.StartsWith(Props)) return;
+                && !assetPath.StartsWith(Nature) && !assetPath.StartsWith(Props) && !assetPath.StartsWith(Village)) return;
             var importer = (TextureImporter)assetImporter;
             // a normal map ends so ("Bark_NormalTree" is the bark of a normal tree, not one)
             var name = Path.GetFileNameWithoutExtension(assetPath);
             importer.textureType = name.EndsWith("_Normal") ? TextureImporterType.NormalMap : TextureImporterType.Default;
             importer.maxTextureSize = assetPath.StartsWith(Props) ? 512 : 1024;   // seen from above at a distance (a sword in a hand: smaller still)
+        }
+
+        /// New village pieces: list them in Resources/VillageKit.asset, which the game loads them from.
+        static void OnPostprocessAllAssets(string[] imported, string[] deleted, string[] moved, string[] movedFrom)
+        {
+            if (imported.Concat(deleted).Any(p => p.StartsWith(Village) && p.EndsWith(".fbx", System.StringComparison.OrdinalIgnoreCase)))
+                EditorApplication.delayCall += VillageKitSetup.Build;
         }
     }
 }

@@ -17,6 +17,7 @@ namespace Wayfarer.View
         public Color HouseWall, Roof, TowerStone, TowerRoof, Star, Opening;
         public Color FortressStone, FortressRoof;
         public float Variation;   // 0..0.3: how much neighbouring things differ in shade
+        public bool KitHouses;    // houses come from the village kit (KitHouse): only their foundations here
     }
 
     /// Simple low-poly models built in code, so the map shows trees, rocks and houses instead of
@@ -359,6 +360,7 @@ namespace Wayfarer.View
             float x0 = h.Min.x + inset, x1 = h.Max.x - inset, z0 = h.Min.y + inset, z1 = h.Max.y - inset, g = h.Ground + h.Lift;
             var center = new Vector3((x0 + x1) / 2f, g, (z0 + z1) / 2f);
             Foundation(b, h, x0, x1, z0, z1, palette.Wall);
+            if (palette.KitHouses) return;
             var wall = Quantize(palette.HouseWall, (R() * 2f - 1f) * palette.Variation * 0.5f);
             var roof = Quantize(palette.Roof, (R() * 2f - 1f) * palette.Variation);
             b.Box(center + Vector3.up * wallH / 2f, new Vector3(x1 - x0, wallH, z1 - z0), Quaternion.identity, wall);
@@ -723,6 +725,70 @@ namespace Wayfarer.View
                     b.Box(new Vector3(0.3f, 0.2f, 0.1f), new Vector3(0.4f, 0.4f, 0.4f), Quaternion.Euler(0f, -12f, 0f), Wood * 0.9f);
                     break;
             }
+            return b.ToMesh();
+        }
+
+        // ---------- find-spots ----------
+
+        static readonly Color Soil = new(0.30f, 0.21f, 0.14f), Burlap = new(0.70f, 0.60f, 0.43f);
+
+        /// A find-spot's own model, standing on y = 0 at real size (a tile is about a metre), or null
+        /// when it has none yet (the crate stands in). A scarecrow stands in its kitchen garden: rows
+        /// of dug earth with cabbages and carrot tops round it.
+        public static Mesh BuildSpot(string name, int seed, ColorAtlas atlas)
+        {
+            if (name != "scarecrow") return null;
+            var b = new Builder(atlas);
+            var rng = new System.Random(seed);
+            float R() => (float)rng.NextDouble();
+            var id = Quaternion.identity;
+            var flat = Quaternion.Euler(0f, 0f, -90f);   // a post lying along +x
+
+            // the garden: four beds along x, the scarecrow in the gap between the middle two
+            foreach (float z in new[] { -0.78f, -0.36f, 0.36f, 0.78f })
+            {
+                b.Box(new Vector3(0f, 0.035f, z), new Vector3(1.75f, 0.11f, 0.26f), Quaternion.Euler(0f, (R() - 0.5f) * 4f, 0f), Soil * (0.9f + 0.2f * R()));
+                bool cabbage = R() < 0.5f;
+                for (float x = -0.72f; x <= 0.73f; x += cabbage ? 0.29f : 0.18f)
+                {
+                    var at = new Vector3(x + (R() - 0.5f) * 0.05f, 0.09f, z + (R() - 0.5f) * 0.06f);
+                    if (R() < 0.12f) continue;   // eaten, or not come up
+                    var green = Leaf * (0.75f + 0.35f * R());
+                    if (cabbage)
+                        b.Blob(at + Vector3.up * 0.04f, new Vector3(0.08f, 0.065f, 0.08f) * (0.8f + 0.4f * R()), green, rng, 0.2f);
+                    else   // carrot tops: a few thin leaves
+                        for (int k = 0; k < 3; k++)
+                            b.Cone(at + new Vector3((R() - 0.5f) * 0.04f, 0f, (R() - 0.5f) * 0.04f), id, 3, 0.02f, 0f, 0.12f + 0.06f * R(), green);
+                }
+            }
+
+            // the scarecrow: a post and a crossbar, an old shirt, a sack for a head, a straw hat
+            var shirt = R() < 0.5f ? new Color(0.52f, 0.27f, 0.20f) : new Color(0.36f, 0.40f, 0.46f);
+            b.Prism(Vector3.zero, id, 5, 0.045f, 0.04f, 1.75f, DarkWood);
+            b.Prism(new Vector3(-0.55f, 1.32f, 0f), flat, 4, 0.035f, 0.035f, 1.1f, Wood);
+            b.Prism(new Vector3(0f, 0.8f, 0f), Quaternion.Euler(0f, 45f, 0f), 4, 0.2f, 0.27f, 0.62f, shirt);   // the body, wider at the shoulders
+            b.Prism(new Vector3(0f, 1.42f, 0f), Quaternion.Euler(0f, 45f, 0f), 4, 0.27f, 0.1f, 0.06f, shirt);  // the shoulders' top
+            foreach (float side in new[] { -1f, 1f })
+            {
+                float x0 = side < 0 ? -0.5f : 0.16f;
+                b.Prism(new Vector3(x0, 1.3f, 0f), flat, 5, 0.085f, 0.075f, 0.34f, shirt * 0.92f);   // a sleeve
+                for (int k = 0; k < 4; k++)   // straw out of the cuff
+                    b.Cone(new Vector3(side * (0.52f + 0.03f * k), 1.3f, (R() - 0.5f) * 0.1f), Quaternion.Euler(0f, R() * 360f, 0f),
+                           3, 0.03f, 0.02f, -0.12f - 0.06f * R(), Straw);
+            }
+            b.Prism(new Vector3(0f, 0.86f, 0f), id, 6, 0.215f, 0.215f, 0.05f, RopeColor * 0.8f);   // a rope belt
+            for (int k = 0; k < 7; k++)   // straw out of the hem
+            {
+                float a = k * Mathf.PI * 2f / 7f;
+                b.Cone(new Vector3(Mathf.Cos(a) * 0.17f, 0.82f, Mathf.Sin(a) * 0.17f), id, 3, 0.035f, 0f, -0.16f - 0.08f * R(), Straw);
+            }
+            b.Blob(new Vector3(0f, 1.6f, 0f), new Vector3(0.15f, 0.17f, 0.15f), Burlap, rng, 0.12f);   // the sack head
+            b.Box(new Vector3(-0.05f, 1.63f, 0.14f), new Vector3(0.03f, 0.03f, 0.03f), id, DarkWood);     // stitched eyes
+            b.Box(new Vector3(0.05f, 1.63f, 0.14f), new Vector3(0.03f, 0.03f, 0.03f), id, DarkWood);
+            var tilt = Quaternion.Euler((R() - 0.5f) * 14f, 0f, (R() - 0.5f) * 14f);
+            b.Prism(new Vector3(0f, 1.71f, 0f), tilt, 10, 0.3f, 0.29f, 0.025f, Straw * 0.9f);   // the brim
+            b.Disc(new Vector3(0f, 1.71f, 0f), 0.3f, 10, Straw * 0.8f, down: true);
+            b.Cone(new Vector3(0f, 1.72f, 0f), tilt, 8, 0.16f, 0f, 0.24f, Straw);                 // the crown
             return b.ToMesh();
         }
 

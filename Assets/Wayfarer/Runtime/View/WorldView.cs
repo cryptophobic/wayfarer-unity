@@ -11,7 +11,7 @@ namespace Wayfarer.View
     /// Loads a world (manifest + documents) and builds it in 3D: chunked terrain meshes plus simple markers for
     /// doors, items, NPCs, spawn and goal. Placeholder art on purpose: the point is to prove the
     /// data path (JSON -> WorldData -> scene) and the coordinate mapping.
-    public sealed class WorldView : MonoBehaviour
+    public sealed partial class WorldView : MonoBehaviour
     {
         public enum Coloring { Materials, Regions }
 
@@ -77,6 +77,8 @@ namespace Wayfarer.View
         [SerializeField] Color deepBed = new(0.10f, 0.22f, 0.30f);
 
         [Header("Постройки")]
+        [Tooltip("Дома из набора Medieval Village (стены, окна, черепица) вместо простых коробок.")]
+        [SerializeField] bool kitHouses = true;
         [Tooltip("Стены домов.")]
         [SerializeField] Color houseWall = new(0.90f, 0.84f, 0.70f);
         [Tooltip("Крыши домов.")]
@@ -658,6 +660,7 @@ namespace Wayfarer.View
             mat.SetTexture(BaseMapId, groundTex != null ? groundTex : Own(atlas.ToTexture()));
             var clock = System.Diagnostics.Stopwatch.StartNew();
             BuildModels(model, rim);
+            BuildGroundCover(model, rim);
             BuildFortress(rim);
             if (outskirts && coloring == Coloring.Materials) BuildOutskirts(grass);
             Debug.Log($"[Wayfarer] world models in {clock.ElapsedMilliseconds} ms, {root.GetComponentsInChildren<MeshRenderer>(true).Length} renderers");
@@ -786,6 +789,8 @@ namespace Wayfarer.View
 
             var buildings = FindBuildings(w, model);
             var atlas = new ColorAtlas();
+            var village = kitHouses ? VillageKit.Load() : null;
+            FindBarns(w, buildings, village != null);
             // models go in groups: by chunk, or by region under the fog of war (with a sparse stub as well)
             int cols = (w.Width + chunkSize - 1) / chunkSize;
             int Key(int x, int y) => views != null ? tileGroup[w.Index(x, y)] : y / chunkSize * cols + x / chunkSize;
@@ -877,9 +882,20 @@ namespace Wayfarer.View
                             if (p.Kind != PropKind.Rubble && Hash01(p.Seed % 9973, p.Seed / 9973 % 9973) < stubDensity)
                                 kit.Place(p.Kind, p.Position, p.Seed, views[key].Stub.transform, natureScale);
                 }
-                var mesh = PropMesher.Build(g.props, g.buildings, palette, atlas);
+                // houses from the village kit where it is in the project: the mesh keeps only their foundations
+                var full = palette;
+                full.KitHouses = village != null;
+                var mesh = PropMesher.Build(g.props, g.buildings, full, atlas);
                 mesh.name = region ? $"Models {key}" : $"Models {key}";
                 Add(mesh, region ? views[key].Full.transform : parent);
+                if (village != null)
+                    foreach (var b in g.buildings)
+                        if (b.Kind == PropKind.House)
+                        {
+                            bool barn = barns.TryGetValue(b.Seed, out var yard);
+                            KitHouse.Build(village, b, region ? views[key].Full.transform : parent, 0.06f,
+                                           barn ? KitHouse.Style.Barn : KitHouse.Style.House, barn ? yard : null);
+                        }
                 if (!region) continue;
                 // the stub: every building, and a few of the trees and stones, enough to read the place
                 var few = g.props.FindAll(p => p.Kind is not (PropKind.Fence or PropKind.Rubble or PropKind.Pebbles or PropKind.Reeds) &&
@@ -1615,6 +1631,36 @@ namespace Wayfarer.View
 
         // ---------- find-spots ----------
 
+        readonly Dictionary<int, Vector2> barns = new();       // a house's seed -> the barn spot (world x, z) it is the barn of
+        readonly HashSet<Vector2Int> barnSpots = new();          // barn spots that have their barn
+
+        /// A barn spot next to a village house makes that house the barn, its doors toward the spot.
+        void FindBarns(WorldData w, List<PropMesher.Building> buildings, bool kit)
+        {
+            barns.Clear();
+            barnSpots.Clear();
+            if (!kit) return;
+            foreach (var s in w.Spots)
+            {
+                if (s.Name != "barn") continue;
+                var at = w.ToWorld(s.Tile.x + 1, s.Tile.y + 1);
+                var spot = new Vector2(at.x, at.z);
+                int best = -1;
+                float bestD = 2.5f;   // tiles from the spot's middle to the house's wall
+                for (int i = 0; i < buildings.Count; i++)
+                {
+                    var b = buildings[i];
+                    if (b.Kind != PropKind.House || barns.ContainsKey(b.Seed)) continue;
+                    float dx = Mathf.Max(b.Min.x - spot.x, 0f, spot.x - b.Max.x), dz = Mathf.Max(b.Min.y - spot.y, 0f, spot.y - b.Max.y);
+                    float d = Mathf.Sqrt(dx * dx + dz * dz);
+                    if (d < bestD) { bestD = d; best = i; }
+                }
+                if (best < 0) continue;
+                barns[buildings[best].Seed] = spot;
+                barnSpots.Add(s.Tile);
+            }
+        }
+
         readonly List<Transform> labels = new();   // turned to the camera every frame
 
         /// Find-spots (a boat, a shed...): a placeholder crate with the spot's name over it, until
@@ -1635,13 +1681,42 @@ namespace Wayfarer.View
                 go.transform.SetParent(parent, false);
                 go.transform.SetPositionAndRotation(w.ToWorld(tx, ty, Footing(tx, ty)),
                                                     Quaternion.Euler(0f, 360f * Hash01(s.Tile.y, s.Tile.x), 0f));
-                go.transform.localScale = Vector3.one * spotScale;
-                go.AddComponent<MeshFilter>().sharedMesh = crate;
-                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                float top = 0.45f * spotScale;   // the label goes over this
+                var own = s.Name == "barn" ? null : PropMesher.BuildSpot(s.Name, s.Tile.x * 31 + s.Tile.y, atlas);
+                var village = barnSpots.Contains(s.Tile) ? VillageKit.Load() : null;
+                if (own != null)
+                {
+                    go.AddComponent<MeshFilter>().sharedMesh = Own(own);
+                    go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                    top = own.bounds.max.y;
+                    // a garden lies square to the map, a little askew
+                    go.transform.rotation = Quaternion.Euler(0f, 90f * Mathf.Floor(Hash01(s.Tile.x, s.Tile.y) * 4f) + (Hash01(s.Tile.y, s.Tile.x) - 0.5f) * 10f, 0f);
+                }
+                else if (village != null && village.Get("Prop_Crate") is GameObject kitCrate)
+                {
+                    // by the barn's doors: a couple of crates, one on the other now and then
+                    var rng = new System.Random(s.Tile.x * 7 + s.Tile.y);
+                    for (int i = 0; i < 2; i++)
+                    {
+                        var c = Instantiate(kitCrate, go.transform, false);
+                        float k = i == 0 ? 0.42f : 0.32f;
+                        bool stacked = i == 1 && rng.NextDouble() < 0.4;
+                        c.transform.localPosition = stacked ? new Vector3(0f, 0.42f, 0f) : new Vector3(i * 0.5f, 0f, i * 0.15f);
+                        c.transform.localRotation = Quaternion.Euler(0f, (float)rng.NextDouble() * 40f - 20f, 0f);
+                        c.transform.localScale = Vector3.one * k;
+                        if (stacked) top = 0.74f;
+                    }
+                }
+                else
+                {
+                    go.transform.localScale = Vector3.one * spotScale;
+                    go.AddComponent<MeshFilter>().sharedMesh = crate;
+                    go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                }
 
                 var label = new GameObject("Label", typeof(RectTransform));
                 label.transform.SetParent(parent, false);
-                label.transform.position = go.transform.position + Vector3.up * (0.45f * spotScale + 0.25f);
+                label.transform.position = go.transform.position + Vector3.up * (top + 0.25f);
                 var tmp = label.AddComponent<TMPro.TextMeshPro>();
                 tmp.text = SpotName(s);
                 tmp.richText = false;
