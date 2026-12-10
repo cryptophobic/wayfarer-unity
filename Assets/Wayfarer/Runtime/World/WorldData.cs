@@ -14,7 +14,7 @@ namespace Wayfarer.World
     public sealed class Region
     {
         public int Id;
-        public string Biome, NameEn, NameUk;
+        public string Biome, NameEn, NameUk, NameRu;
         public int Cells;
         public Vector2Int Center;   // tile coords
     }
@@ -40,7 +40,7 @@ namespace Wayfarer.World
     /// A find-spot (a boat, a shed, a hollow tree): searched to find what is hidden in it.
     public sealed class Spot
     {
-        public string Name, NameUk, WhereEn, WhereUk;
+        public string Name, NameUk, NameRu, WhereEn, WhereUk, WhereRu;
         public int Region;
         public Vector2Int Tile;     // top-left of 2x2
         public string Item = "";    // hidden there, "" = nothing

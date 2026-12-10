@@ -63,7 +63,7 @@ namespace Wayfarer.World
     public class RegionJson
     {
         public int id;
-        public string biome, nameEn, nameUk;
+        public string biome, nameEn, nameUk, nameRu;
         public int cells, centerX, centerY;
     }
 
@@ -74,7 +74,7 @@ namespace Wayfarer.World
         public string kind;          // "tree" | "shortcut"
         public int x, y;             // top-left tile of the 2x2 door
         public string obstacle;      // "" = none
-        public string obstacleUk;
+        public string obstacleUk, obstacleRu;
         public int opensFrom;        // -1 = from both sides
     }
 
@@ -89,7 +89,7 @@ namespace Wayfarer.World
     [Serializable]
     public class SpotJson
     {
-        public string name, nameUk, whereEn, whereUk;   // "boat", "човен", "in a boat", "у човні"
+        public string name, nameUk, nameRu, whereEn, whereUk, whereRu;   // "boat", "човен", "in a boat", "у човні"
         public int region, x, y;     // top-left tile of its 2x2 cell
         public string item;          // what is hidden there, "" = nothing
     }
@@ -97,7 +97,7 @@ namespace Wayfarer.World
     [Serializable]
     public class NpcJson
     {
-        public string name, nameUk, kind;
+        public string name, nameUk, nameRu, kind;
         public int region, x, y;     // top-left tile of its 2x2 cell
     }
 
@@ -116,10 +116,10 @@ namespace Wayfarer.World
     [Serializable]
     public class RuleItemJson
     {
-        public string name, nameEn, nameUk;
+        public string name, nameEn, nameUk, nameRu;
         public string[] emits;              // messages it sends to an obstacle (FIRE, CUT...)
-        public string foundEn, foundUk;     // "You found a rope!" (when it lies in the open)
-        public string[] usesEn, usesUk;     // what it can do: "burn", "спалити" (one per emit)
+        public string foundEn, foundUk, foundRu;     // "You found a rope!" (when it lies in the open)
+        public string[] usesEn, usesUk, usesRu;     // what it can do: "burn", "спалити" (one per emit)
     }
 
     // ---------- party.json (tools/export_party.py): the heroes, for the menu ----------
@@ -135,18 +135,18 @@ namespace Wayfarer.World
     [System.Serializable]
     public class HeroJson
     {
-        public string kind, nameUk, nameEn;
+        public string kind, nameUk, nameEn, nameRu;
         public int hp, move, initiative, shield, spirit;
-        public string roleUk, aboutEn;
+        public string roleUk, aboutEn, roleEn, roleRu;
         public HeroAbilityJson[] abilities;
     }
 
     [System.Serializable]
     public class HeroAbilityJson
     {
-        public string key, nameUk, nameEn;
+        public string key, nameUk, nameEn, nameRu;
         public int damage, hits, range, area;
-        public string whatUk, whenUk, aboutEn;
+        public string whatUk, whenUk, aboutEn, whatEn, whenEn, whatRu, whenRu;
     }
 
     [Serializable]
@@ -156,12 +156,12 @@ namespace Wayfarer.World
         public string obstacle;
         public string[] handles;
         public ReactionJson[] reactions;    // the first whose messages meet the item's emits clears it
-        public string blocksEn, blocksUk, blocksEmptyEn, blocksEmptyUk;
+        public string blocksEn, blocksUk, blocksRu, blocksEmptyEn, blocksEmptyUk, blocksEmptyRu;
     }
 
-    [Serializable] public class ReactionJson { public string[] messages; public string en, uk; }
+    [Serializable] public class ReactionJson { public string[] messages; public string en, uk, ru; }
 
-    [Serializable] public class NoEffectJson { public string item; public int door; public string en, uk; }
+    [Serializable] public class NoEffectJson { public string item; public int door; public string en, uk, ru; }
 
     [Serializable]
     public class RecipeJson
@@ -170,7 +170,7 @@ namespace Wayfarer.World
         public string[] ingredients;        // used up
         public string station;              // "" = anywhere
         public string[] stationBiomes;
-        public string madeEn, madeUk, needStationEn, needStationUk;
+        public string madeEn, madeUk, madeRu, needStationEn, needStationUk, needStationRu;
     }
 
     [Serializable]
@@ -191,13 +191,13 @@ namespace Wayfarer.World
         public SpotTalkJson[] spots;
     }
 
-    [Serializable] public class LineJson { public string key, en, uk; }
+    [Serializable] public class LineJson { public string key, en, uk, ru; }
 
     [Serializable]
     public class NpcTalkJson
     {
         public int npc;                     // index into entities' npcs
-        public string nameEn, nameUk, greetingEn, greetingUk, whoEn, whoUk, wayEn, wayUk;
+        public string nameEn, nameUk, nameRu, greetingEn, greetingUk, greetingRu, whoEn, whoUk, whoRu, wayEn, wayUk, wayRu;
         public int wayNext;                 // the region "where should I go?" names, -1 = none
         public FactJson[] facts;
     }
@@ -208,9 +208,9 @@ namespace Wayfarer.World
         public string kind;                 // "obstacle" | "item" | "recipe"
         public string item;
         public int region, door, near, far;
-        public string topicEn, topicUk, textEn, textUk;
+        public string topicEn, topicUk, topicRu, textEn, textUk, textRu;
     }
 
     [Serializable]
-    public class SpotTalkJson { public int spot; public string foundEn, foundUk, emptyEn, emptyUk; }
+    public class SpotTalkJson { public int spot; public string foundEn, foundUk, foundRu, emptyEn, emptyUk, emptyRu; }
 }

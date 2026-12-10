@@ -12,12 +12,14 @@ using Wayfarer.World;
 namespace Wayfarer.View
 {
     /// The explorer's screens in our own style (UiKit): a hotbar of the first eight items at the
-    /// top left, a message box, the talk window, and the menu with three tabs (items with what
-    /// they do and what can be made, the party, the journal). Every line comes from GameState or
-    /// party.json; the pictures from our own models (IconFactory).
+    /// top left, a message box, the talk window, and the menu with its tabs (items with what
+    /// they do and what can be made, the party, the journal, the map, the settings). Every line
+    /// comes from GameState, party.json or the phrase table (Lang); the pictures from our own models
+    /// (IconFactory). A change of language puts every word anew.
     sealed class ExploreHud
     {
-        public enum Page { Items, Party, Journal, Map }
+        public enum Page { Items, Party, Journal, Map, Settings }
+        const int Pages = 5;
 
         readonly GameState state;
         readonly Func<string, Sprite> itemIcon;
@@ -27,7 +29,6 @@ namespace Wayfarer.View
         readonly Func<Vector3> heroAt;     // the hero's position, for the map
         Texture2D mapTexture;
         RectTransform mapImage, heroMark;
-        readonly bool en;
 
         readonly RectTransform canvas;
         readonly Image handSlot, handIcon;
@@ -35,7 +36,9 @@ namespace Wayfarer.View
         readonly GameObject messagePanel, talkPanel, menuPanel;
         readonly TextMeshProUGUI message, talkTitle, talkBody;
         readonly RectTransform talkTopics, talkLine, menuBody;
-        readonly Image[] tabs = new Image[4];
+        readonly Image[] tabs = new Image[Pages];
+        readonly TextMeshProUGUI[] tabLabels = new TextMeshProUGUI[Pages];
+        static readonly string[] TabKeys = { "tab.items", "tab.party", "tab.journal", "tab.map", "tab.settings" };
         float messageTime = -1f;
 
         public int Selected;
@@ -57,7 +60,6 @@ namespace Wayfarer.View
             this.portrait = portrait;
             this.party = party;
             this.region = region;
-            en = state.Lang == "en";
             if (EventSystem.current == null)
                 new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
 
@@ -89,9 +91,6 @@ namespace Wayfarer.View
             var hint = UiKit.Text(keys.transform, "Text", 21, UiKit.Cream, TextAlignmentOptions.MidlineLeft);
             UiKit.Fill(hint.rectTransform, new Vector4(18, 0, 12, 0));
             keysText = hint;
-            hint.text = en ? "Space: search / talk     F: use the item     1-8: item     Tab: menu (make things there)     M: map     J: journal"
-                           : "Space — обшукати / говорити     F — застосувати предмет     1-8 — предмет     Tab — меню (там і зробити)     M — мапа     J — щоденник";
-            keyboardKeys = hint.text;
 
             // a message, bottom middle
             var msg = UiKit.Box(canvas, "Message", UiKit.Panel, new Vector2(0.5f, 0), new Vector2(1240, 130), new Vector2(0, 40));
@@ -116,13 +115,15 @@ namespace Wayfarer.View
 
             // the menu: tabs on top, a page below
             var menu = UiKit.Box(canvas, "Menu", UiKit.Panel, new Vector2(0.5f, 0.5f), new Vector2(1500, 820), new Vector2(0, -20));
-            string[] names = en ? new[] { "Items", "Party", "Journal", "Map" } : new[] { "Предмети", "Загін", "Щоденник", "Мапа" };
-            for (int i = 0; i < 4; i++)
+            for (int i = 0; i < Pages; i++)
             {
                 tabs[i] = UiKit.Box(menu.transform, $"Tab {i}", UiKit.Tab, new Vector2(0, 1), new Vector2(240, 64), new Vector2(40 + i * 252, -28));
                 var t = UiKit.Text(tabs[i].transform, "Label", 28, UiKit.Cream, TextAlignmentOptions.Center, bold: true);
-                UiKit.Fill(t.rectTransform, Vector4.zero);
-                t.text = names[i];
+                UiKit.Fill(t.rectTransform, new Vector4(6, 0, 6, 0));
+                t.enableAutoSizing = true;   // "Налаштування" is long
+                t.fontSizeMin = 18;
+                t.fontSizeMax = 28;
+                tabLabels[i] = t;
                 var p = (Page)i;
                 UiKit.Clickable(tabs[i], () => ShowPage(p));
             }
@@ -136,6 +137,25 @@ namespace Wayfarer.View
             menuPanel = menu.gameObject;
             menuPanel.SetActive(false);
 
+            Words();
+            Lang.Changed += OnLanguage;
+            Refresh();
+        }
+
+        /// The words that stay on the screen: the key help and the tab names.
+        void Words()
+        {
+            keyboardKeys = Lang.T("hud.keys");
+            keysText.text = padKeys ? Lang.T("hud.padKeys") : keyboardKeys;
+            for (int i = 0; i < Pages; i++) tabLabels[i].text = Lang.T(TabKeys[i]);
+        }
+
+        void OnLanguage()
+        {
+            if (canvas == null) { Lang.Changed -= OnLanguage; return; }   // this screen is gone
+            state.Lang = Lang.Current;
+            Words();
+            if (Talking >= 0) OpenTalk(Talking);
             Refresh();
         }
 
@@ -165,7 +185,7 @@ namespace Wayfarer.View
             handSlot.sprite = has ? UiKit.SlotLit : UiKit.Slot;
             handIcon.sprite = has ? itemIcon(inv[Selected]) : null;
             handIcon.enabled = handIcon.sprite != null;
-            handName.text = has ? Capital(state.ItemName(inv[Selected])) : (en ? "empty-handed" : "порожні руки");
+            handName.text = has ? Capital(state.ItemName(inv[Selected])) : Lang.T("hud.emptyHanded");
             handCount.text = inv.Count > 1 ? $"{Selected + 1} / {inv.Count}" : "";
             if (MenuOpen) ShowPage(page);
         }
@@ -334,27 +354,25 @@ namespace Wayfarer.View
         {
             if (pad == padKeys) return;
             padKeys = pad;
-            keysText.text = pad
-                ? (en ? "Cross: search / talk     Square: use the item     D-pad: another item     Triangle: menu     Right stick: camera"
-                      : "Хрестик — обшукати / говорити     Квадрат — застосувати     Хрестовина — інший предмет     Трикутник — меню     Правий стік — камера")
-                : keyboardKeys;
+            keysText.text = pad ? Lang.T("hud.padKeys") : keyboardKeys;
         }
 
         bool padKeys;
         string keyboardKeys;
         TextMeshProUGUI keysText;
 
-        public void NextTab(int step) => ShowPage((Page)(((int)page + step + 4) % 4));
+        public void NextTab(int step) => ShowPage((Page)(((int)page + step + Pages) % Pages));
 
         void ShowPage(Page p)
         {
             page = p;
-            for (int i = 0; i < 4; i++) tabs[i].sprite = i == (int)p ? UiKit.TabLit : UiKit.Tab;
+            for (int i = 0; i < Pages; i++) tabs[i].sprite = i == (int)p ? UiKit.TabLit : UiKit.Tab;
             Clear(menuBody);
             if (p == Page.Items) ItemsPage();
             else if (p == Page.Party) PartyPage();
             else if (p == Page.Journal) JournalPage();
-            else MapPage();
+            else if (p == Page.Map) MapPage();
+            else SettingsPage();
         }
 
         void ItemsPage()
@@ -379,12 +397,12 @@ namespace Wayfarer.View
             var known = state.KnownRecipes();
             var makeTitle = UiKit.Text(menuBody, "Make", 28, UiKit.Gold, bold: true);
             Place(makeTitle.rectTransform, new Vector2(0, -rows * 106 - 14), new Vector2(640, 40));
-            makeTitle.text = en ? "What you can make" : "Що можна зробити";
+            makeTitle.text = Lang.T("items.make");
             if (known.Count == 0)
             {
                 var none = UiKit.Text(menuBody, "None", 22, UiKit.Stone);
                 Place(none.rectTransform, new Vector2(0, -rows * 106 - 58), new Vector2(640, 60));
-                none.text = en ? "Nothing yet. People tell you how things are made." : "Поки нічого. Люди розкажуть, як що зробити.";
+                none.text = Lang.T("items.noRecipes");
             }
             for (int i = 0; i < known.Count && i < 3; i++)
             {
@@ -402,7 +420,7 @@ namespace Wayfarer.View
                 var btn = UiKit.Box(row.transform, "Make", can ? UiKit.Button : UiKit.Tab, new Vector2(1, 0.5f), new Vector2(150, 50), new Vector2(-8, 0));
                 var bl = UiKit.Text(btn.transform, "L", 22, can ? UiKit.Cream : UiKit.Stone, TextAlignmentOptions.Center, bold: true);
                 UiKit.Fill(bl.rectTransform, Vector4.zero);
-                bl.text = en ? "Make" : "Зробити";
+                bl.text = Lang.T("items.makeButton");
                 var recipe = r;
                 UiKit.Clickable(btn, () =>
                 {
@@ -419,7 +437,7 @@ namespace Wayfarer.View
             {
                 var empty = UiKit.Text(pane.transform, "Empty", 26, UiKit.Stone, TextAlignmentOptions.Center);
                 UiKit.Fill(empty.rectTransform, new Vector4(60, 0, 60, 0));
-                empty.text = en ? "Nothing yet: search the boats, sheds and hollow trees." : "Поки нічого: обшукуйте човни, сараї й дупла.";
+                empty.text = Lang.T("items.empty");
             }
             if (inspected == null || !inv.Contains(inspected)) inspected = SelectedItem;
             if (inspected == null) return;
@@ -432,21 +450,21 @@ namespace Wayfarer.View
             var sb = new StringBuilder();
             var where = state.FoundWhere(inspected);
             if (where != null)
-                sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}>{(en ? "Found" : "Знайдено")}:</color> {where}\n\n");
+                sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}>{Lang.T("items.found")}:</color> {where}\n\n");
             if (uses.Length > 0)
-                sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}>{(en ? "Can" : "Уміє")}:</color> {string.Join(", ", uses)}\n\n");
+                sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}>{Lang.T("items.can")}:</color> {string.Join(", ", uses)}\n\n");
             var recipeOf = state.RecipeFor(inspected);
             if (recipeOf != null)
-                sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}>{(en ? "Made from" : "Зроблено з")}:</color> {string.Join(" + ", recipeOf.ingredients.Select(state.ItemName))}\n\n");
+                sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}>{Lang.T("items.madeFrom")}:</color> {string.Join(" + ", recipeOf.ingredients.Select(state.ItemName))}\n\n");
             bool part = state.W.Rules.recipes.Any(r => r.ingredients.Contains(inspected));
             if (part)
-                sb.Append(en ? "<color=#B8C2A8>It goes into making something else.</color>" : "<color=#B8C2A8>Знадобиться, щоб щось зробити.</color>");
+                sb.Append($"<color=#B8C2A8>{Lang.T("items.part")}</color>");
             var about = UiKit.Text(pane.transform, "About", 26, UiKit.Cream);
             Place(about.rectTransform, new Vector2(264, -110), new Vector2(420, 400));
             about.text = sb.ToString();
             var useHint = UiKit.Text(pane.transform, "Use", 22, UiKit.Stone, TextAlignmentOptions.BottomLeft);
             UiKit.Fill(useHint.rectTransform, new Vector4(28, 24, 28, 520));
-            useHint.text = en ? "Pick it (1-8 or click) and press Space at an obstacle." : "Виберіть його (1-8 або клацніть) і натисніть Space біля перешкоди.";
+            useHint.text = Lang.T("items.useHint");
         }
 
         void PartyPage()
@@ -455,7 +473,7 @@ namespace Wayfarer.View
             {
                 var none = UiKit.Text(menuBody, "None", 26, UiKit.Stone, TextAlignmentOptions.Center);
                 UiKit.Fill(none.rectTransform, Vector4.zero);
-                none.text = en ? "No party.json." : "Немає party.json.";
+                none.text = Lang.T("party.none");
                 return;
             }
             hero = Mathf.Clamp(hero, 0, party.heroes.Length - 1);
@@ -468,10 +486,10 @@ namespace Wayfarer.View
                                       new Vector2(130, 130), new Vector2(10, 0)), portrait(h.kind), Vector4.zero);
                 var n = UiKit.Text(card.transform, "Name", 32, i == hero ? UiKit.Gold : UiKit.Cream, bold: true);
                 UiKit.Fill(n.rectTransform, new Vector4(150, 70, 10, 20));
-                n.text = en ? h.nameEn : h.nameUk;
+                n.text = Lang.Pick(h.nameUk, h.nameEn, h.nameRu);
                 var hp = UiKit.Text(card.transform, "HP", 22, UiKit.Grass);
                 UiKit.Fill(hp.rectTransform, new Vector4(150, 20, 10, 80));
-                hp.text = (en ? "Health " : "Здоров'я ") + new string('■', h.hp);
+                hp.text = Lang.T("stat.health") + " " + new string('■', Mathf.Clamp(h.hp / 10, 1, 12));
                 int index = i;
                 UiKit.Clickable(card, () => { if (hero != index) ability = 0; hero = index; ShowPage(Page.Party); });
             }
@@ -482,19 +500,19 @@ namespace Wayfarer.View
                                   new Vector2(250, 250), new Vector2(20, -20)), portrait(me.kind), Vector4.zero);
             var name = UiKit.Text(pane.transform, "Name", 44, UiKit.Gold, bold: true);
             Place(name.rectTransform, new Vector2(290, -30), new Vector2(700, 60));
-            name.text = en ? me.nameEn : me.nameUk;
+            name.text = Lang.Pick(me.nameUk, me.nameEn, me.nameRu);
             var role = UiKit.Text(pane.transform, "Role", 24, UiKit.Cream);
             Place(role.rectTransform, new Vector2(290, -94), new Vector2(690, 108));
             role.enableAutoSizing = true;   // a long role shrinks rather than run into the numbers
             role.fontSizeMin = 15;
             role.fontSizeMax = 24;
-            role.text = en && !string.IsNullOrEmpty(me.aboutEn) ? me.aboutEn : me.roleUk;
+            role.text = Lang.Pick(me.roleUk, string.IsNullOrEmpty(me.roleEn) ? me.aboutEn : me.roleEn, me.roleRu);
             var stats = UiKit.Text(pane.transform, "Numbers", 24, UiKit.Cream);
             Place(stats.rectTransform, new Vector2(290, -206), new Vector2(690, 60));
-            string Stat(string uk, string e, int v, Color c) => $"<color=#{UiKit.Hex(UiKit.Stone)}>{(en ? e : uk)}</color> <color=#{UiKit.Hex(c)}><b>{v}</b></color>     ";
-            stats.text = Stat("Здоров'я", "Health", me.hp, UiKit.Grass) + Stat("Хід", "Move", me.move, UiKit.Cream)
-                       + Stat("Ініціатива", "Initiative", me.initiative, UiKit.Cream)
-                       + (me.shield > 0 ? Stat("Щит", "Shield", me.shield, new Color(0.55f, 0.78f, 1f)) : "");
+            string Stat(string key, int v, Color c) => $"<color=#{UiKit.Hex(UiKit.Stone)}>{Lang.T(key)}</color> <color=#{UiKit.Hex(c)}><b>{v}</b></color>     ";
+            stats.text = Stat("stat.health", me.hp, UiKit.Grass) + Stat("stat.move", me.move, UiKit.Cream)
+                       + Stat("stat.initiative", me.initiative, UiKit.Cream)
+                       + (me.shield > 0 ? Stat("stat.shield", me.shield, new Color(0.55f, 0.78f, 1f)) : "");
 
             // the abilities: one button each, the chosen one told in full below (no scrolling)
             ability = Mathf.Clamp(ability, 0, me.abilities.Length - 1);
@@ -506,19 +524,20 @@ namespace Wayfarer.View
                                   new Vector2(w, 50), new Vector2(24 + i * (w + 10), -290));
                 var l = UiKit.Text(b.transform, "L", 22, i == ability ? UiKit.Gold : UiKit.Cream, TextAlignmentOptions.Center, bold: true);
                 UiKit.Fill(l.rectTransform, new Vector4(6, 0, 6, 0));
-                l.text = Capital(en ? ab.nameEn : ab.nameUk);
+                l.text = Capital(Lang.Pick(ab.nameUk, ab.nameEn, ab.nameRu));
                 int index = i;
                 UiKit.Clickable(b, () => { ability = index; ShowPage(Page.Party); });
             }
             var a = me.abilities[ability];
             var numbers = new List<string>();
-            if (a.damage > 0) numbers.Add((en ? "damage " : "шкода ") + a.damage + (a.hits > 1 ? " ×" + a.hits : ""));
-            if (a.range > 1) numbers.Add((en ? "range " : "дальність ") + a.range);
-            if (a.area > 0) numbers.Add((en ? "area " : "площа ") + (a.area * 2 + 1) + "×" + (a.area * 2 + 1));
+            if (a.damage > 0) numbers.Add(Lang.T("party.damage") + " " + a.damage + (a.hits > 1 ? " ×" + a.hits : ""));
+            if (a.range > 1) numbers.Add(Lang.T("party.range") + " " + a.range);
+            if (a.area > 0) numbers.Add(Lang.T("party.area") + " " + (a.area * 2 + 1) + "×" + (a.area * 2 + 1));
             var sb = new StringBuilder();
             if (numbers.Count > 0) sb.Append($"<color=#{UiKit.Hex(UiKit.Gold)}>{string.Join(", ", numbers)}</color>\n\n");
-            sb.Append(en ? a.aboutEn : a.whatUk).Append("\n\n");
-            if (!en && !string.IsNullOrEmpty(a.whenUk)) sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}><i>Коли брати: {a.whenUk}</i></color>");
+            sb.Append(Lang.Pick(a.whatUk, string.IsNullOrEmpty(a.whatEn) ? a.aboutEn : a.whatEn, a.whatRu)).Append("\n\n");
+            var when = Lang.Pick(a.whenUk, a.whenEn, a.whenRu);
+            if (!string.IsNullOrEmpty(when)) sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}><i>{Lang.T("party.when", when)}</i></color>");
             var text = UiKit.Text(pane.transform, "Ability", 24, UiKit.Cream);
             UiKit.Fill(text.rectTransform, new Vector4(28, 20, 28, 360));
             text.enableAutoSizing = true;   // a long one shrinks a little rather than spill
@@ -532,7 +551,7 @@ namespace Wayfarer.View
             var entries = state.JournalEntries();
             var sb = new StringBuilder();
             if (entries.Count == 0)
-                sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}>{(en ? "Nothing written yet. Talk to people!" : "Поки нічого не записано. Поговоріть з людьми!")}</color>");
+                sb.Append($"<color=#{UiKit.Hex(UiKit.Stone)}>{Lang.T("journal.empty")}</color>");
             foreach (var group in entries.GroupBy(e => e.who))
             {
                 sb.Append($"<color=#{UiKit.Hex(UiKit.Gold)}><b>{group.Key}</b></color>\n");
@@ -593,8 +612,7 @@ namespace Wayfarer.View
 
             var legend = UiKit.Text(menuBody, "Hint", 20, UiKit.Stone, TextAlignmentOptions.BottomRight);
             UiKit.Fill(legend.rectTransform, new Vector4(0, 0, 8, 0));
-            legend.text = en ? "<color=#" + UiKit.Hex(UiKit.Gold) + ">●</color> you     faded: not been there yet"
-                             : "<color=#" + UiKit.Hex(UiKit.Gold) + ">●</color> ви тут     бляклим — де ще не були";
+            legend.text = Lang.T("map.legend", UiKit.Hex(UiKit.Gold));
         }
 
         void PlaceHero()
@@ -607,6 +625,36 @@ namespace Wayfarer.View
             heroMark.anchoredPosition = new Vector2(p.x / w.Width * size.x, p.z / w.Height * size.y);
             float pulse = 1f + 0.18f * Mathf.Sin(Time.unscaledTime * 5f);
             heroMark.localScale = Vector3.one * pulse;
+        }
+
+        /// The settings: for now the language, one row each, the one in use lit.
+        void SettingsPage()
+        {
+            var title = UiKit.Text(menuBody, "Language", 32, UiKit.Gold, bold: true);
+            Place(title.rectTransform, new Vector2(0, -8), new Vector2(640, 48));
+            title.text = Lang.T("settings.language");
+            for (int i = 0; i < Lang.Codes.Length; i++)
+            {
+                bool on = Lang.Codes[i] == Lang.Current;
+                var row = UiKit.Box(menuBody, $"Lang {Lang.Codes[i]}", on ? UiKit.TabLit : UiKit.Tab, new Vector2(0, 1),
+                                    new Vector2(520, 60), new Vector2(0, -70 - i * 70));
+                var label = UiKit.Text(row.transform, "Label", 28, on ? UiKit.Gold : UiKit.Cream, TextAlignmentOptions.MidlineLeft, bold: on);
+                UiKit.Fill(label.rectTransform, new Vector4(24, 0, 16, 0));
+                label.text = (on ? "♦  " : "◊  ") + Lang.Names[i];
+                var code = Lang.Codes[i];
+                UiKit.Clickable(row, () => Lang.Set(code));
+            }
+            var hint = UiKit.Text(menuBody, "Hint", 22, UiKit.Stone);
+            Place(hint.rectTransform, new Vector2(0, -70 - Lang.Codes.Length * 70 - 16), new Vector2(900, 40));
+            hint.text = Lang.T("settings.hint");
+        }
+
+        /// Up / down on the settings page: the language before or after.
+        public void PadSettings(int dy)
+        {
+            if (page != Page.Settings || dy == 0) return;
+            int i = Array.IndexOf(Lang.Codes, Lang.Current);
+            Lang.Set(Lang.Codes[(i + dy + Lang.Codes.Length) % Lang.Codes.Length]);
         }
 
         // ---------- small helpers ----------

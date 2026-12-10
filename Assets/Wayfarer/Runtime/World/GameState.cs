@@ -14,7 +14,8 @@ namespace Wayfarer.World
     public sealed class GameState
     {
         public readonly WorldData W;
-        public readonly string Lang;
+        /// "uk", "en" or "ru"; the menu may change it while playing.
+        public string Lang;
 
         public readonly List<string> Inventory = new();            // in pickup order
         public readonly HashSet<int> Opened = new();               // door ids: cleared obstacles, unbarred shortcuts
@@ -43,7 +44,7 @@ namespace Wayfarer.World
             Visited.Add(w.StartRegion);
         }
 
-        string T(string en, string uk) => Lang == "en" ? en : uk;
+        string T(string en, string uk, string ru = null) => global::Wayfarer.Lang.Pick(Lang, uk, en, ru);
 
         /// A copy of where the game stands (the autosave).
         public GameState Copy()
@@ -73,17 +74,17 @@ namespace Wayfarer.World
         public string Line(string key)
         {
             var l = Array.Find(W.Dialogue.lines, x => x.key == key);
-            return l == null ? key : T(l.en, l.uk);
+            return l == null ? key : T(l.en, l.uk, l.ru);
         }
 
-        public string ItemName(string item) => items.TryGetValue(item, out var it) ? T(it.nameEn, it.nameUk) : item;
+        public string ItemName(string item) => items.TryGetValue(item, out var it) ? T(it.nameEn, it.nameUk, it.nameRu) : item;
 
-        public string NpcName(int npc) => T(W.Dialogue.npcs[npc].nameEn, W.Dialogue.npcs[npc].nameUk);
+        public string NpcName(int npc) => T(W.Dialogue.npcs[npc].nameEn, W.Dialogue.npcs[npc].nameUk, W.Dialogue.npcs[npc].nameRu);
 
         public string RegionName(int region)
         {
             var r = W.Regions.Find(x => x.Id == region);
-            return r == null ? "" : T(r.NameEn, r.NameUk);
+            return r == null ? "" : T(r.NameEn, r.NameUk, r.NameRu);
         }
 
         string Biome(int region) => W.Regions.Find(x => x.Id == region)?.Biome ?? "";
@@ -137,7 +138,7 @@ namespace Wayfarer.World
             if (how == "searched")
             {
                 var s = W.Spots.Find(x => x.Item == item);
-                return s == null ? null : $"{T(s.WhereEn, s.WhereUk)}, {RegionName(s.Region)}";
+                return s == null ? null : $"{T(s.WhereEn, s.WhereUk, s.WhereRu)}, {RegionName(s.Region)}";
             }
             var it = W.Items.Find(i => i.Name == item);
             return it == null ? null : RegionName(it.Region);
@@ -150,7 +151,7 @@ namespace Wayfarer.World
             if (it == null || !string.IsNullOrEmpty(it.Spot) || !Lying(item)) return null;
             taken[item] = "picked";
             Inventory.Add(item);
-            return T(items[item].foundEn, items[item].foundUk);
+            return T(items[item].foundEn, items[item].foundUk, items[item].foundRu);
         }
 
         /// Search a find-spot: take what is hidden there.
@@ -159,10 +160,10 @@ namespace Wayfarer.World
             var s = W.Spots[spot];
             var lines = W.Dialogue.spots[spot];
             if (!Searched.Add(spot)) return Line("searchedAlready");
-            if (string.IsNullOrEmpty(s.Item) || !Lying(s.Item)) return T(lines.emptyEn, lines.emptyUk);
+            if (string.IsNullOrEmpty(s.Item) || !Lying(s.Item)) return T(lines.emptyEn, lines.emptyUk, lines.emptyRu);
             taken[s.Item] = "searched";
             Inventory.Add(s.Item);
-            return T(lines.foundEn, lines.foundUk);
+            return T(lines.foundEn, lines.foundUk, lines.foundRu);
         }
 
         /// What bumping into a barred door says.
@@ -171,7 +172,7 @@ namespace Wayfarer.World
             if (!Barred(d)) return null;
             if (!d.HasObstacle) return Line(d.OpensFrom == region ? "gateThisSide" : "gateOtherSide");
             var l = locks[d.Id];
-            return Inventory.Count > 0 ? T(l.blocksEn, l.blocksUk) : T(l.blocksEmptyEn, l.blocksEmptyUk);
+            return Inventory.Count > 0 ? T(l.blocksEn, l.blocksUk, l.blocksRu) : T(l.blocksEmptyEn, l.blocksEmptyUk, l.blocksEmptyRu);
         }
 
         /// Use an inventory item on the obstacle in a door.
@@ -184,10 +185,10 @@ namespace Wayfarer.World
                 if (r.messages.Intersect(emits).Any())
                 {
                     Opened.Add(d.Id);
-                    return (true, T(r.en, r.uk));
+                    return (true, T(r.en, r.uk, r.ru));
                 }
             var no = Array.Find(W.Rules.noEffect, n => n.item == item && n.door == d.Id);
-            return (false, no != null ? T(no.en, no.uk) : Line("nothingToUseOn"));
+            return (false, no != null ? T(no.en, no.uk, no.ru) : Line("nothingToUseOn"));
         }
 
         /// A shortcut is barred from one side: it opens only from opensFrom.
@@ -201,7 +202,7 @@ namespace Wayfarer.World
 
         /// What an item can do: "спалити", "освітити".
         public string[] Uses(string item) =>
-            items.TryGetValue(item, out var it) ? (Lang == "en" ? it.usesEn : it.usesUk) ?? Array.Empty<string>() : Array.Empty<string>();
+            items.TryGetValue(item, out var it) ? (Lang == "en" ? it.usesEn : Lang == "ru" && it.usesRu != null && it.usesRu.Length > 0 ? it.usesRu : it.usesUk) ?? Array.Empty<string>() : Array.Empty<string>();
 
         public RecipeJson RecipeFor(string item) => Array.Find(W.Rules.recipes, r => r.item == item);
 
@@ -222,11 +223,11 @@ namespace Wayfarer.World
         public (bool made, string text) Craft(RecipeJson r, int region)
         {
             if (!r.ingredients.All(Inventory.Contains)) return (false, Line("nothingToCraft"));
-            if (!CanCraft(r, region)) return (false, T(r.needStationEn, r.needStationUk));
+            if (!CanCraft(r, region)) return (false, T(r.needStationEn, r.needStationUk, r.needStationRu));
             foreach (var i in r.ingredients) Inventory.Remove(i);
             Inventory.Add(r.item);
             Made.Add(r.item);
-            return (true, T(r.madeEn, r.madeUk));
+            return (true, T(r.madeEn, r.madeUk, r.madeRu));
         }
 
         /// Recipes whose ingredients you carry.
@@ -245,10 +246,10 @@ namespace Wayfarer.World
                 foreach (var i in r.ingredients) Inventory.Remove(i);
                 Inventory.Add(r.item);
                 Made.Add(r.item);
-                return (r.item, T(r.madeEn, r.madeUk));
+                return (r.item, T(r.madeEn, r.madeUk, r.madeRu));
             }
             var first = options[0];
-            return (null, T(first.needStationEn, first.needStationUk));
+            return (null, T(first.needStationEn, first.needStationUk, first.needStationRu));
         }
 
         // ---------- talking ----------
@@ -271,31 +272,31 @@ namespace Wayfarer.World
             var keys = new List<(string key, string label)> { ("who", Line("topicWho")), ("way", Line("topicWay")) };
             for (int k = 0; k < talk.facts.Length; k++)
                 if (talk.facts[k].kind == "obstacle" || heardObstacle)
-                    keys.Add(("fact:" + k, T(talk.facts[k].topicEn, talk.facts[k].topicUk)));
+                    keys.Add(("fact:" + k, T(talk.facts[k].topicEn, talk.facts[k].topicUk, talk.facts[k].topicRu)));
             keys.Add(("bye", Line("topicBye")));
             return keys.Select(t => new Topic(t.key, t.label, asked.Contains((npc, t.key)))).ToList();
         }
 
-        public string Greeting(int npc) => T(W.Dialogue.npcs[npc].greetingEn, W.Dialogue.npcs[npc].greetingUk);
+        public string Greeting(int npc) => T(W.Dialogue.npcs[npc].greetingEn, W.Dialogue.npcs[npc].greetingUk, W.Dialogue.npcs[npc].greetingRu);
 
         /// The answer to a topic (null for goodbye). Facts go to the journal; answers name regions.
         public string Ask(int npc, string key)
         {
             asked.Add((npc, key));
             var talk = W.Dialogue.npcs[npc];
-            if (key == "who") return T(talk.whoEn, talk.whoUk);
+            if (key == "who") return T(talk.whoEn, talk.whoUk, talk.whoRu);
             if (key == "way")
             {
                 Heard.Add(W.FinishRegion);
                 if (talk.wayNext >= 0) Heard.Add(talk.wayNext);
-                return T(talk.wayEn, talk.wayUk);
+                return T(talk.wayEn, talk.wayUk, talk.wayRu);
             }
             if (!key.StartsWith("fact:")) return null;
             int k = int.Parse(key.Substring(5));
             var f = talk.facts[k];
             foreach (var r in new[] { f.near, f.far, f.region }) if (r >= 0) Heard.Add(r);
             if (!Journal.Contains((npc, k))) Journal.Add((npc, k));
-            return T(f.textEn, f.textUk);
+            return T(f.textEn, f.textUk, f.textRu);
         }
 
         /// [(who told you, what they said, done?)]: done once the obstacle is cleared, the item
@@ -304,7 +305,7 @@ namespace Wayfarer.World
             Journal.Select(e =>
             {
                 var f = W.Dialogue.npcs[e.npc].facts[e.fact];
-                return (NpcName(e.npc), T(f.textEn, f.textUk), FactDone(f));
+                return (NpcName(e.npc), T(f.textEn, f.textUk, f.textRu), FactDone(f));
             }).ToList();
 
         public bool FactDone(FactJson f) => f.kind switch

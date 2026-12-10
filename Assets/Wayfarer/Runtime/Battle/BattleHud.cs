@@ -60,7 +60,7 @@ namespace Wayfarer.Battle
             LeftBlock(status.rectTransform, 16, 60);
             status.textWrappingMode = TextWrappingModes.NoWrap;
             status.overflowMode = TextOverflowModes.Truncate;
-            logLabel = Button(top, "LogToggle", "Перебіг бою", ToggleLog, new Vector2(1, 0.5f), new Vector2(LogButtonW, 64), new Vector2(-20, 0));
+            logLabel = Button(top, "LogToggle", Lang.T("battle.log"), ToggleLog, new Vector2(1, 0.5f), new Vector2(LogButtonW, 64), new Vector2(-20, 0));
 
             // between them: who acts now and after, left to right
             queueRow = UiKit.Rect(top, "Queue", Vector2.zero, Vector2.one, new Vector2(0, 0.5f), Vector2.zero, Vector2.zero);
@@ -75,8 +75,9 @@ namespace Wayfarer.Battle
             {
                 var head = UiKit.Text(ActionsColumn, "Heading", 26, UiKit.Gold, TextAlignmentOptions.TopLeft, bold: true);
                 UiKit.Fill(head.rectTransform, new Vector4(4, 0, 0, 0));
-                head.text = "Запис бою";
-                var labels = new[] { "Пуск", "Крок уперед  >", "<  Крок назад", "Наступний бій  >|", "|<  Попередній бій", "Швидкість x1" };
+                head.text = Lang.T("battle.replay");
+                var labels = new[] { Lang.T("battle.play"), Lang.T("battle.stepForward"), Lang.T("battle.stepBack"), Lang.T("battle.next"),
+                                     Lang.T("battle.prev"), Lang.T("battle.speed", "x1") };
                 var actions = new Action[] { view.TogglePlay, view.StepForward, view.StepBack, () => view.NextBattle(1), () => view.NextBattle(-1), view.CycleSpeed };
                 for (int i = 0; i < labels.Length; i++)
                 {
@@ -96,7 +97,7 @@ namespace Wayfarer.Battle
             hr.pivot = new Vector2(0.5f, 1);
             hr.sizeDelta = new Vector2(-48, 44);
             hr.anchoredPosition = new Vector2(0, -20);
-            heading.text = "Перебіг бою";
+            heading.text = Lang.T("battle.log");
             var lines = UiKit.Box(right, "Lines", UiKit.Slot, Vector2.zero, Vector2.zero, Vector2.zero);
             UiKit.Fill(lines.rectTransform, new Vector4(14, 14, 14, 72));
             logText = UiKit.Text(lines.transform, "Text", 21, UiKit.Cream, TextAlignmentOptions.BottomLeft);
@@ -155,7 +156,7 @@ namespace Wayfarer.Battle
         void Layout()
         {
             right.gameObject.SetActive(logOn);
-            logLabel.text = logOn ? "Сховати перебіг" : "Перебіг бою";
+            logLabel.text = Lang.T(logOn ? "battle.logHide" : "battle.log");
             float l = LeftW + 2 * Gap, r = logOn ? RightW + 2 * Gap : Gap;
             arena.offsetMin = new Vector2(l, Gap);
             arena.offsetMax = new Vector2(-r, -(TopH + 2 * Gap));
@@ -202,17 +203,17 @@ namespace Wayfarer.Battle
         public void Refresh()
         {
             var r = view.Record;
-            if (playLabel != null) playLabel.text = view.Playing ? "Пауза" : "Пуск";
-            if (speedLabel != null) speedLabel.text = "Швидкість " + view.SpeedLabel;
+            if (playLabel != null) playLabel.text = Lang.T(view.Playing ? "battle.pause" : "battle.play");
+            if (speedLabel != null) speedLabel.text = Lang.T("battle.speed", view.SpeedLabel);
             if (r == null) { ShowQueue(null, null); return; }
-            string Side(int side) => string.Join(", ", r.Units.Where(u => u.side == side).Select(u => u.label));
-            title.text = $"{Side(0)}  <color=#{UiKit.Hex(UiKit.Cream)}>проти</color>  {Side(1)}";
+            string Side(int side) => string.Join(", ", r.Units.Where(u => u.side == side).Select(u => BattleText.Name(r, u.id)));
+            title.text = $"{Side(0)}  <color=#{UiKit.Hex(UiKit.Cream)}>{Lang.T("battle.versus")}</color>  {Side(1)}";
             var s = r.Frame(view.CurrentFrame);
             string Dim(string t) => $"<color=#{UiKit.Hex(UiKit.Stone)}>{t}</color>";
-            var line = $"{Dim("раунд")} {s.round}";
-            if (!view.Live) line += $"    {Dim("крок")} {view.CurrentFrame}/{r.Frames - 1}";
+            var line = $"{Dim(Lang.T("battle.round"))} {s.round}";
+            if (!view.Live) line += $"    {Dim(Lang.T("battle.step"))} {view.CurrentFrame}/{r.Frames - 1}";
             if (s.winner >= 0) line += $"    <color=#{UiKit.Hex(UiKit.Gold)}><b>{BattleText.Winner(s.winner)}</b></color>";
-            else if (s.active >= 0) line += $"    {Dim("ходить:")} <color=#{UiKit.Hex(UiKit.Gold)}>{BattleText.Name(r, s.active)}</color>";
+            else if (s.active >= 0) line += $"    {Dim(Lang.T("battle.acts"))} <color=#{UiKit.Hex(UiKit.Gold)}>{BattleText.Name(r, s.active)}</color>";
             string where = view.Live ? r.Doc.source : $"{view.BattleIndex + 1}/{view.BattleCount}  {r.Doc.source}";
             status.text = line + $"    <size=17>{Dim(where)}</size>";
             ShowQueue(r, s);
@@ -258,7 +259,7 @@ namespace Wayfarer.Battle
                 var face = view.PortraitOf(info?.kind);
                 slot.Face.sprite = face;
                 slot.Face.enabled = face != null;
-                slot.Initials.text = face == null && info != null ? info.label : "";
+                slot.Initials.text = face == null && info != null ? BattleText.Name(r, info.id) : "";
                 slot.Side.color = info != null && info.side == 0 ? new Color(0.40f, 0.85f, 0.45f) : new Color(0.95f, 0.32f, 0.26f);
                 slot.Hp.text = now != null ? Mathf.Max(0, now.hp).ToString() : "";
                 slot.Spirit.text = now != null && info != null && info.fear > 0f ? now.spirit.ToString("0") : "";

@@ -322,6 +322,24 @@ namespace Wayfarer.View
 
         void OnDestroy() => Clear();
 
+        void OnEnable() => Lang.Changed += Relabel;
+        void OnDisable() => Lang.Changed -= Relabel;
+
+        /// A find-spot's name in the game's language (the English export has only the key: "hollow_tree").
+        static string SpotName(Spot s)
+        {
+            var name = Lang.Pick(s.NameUk, s.Name.Replace('_', ' '), s.NameRu);
+            return string.IsNullOrEmpty(name) ? s.Name : name;
+        }
+
+        /// The language changed: the spots' names anew.
+        void Relabel()
+        {
+            if (World == null) return;
+            for (int i = 0; i < spotLabels.Count && i < World.Spots.Count; i++)
+                if (spotLabels[i] != null) spotLabels[i].text = SpotName(World.Spots[i]);
+        }
+
         public void Load(string manifestJson, Func<string, string> read)
         {
             World = WorldLoader.Load(manifestJson, read);
@@ -1625,7 +1643,7 @@ namespace Wayfarer.View
                 label.transform.SetParent(parent, false);
                 label.transform.position = go.transform.position + Vector3.up * (0.45f * spotScale + 0.25f);
                 var tmp = label.AddComponent<TMPro.TextMeshPro>();
-                tmp.text = string.IsNullOrEmpty(s.NameUk) ? s.Name : s.NameUk;
+                tmp.text = SpotName(s);
                 tmp.richText = false;
                 tmp.fontSize = 2.2f;
                 tmp.alignment = TMPro.TextAlignmentOptions.Bottom;

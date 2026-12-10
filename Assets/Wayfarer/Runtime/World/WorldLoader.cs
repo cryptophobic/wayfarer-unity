@@ -191,7 +191,7 @@ namespace Wayfarer.World
             foreach (var r in g.regions)
                 w.Regions.Add(new Region
                 {
-                    Id = r.id, Biome = r.biome, NameEn = r.nameEn, NameUk = r.nameUk, Cells = r.cells,
+                    Id = r.id, Biome = r.biome, NameEn = r.nameEn, NameUk = r.nameUk, NameRu = r.nameRu ?? "", Cells = r.cells,
                     Center = new Vector2Int(r.centerX, r.centerY),
                 });
             foreach (var d in e.doors ?? Array.Empty<DoorJson>())
@@ -206,7 +206,7 @@ namespace Wayfarer.World
             foreach (var s in e.spots ?? Array.Empty<SpotJson>())
                 w.Spots.Add(new Spot
                 {
-                    Name = s.name, NameUk = s.nameUk ?? "", WhereEn = s.whereEn ?? "", WhereUk = s.whereUk ?? "",
+                    Name = s.name, NameUk = s.nameUk ?? "", WhereEn = s.whereEn ?? "", WhereUk = s.whereUk ?? "", WhereRu = s.whereRu ?? "", NameRu = s.nameRu ?? "",
                     Region = s.region, Tile = new Vector2Int(s.x, s.y), Item = s.item ?? "",
                 });
             foreach (var n in e.npcs ?? Array.Empty<NpcJson>())

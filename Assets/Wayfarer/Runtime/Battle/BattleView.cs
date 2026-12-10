@@ -273,7 +273,7 @@ namespace Wayfarer.Battle
             Clear();
             index = i;
             Record = null;
-            if (battles.Count == 0 || battles[i] == null) { hud.Say("нема боїв: додайте JSON у Battles"); return; }
+            if (battles.Count == 0 || battles[i] == null) { hud.Say(Lang.T("battle.none")); return; }
             try { Record = BattleRecord.Parse(battles[i].text, battles[i].name); }
             catch (BattleFormatException e)
             {
@@ -301,11 +301,11 @@ namespace Wayfarer.Battle
             try { engine = new PythonEngine(pythonExe, pythonProject); }
             catch (Exception e) { LiveFailed(e.Message); return; }
             var enc = Encounter.Pending;
-            hud.Say(enc != null ? "Python: бій…" : $"Python: {liveScenario}, seed {liveSeed}…");
+            hud.Say(enc != null ? Lang.T("battle.loading") : $"Python: {liveScenario}, seed {liveSeed}…");
             void Started(string json)
             {
                 var a = JsonUtility.FromJson<LiveStartJson>(json);
-                a.battle.source = enc != null ? $"зустріч у світі, seed {enc.Seed}" : $"live: {liveScenario} #{liveSeed}";
+                a.battle.source = enc != null ? Lang.T("battle.fromWorld", enc.Seed) : $"live: {liveScenario} #{liveSeed}";
                 try { Record = BattleRecord.Check(a.battle, "live battle"); }
                 catch (BattleFormatException e) { LiveFailed(e.Message); return; }
                 legal = a.legal ?? Array.Empty<ActionJson>();
@@ -318,7 +318,7 @@ namespace Wayfarer.Battle
             else PickParty(enc.Heroes, heroes =>
             {
                 Encounter.LastParty = heroes;
-                hud.Say("Python: бій…");
+                hud.Say(Lang.T("battle.loading"));
                 View.ScreenFade.Out(0.25f, null, () => engine.Start(heroes, enc.Enemies, enc.Biome, enc.Seed, Started));
             });
         }
@@ -339,7 +339,7 @@ namespace Wayfarer.Battle
             pickedThen = then;
             picking = true;
             View.ScreenFade.In(0.4f);
-            hud.Say("Хто йде в бій?");
+            hud.Say(Lang.T("battle.whoGoes"));
             ShowPicker(0);
         }
 
@@ -363,7 +363,7 @@ namespace Wayfarer.Battle
             }
             choices.Add(new HeroControls.Choice
             {
-                Label = "До бою", Enabled = picked.Count > 0,
+                Label = Lang.T("battle.toBattle"), Enabled = picked.Count > 0,
                 OnClick = () =>
                 {
                     picking = false;
@@ -371,15 +371,15 @@ namespace Wayfarer.Battle
                     pickedThen(HeroKinds.Where(picked.Contains).ToArray());
                 },
             });
-            controls.Show(new HeroControls.Card { Name = "Загін", Stats = $"Позначте, хто йде в бій ({picked.Count} з 4)." },
-                          "Тимчасово: щоб зіграти за всіх.", choices, padUsed || Gamepad.current != null ? focus : -1);
+            controls.Show(new HeroControls.Card { Name = Lang.T("battle.party"), Stats = Lang.T("battle.pickWho", picked.Count) },
+                          Lang.T("battle.pickNote"), choices, padUsed || Gamepad.current != null ? focus : -1);
         }
 
         TextAsset partyDoc;
         PartyNames names;
 
         [Serializable] class PartyNames { public PartyHero[] heroes; }
-        [Serializable] class PartyHero { public string kind, nameUk; }
+        [Serializable] class PartyHero { public string kind, nameUk, nameEn, nameRu; }
 
         /// A hero's name from party.json (Python's export), else its key.
         string HeroName(string kind)
@@ -389,7 +389,8 @@ namespace Wayfarer.Battle
 #endif
             if (names == null && partyDoc != null) names = JsonUtility.FromJson<PartyNames>(partyDoc.text);
             var h = names?.heroes == null ? null : Array.Find(names.heroes, x => x.kind == kind);
-            return h != null && !string.IsNullOrEmpty(h.nameUk) ? h.nameUk : kind;
+            var name = h == null ? null : Lang.Pick(h.nameUk, h.nameEn, h.nameRu);
+            return !string.IsNullOrEmpty(name) ? name : kind;
         }
 
         void PickerPad()
@@ -482,13 +483,13 @@ namespace Wayfarer.Battle
                 if (Encounter.Pending != null && CurrentFrame == Record.Frames - 1)
                 {
                     int winner = s.winner;
-                    controls.Finish(end, winner == 0 ? "Поранені одужають, полеглі встануть." : "Загін розбито. Назад до місця, де ви ввійшли в цей край.",
-                                    winner == 0 ? "Далі в дорогу" : "Спробувати знову", () => View.ScreenFade.Out(0.45f, null, () => Encounter.Finish(winner)));
+                    controls.Finish(end, Lang.T(winner == 0 ? "battle.wonNote" : "battle.lostNote"),
+                                    Lang.T(winner == 0 ? "battle.onward" : "battle.retry"), () => View.ScreenFade.Out(0.45f, null, () => Encounter.Finish(winner)));
                 }
                 else controls.Idle(end, "");
                 return;
             }
-            controls.Idle(CardOf(s.active, s), s.active >= 0 && Record.Unit(s.active)?.side == 1 ? "ходить ворог…" : "");
+            controls.Idle(CardOf(s.active, s), s.active >= 0 && Record.Unit(s.active)?.side == 1 ? Lang.T("battle.foeActs") : "");
         }
 
         /// A unit's card: its portrait, name, health (and shield or spirit), moves and initiative.
@@ -501,23 +502,23 @@ namespace Wayfarer.Battle
             string Val(object v, Color c) => $"<color=#{UiKit.Hex(c)}><b>{v}</b></color>";
             var lines = new List<string>
             {
-                $"{Dim("Здоров'я")} {Val($"{Mathf.Max(0, now.hp)}/{info.hp}", UiKit.Grass)}",
+                $"{Dim(Lang.T("stat.health"))} {Val($"{Mathf.Max(0, now.hp)}/{info.hp}", UiKit.Grass)}",
             };
-            if (info.shield > 0) lines.Add($"{Dim("Щит")} {Val($"{now.shield}/{info.shield}", new Color(0.55f, 0.78f, 1f))}");
+            if (info.shield > 0) lines.Add($"{Dim(Lang.T("stat.shield"))} {Val($"{now.shield}/{info.shield}", new Color(0.55f, 0.78f, 1f))}");
             if (info.fear > 0)
             {
                 var start = Array.Find(Record.Frame(0).units, u => u.id == id);
-                lines.Add($"{Dim("Дух")} {Val($"{now.spirit:0.#}/{(start != null ? start.spirit : now.spirit):0.#}", new Color(0.85f, 0.75f, 1f))}");
+                lines.Add($"{Dim(Lang.T("stat.spirit"))} {Val($"{now.spirit:0.#}/{(start != null ? start.spirit : now.spirit):0.#}", new Color(0.85f, 0.75f, 1f))}");
             }
             if (info.levels > 0)
             {
                 var stance = BattleText.Stance(now.stance);
-                lines.Add($"{Dim("Стійка")} {Val(now.stance == "attack" ? $"{stance}, рівень {now.level}/{info.levels}" : stance, UiKit.Gold)}");
+                lines.Add($"{Dim(Lang.T("stat.stance"))} {Val(now.stance == "attack" ? Lang.T("stat.stanceLevel", stance, now.level, info.levels) : stance, UiKit.Gold)}");
             }
             else if (info.abilities != null && Array.Exists(info.abilities, a => a == "wait" || a == "slip"))
-                lines.Add($"{Dim("Хитрість")} {Val(now.trick ? "є" : "нема", now.trick ? UiKit.Gold : UiKit.Stone)}");
-            if (info.move > 0) lines.Add($"{Dim("Хід")} {Val(info.move, UiKit.Cream)}    {Dim("Ініціатива")} {Val(info.initiative, UiKit.Cream)}");
-            return new HeroControls.Card { Name = info.label, Stats = string.Join("\n", lines), Portrait = Portrait(info.kind) };
+                lines.Add($"{Dim(Lang.T("stat.trick"))} {Val(Lang.T(now.trick ? "stat.trickYes" : "stat.trickNo"), now.trick ? UiKit.Gold : UiKit.Stone)}");
+            if (info.move > 0) lines.Add($"{Dim(Lang.T("stat.move"))} {Val(info.move, UiKit.Cream)}    {Dim(Lang.T("stat.initiative"))} {Val(info.initiative, UiKit.Cream)}");
+            return new HeroControls.Card { Name = BattleText.Name(Record, id), Stats = string.Join("\n", lines), Portrait = Portrait(info.kind) };
         }
 
         IconFactory icons;
@@ -583,15 +584,15 @@ namespace Wayfarer.Battle
                 var n = name;
                 bool can = legal.Any(a => a.kind == "use" && a.ability == n && a.ally < 0);
                 var info = Record.Ability(n);
-                choices.Add(new HeroControls.Choice { Label = Capital(info?.uk ?? n), Enabled = can, Lit = aiming == n, OnClick = () => Aim(n) });
+                choices.Add(new HeroControls.Choice { Label = Capital(BattleText.AbilityName(Record, n)), Enabled = can, Lit = aiming == n, OnClick = () => Aim(n) });
             }
             var dash = Array.Find(legal, a => a.kind == "dash");
-            if (dash != null) choices.Add(new HeroControls.Choice { Label = "Ривок", Enabled = true, OnClick = () => Act(dash) });
+            if (dash != null) choices.Add(new HeroControls.Choice { Label = Lang.T("battle.dash"), Enabled = true, OnClick = () => Act(dash) });
             var end = Array.Find(legal, a => a.kind == "end");
-            if (end != null) choices.Add(new HeroControls.Choice { Label = "Кінець ходу", Enabled = true, OnClick = () => Act(end) });
+            if (end != null) choices.Add(new HeroControls.Choice { Label = Lang.T("battle.endTurn"), Enabled = true, OnClick = () => Act(end) });
             string hintText = aiming == null
-                ? (reach.Length > 0 ? "Клітинка — піти туди.\nКнопка — уміння." : "Кроків більше нема.\nКнопка — уміння.")
-                : $"{Capital(Record.Ability(aiming)?.uk ?? aiming)}: клацніть ціль.\nEsc або права кнопка — назад.";
+                ? Lang.T(reach.Length > 0 ? "battle.hintMove" : "battle.hintNoSteps")
+                : Lang.T("battle.hintAim", Capital(BattleText.AbilityName(Record, aiming)));
             controls.Show(CardOf(me.id, s), hintText, choices);
             MarkCells(s);
         }
@@ -621,17 +622,17 @@ namespace Wayfarer.Battle
             var s = Record.Frame(Record.Frames - 1);
             var choices = new List<HeroControls.Choice>
             {
-                new() { Label = "Щойно буде готово", Enabled = true, OnClick = () => Act(a) },
+                new() { Label = Lang.T("battle.whenReady"), Enabled = true, OnClick = () => Act(a) },
             };
             foreach (var t in tied)
             {
                 var x = t;
-                choices.Add(new HeroControls.Choice { Label = $"Після ходу: {BattleText.Name(Record, t.ally)}", Enabled = true, OnClick = () => Act(x) });
+                choices.Add(new HeroControls.Choice { Label = Lang.T("battle.afterTurn", BattleText.Name(Record, t.ally)), Enabled = true, OnClick = () => Act(x) });
             }
-            choices.Add(new HeroControls.Choice { Label = "Назад", Enabled = true, OnClick = () => { aiming = null; ShowTurn(); } });
+            choices.Add(new HeroControls.Choice { Label = Lang.T("battle.back"), Enabled = true, OnClick = () => { aiming = null; ShowTurn(); } });
             ClearMarks();
             marks.Add(CellQuad(a.x >= 0 ? new Vector2Int(a.x, a.y) : cursor, targetMat, 0.05f, 0.88f));
-            controls.Show(CardOf(s.active, s), $"{Capital(Record.Ability(a.ability)?.uk ?? a.ability)}: коли їй упасти?", choices, padUsed ? 0 : -1);
+            controls.Show(CardOf(s.active, s), Lang.T("battle.whenFall", Capital(BattleText.AbilityName(Record, a.ability))), choices, padUsed ? 0 : -1);
             choosingWhen = true;
         }
 
@@ -643,10 +644,10 @@ namespace Wayfarer.Battle
             var s = Record.Frame(Record.Frames - 1);
             ClearMarks();
             cursorOn = false;
-            controls.Show(CardOf(s.active, s), "Закінчити хід?", new List<HeroControls.Choice>
+            controls.Show(CardOf(s.active, s), Lang.T("battle.endTurnAsk"), new List<HeroControls.Choice>
             {
-                new() { Label = "Ні, ще походити", Enabled = true, OnClick = () => { choosingWhen = false; ShowTurn(); } },
-                new() { Label = "Так, закінчити", Enabled = true, OnClick = () => Act(end) },   // at the bottom, where the end of the turn is
+                new() { Label = Lang.T("battle.notYet"), Enabled = true, OnClick = () => { choosingWhen = false; ShowTurn(); } },
+                new() { Label = Lang.T("battle.yesEnd"), Enabled = true, OnClick = () => Act(end) },   // at the bottom, where the end of the turn is
             }, 1);
             choosingWhen = true;
         }
@@ -1310,12 +1311,12 @@ namespace Wayfarer.Battle
                         shielded.Add(e.unit);
                         BattleFx.ShieldSparks(root, u.Position + Vector3.up * 0.6f, Speed);
                         u.Soak((int)e.amount);
-                        Floater(u.Position + Vector3.up * 0.4f, $"щит −{e.amount:0}", new Color(0.4f, 0.7f, 1f));
+                        Floater(u.Position + Vector3.up * 0.4f, Lang.T("float.shield", e.amount.ToString("0")), new Color(0.4f, 0.7f, 1f));
                     }
                     yield return Wait(T(0.12f));
                     break;
                 case "broken":
-                    if (u != null) Floater(u.Position + Vector3.up * 0.4f, "щит пробито", new Color(0.4f, 0.7f, 1f));
+                    if (u != null) Floater(u.Position + Vector3.up * 0.4f, Lang.T("float.broken"), new Color(0.4f, 0.7f, 1f));
                     yield return Wait(T(0.2f));
                     break;
                 case "stance":
@@ -1371,7 +1372,7 @@ namespace Wayfarer.Battle
                 case "yielded":
                     if (u != null)
                     {
-                        Floater(u.Position, "здається", Color.white);
+                        Floater(u.Position, Lang.T("float.yields"), Color.white);
                         BattleFx.Dust(root, u.Position + Vector3.up * 0.05f, Speed);
                         yield return u.Leave(T(0.6f));
                     }

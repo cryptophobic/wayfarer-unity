@@ -75,7 +75,7 @@ namespace Wayfarer.View
 
             if (w.Rules != null && w.Dialogue != null && (state == null || state.W != w))
             {
-                state = new GameState(w);
+                state = new GameState(w, Lang.Current);
                 hud = new ExploreHud(transform, state, ItemIcon, Portrait, Party(), () => region, () => hero.position);
                 hud.Say(state.Line("intro"), 7f);
             }
@@ -177,7 +177,7 @@ namespace Wayfarer.View
                     if (state != null) Autosave();
                     Mood()?.EnterBiome(w.Regions.Find(x => x.Id == r)?.Biome);
                     UpdateFog();
-                    var name = w.Regions.Find(x => x.Id == r)?.NameUk;
+                    var name = state != null ? state.RegionName(r) : w.Regions.Find(x => x.Id == r)?.NameUk;
                     if (!string.IsNullOrEmpty(name)) ShowBanner(name);
                 }
             }
@@ -218,7 +218,7 @@ namespace Wayfarer.View
             var roots = scene.GetRootGameObjects().Where(o => o.activeSelf).ToList();
             var biome = view.World.Regions.Find(x => x.Id == g.Region)?.Biome ?? "";
             // the screen darkens with "Засідка!" first; the battle loads behind the dark and lightens it
-            ScreenFade.Out(0.55f, "Засідка!", () =>
+            ScreenFade.Out(0.55f, Lang.T("explore.ambush"), () =>
             {
                 foreach (var o in roots) o.SetActive(false);
                 Encounter.Begin(new Encounter.Request
@@ -232,7 +232,7 @@ namespace Wayfarer.View
                         if (winner == 0)
                         {
                             encounters.Beat(g);
-                            hud.Say("Перемога! Загін перепочив: рани загоїлись.", 5f);
+                            hud.Say(Lang.T("explore.won"), 5f);
                         }
                         else if (winner == 1) Defeated();
                         else g.Armed = false;   // the battle did not start: not again until you step away
@@ -252,7 +252,7 @@ namespace Wayfarer.View
             region = int.MinValue;
             view.Rebuild();   // the doors and spots as they were then; OnWorldBuilt puts the rest back
             hud.Refresh();
-            hud.Say("Загін розбито. Ви знову там, де ввійшли в цей край.", 6f);
+            hud.Say(Lang.T("explore.lost"), 6f);
         }
 
         static Vector2 ReadMove(out bool run)
@@ -390,6 +390,7 @@ namespace Wayfarer.View
                 if (back || menu) hud.CloseMenu();
                 else if (pad != null && hud.CurrentPage == ExploreHud.Page.Items && PadInMenu(pad)) { }
                 else if (pad != null && hud.CurrentPage == ExploreHud.Page.Party && PadParty(pad)) { }
+                else if (hud.CurrentPage == ExploreHud.Page.Settings && UpDown(kb, pad) is var dy && dy != 0) hud.PadSettings(dy);
                 else if (kb != null && kb.cKey.wasPressedThisFrame && hud.CurrentPage == ExploreHud.Page.Items) hud.PadCraft();
                 else if (journal) hud.ToggleMenu(ExploreHud.Page.Journal);
                 else if (map) hud.ToggleMenu(ExploreHud.Page.Map);
@@ -416,6 +417,14 @@ namespace Wayfarer.View
             if (kb != null && kb.fKey.wasPressedThisFrame || pad != null && pad.buttonWest.wasPressedThisFrame) Interact(doorsOnly: true);
             if (act) Interact();
             return false;
+        }
+
+        /// Up or down pressed now (d-pad, arrows, W/S): -1, 1, else 0.
+        static int UpDown(Keyboard kb, Gamepad pad)
+        {
+            if (pad != null && pad.dpad.up.wasPressedThisFrame || kb != null && (kb.upArrowKey.wasPressedThisFrame || kb.wKey.wasPressedThisFrame)) return -1;
+            if (pad != null && pad.dpad.down.wasPressedThisFrame || kb != null && (kb.downArrowKey.wasPressedThisFrame || kb.sKey.wasPressedThisFrame)) return 1;
+            return 0;
         }
 
         bool PadParty(Gamepad pad)
@@ -480,7 +489,7 @@ namespace Wayfarer.View
             if (door == null)
             {
                 if (doorsOnly && hud.SelectedItem != null)
-                    hud.Say($"У руках: {state.ItemName(hud.SelectedItem)}. Підійдіть до перешкоди й натисніть хрестик.", 4f);
+                    hud.Say(Lang.T("explore.inHandPad", state.ItemName(hud.SelectedItem)), 4f);
                 return;
             }
             bool cleared;

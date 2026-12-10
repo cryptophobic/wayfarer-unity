@@ -36,7 +36,7 @@ namespace Wayfarer.Battle
     public class UnitInfoJson
     {
         public int id, side;
-        public string kind, label, labelEn;
+        public string kind, label, labelEn, labelRu;
         public int hp, shield;
         public int levels;               // > 0: a unit with stances (Gart), its highest blow level
         public int move, initiative;     // 0 in battles exported before they were added
@@ -47,7 +47,7 @@ namespace Wayfarer.Battle
     [Serializable]
     public class AbilityInfoJson
     {
-        public string name, uk, en;
+        public string name, uk, en, ru;
         public int range, area, damage;
         public bool delay;
     }

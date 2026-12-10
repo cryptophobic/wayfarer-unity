@@ -293,16 +293,17 @@ namespace Wayfarer.Battle
                 spiritMax = Mathf.Max(spiritMax, spirit, 0.01f);
                 FillTo(spiritFill, spirit / spiritMax);
             }
-            string state = held ? "слухає" : winded ? "видихся" : guarded ? "захист" : StanceWord();
-            label.text = ShowNames ? (state.Length > 0 ? $"{info.label} · {state}" : info.label) : state;
+            string state = held ? Lang.T("unit.listens") : winded ? Lang.T("unit.winded") : guarded ? Lang.T("unit.guard") : StanceWord();
+            string name = Lang.Pick(info.label, info.labelEn, info.labelRu);
+            label.text = ShowNames ? (state.Length > 0 ? $"{name} · {state}" : name) : state;
         }
 
         /// Gart's stance and blow level, Rhen's trick at hand: what the bar alone doesn't say.
         string StanceWord()
         {
             if (info.levels > 0)
-                return stance == "attack" ? (level > 0 ? $"атака {level}" : "атака") : stance == "defense" ? "захист" : "";
-            return trick && HasTricks ? "хитрий" : "";
+                return stance == "attack" ? (level > 0 ? Lang.T("unit.attackLevel", level) : Lang.T("unit.attack")) : stance == "defense" ? Lang.T("unit.guard") : "";
+            return trick && HasTricks ? Lang.T("unit.tricky") : "";
         }
 
         bool HasTricks => info.abilities != null && System.Array.Exists(info.abilities, a => a == "wait" || a == "slip");
