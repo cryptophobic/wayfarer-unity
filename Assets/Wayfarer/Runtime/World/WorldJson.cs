@@ -47,6 +47,17 @@ namespace Wayfarer.World
         public ItemJson[] items;
         public NpcJson[] npcs;
         public SpotJson[] spots;     // optional: older exports have none
+        public PropJson[] props;     // a laid-out village's things, beasts, folk; optional
+    }
+
+    /// A bench, a barrel, a wagon, a cow, a villager: it stands on tiles x..x+w-1, y..y+h-1 (all
+    /// "prop", not walkable; w = h = 0 takes none, a lantern on a wall) and looks `facing` (n e s w).
+    [Serializable]
+    public class PropJson
+    {
+        public string kind, facing;
+        public int x, y, w, h;
+        public string use, model, role, breed;   // a table's "inn" or "smithy"; a villager's model and role; a dog's breed
     }
 
     [Serializable] public class PointJson { public int x, y; }

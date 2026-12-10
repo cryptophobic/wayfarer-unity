@@ -9,7 +9,8 @@ namespace Wayfarer.Tests
     // disagree, this fails.
     public class GameStateTests
     {
-        static readonly string[] Worlds = { "Assets/Wayfarer/Worlds/world_42", "Assets/Wayfarer/Worlds/world_42_360x264" };
+        static readonly string[] Worlds = { "Assets/Wayfarer/Worlds/world_42", "Assets/Wayfarer/Worlds/world_42_360x264",
+                                                   "Assets/Wayfarer/Worlds/world_3_fat" };
 
         [TestCaseSource(nameof(Worlds))]
         public void PlaysTheCheckersWalkthrough(string folder)

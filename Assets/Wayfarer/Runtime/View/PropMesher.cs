@@ -7,7 +7,12 @@ namespace Wayfarer.View
 {
     /// What a tile becomes instead of a box. House and Tower are built per building (a group of
     /// tiles), the rest per tile.
-    public enum PropKind { None, Tree, Pine, DeadTree, Bush, Rock, Rubble, Fence, StoneWall, House, Tower, Pebbles, Reeds, Boulder, Grass, Flowers, Mushrooms }
+    public enum PropKind
+    {
+        None, Tree, Pine, DeadTree, Bush, Rock, Rubble, Fence, StoneWall, House, Tower, Pebbles, Reeds, Boulder, Grass, Flowers, Mushrooms,
+        // a laid-out village's (append only: the nature kit stores kinds as numbers)
+        Barn, Byre, Shed, Smithy, Well, Haystack,
+    }
 
     /// Colours of the procedural props; WorldView fills it from its Inspector fields.
     public struct PropPalette
@@ -143,8 +148,23 @@ namespace Wayfarer.View
             "stone wall" => PropKind.StoneWall,
             "house" => PropKind.House,
             "tower" => PropKind.Tower,
+            "barn" => PropKind.Barn,
+            "byre" => PropKind.Byre,
+            "shed" => PropKind.Shed,
+            "smithy" => PropKind.Smithy,
+            "well" => PropKind.Well,
+            "haystack" => PropKind.Haystack,
             _ => PropKind.None,
         };
+
+        /// Kinds that stand as one thing over several tiles (FindBuildings joins their tiles).
+        public static bool IsBuilding(PropKind k) =>
+            k is PropKind.House or PropKind.Tower or PropKind.Barn or PropKind.Byre or PropKind.Shed or PropKind.Smithy
+                or PropKind.Well or PropKind.Haystack;
+
+        /// Buildings with walls and a roof (KitHouse builds them from the village kit).
+        public static bool HasRoof(PropKind k) =>
+            k is PropKind.House or PropKind.Barn or PropKind.Byre or PropKind.Shed or PropKind.Smithy;
 
         public static Mesh Build(List<Placement> props, List<Building> buildings, PropPalette palette, ColorAtlas atlas)
         {
@@ -152,8 +172,10 @@ namespace Wayfarer.View
             foreach (var p in props) Prop(b, p, palette);
             foreach (var h in buildings)
             {
-                if (h.Kind == PropKind.House) House(b, h, palette);
+                if (HasRoof(h.Kind)) House(b, h, palette);
                 else if (h.Kind == PropKind.Tower) Tower(b, h, palette);
+                else if (h.Kind == PropKind.Well) Well(b, h, palette);
+                else if (h.Kind == PropKind.Haystack) Haystack(b, h);
             }
             return b.ToMesh();
         }
@@ -728,6 +750,152 @@ namespace Wayfarer.View
             return b.ToMesh();
         }
 
+        // ---------- the village's yard things ----------
+
+        static readonly Color WellStone = new(0.58f, 0.55f, 0.50f), DeepWater = new(0.05f, 0.09f, 0.10f);
+
+        /// A draw well: a hollow ring of stone with a coping on top, the shaft dark inside with the
+        /// water down in it, two posts with a windlass and a bucket, a little board roof.
+        static void Well(Builder b, Building h, PropPalette palette)
+        {
+            var rng = new System.Random(h.Seed);
+            float R() => (float)rng.NextDouble();
+            var c = new Vector3((h.Min.x + h.Max.x) / 2f, h.Ground, (h.Min.y + h.Max.y) / 2f);
+            var id = Quaternion.identity;
+            float lift = h.Lift, top = 0.72f + lift;
+            const int n = 12;
+            const float outer = 0.74f, inner = 0.52f;
+            Vector3 Dir(int i) => new(Mathf.Cos(i * Mathf.PI * 2f / n), 0f, Mathf.Sin(i * Mathf.PI * 2f / n));
+            for (int i = 0; i < n; i++)
+            {
+                Vector3 d0 = Dir(i), d1 = Dir(i + 1), mid = (d0 + d1).normalized;
+                var stone = Quantize(WellStone * (0.9f + 0.2f * R()), 0.04f);
+                // the outside, from below the ground up to the coping
+                b.Quad(c + d0 * outer + Vector3.down * 0.2f, c + d0 * outer + Vector3.up * top, c + d1 * outer + Vector3.up * top,
+                       c + d1 * outer + Vector3.down * 0.2f, c, stone);
+                // the inside, darker the deeper, facing the middle
+                var shaft = Color.Lerp(WellStone * 0.55f, DeepWater, 0.35f);
+                b.Quad(c + d0 * inner + Vector3.up * (lift + 0.1f), c + d0 * inner + Vector3.up * top, c + d1 * inner + Vector3.up * top,
+                       c + d1 * inner + Vector3.up * (lift + 0.1f), c + mid * 3f, shaft);
+                // the coping: a flat stone across the wall's top, a little proud of both faces
+                float up = top + 0.06f + 0.02f * R();
+                Vector3 o0 = c + d0 * (outer + 0.05f), o1 = c + d1 * (outer + 0.05f), i0 = c + d0 * (inner - 0.04f), i1 = c + d1 * (inner - 0.04f);
+                var cap = Quantize(WellStone * (1.05f + 0.1f * R()), 0.04f);
+                b.Quad(i0 + Vector3.up * up, o0 + Vector3.up * up, o1 + Vector3.up * up, i1 + Vector3.up * up, c + Vector3.down, cap);
+                b.Quad(o0 + Vector3.up * top, o0 + Vector3.up * up, o1 + Vector3.up * up, o1 + Vector3.up * top, c, cap * 0.9f);
+                b.Quad(i0 + Vector3.up * top, i0 + Vector3.up * up, i1 + Vector3.up * up, i1 + Vector3.up * top, c + mid * 3f, cap * 0.8f);
+            }
+            // the water: a dark disc just above the ground (below it the ground would hide it), the
+            // shaft's dark walls make it read as deep
+            b.Disc(c + Vector3.up * (lift + 0.12f), inner + 0.01f, n, DeepWater);
+            foreach (float side in new[] { -1f, 1f })
+                b.Box(c + new Vector3(side * 0.66f, (1.7f + lift) / 2f + 0.3f, 0f), new Vector3(0.11f, 1.7f + lift - 0.6f, 0.11f), id, DarkWood);
+            b.Prism(c + new Vector3(-0.66f, 1.3f + lift, 0f), Quaternion.Euler(0f, 0f, -90f), 6, 0.06f, 0.06f, 1.32f, Wood);   // the windlass
+            b.Prism(c + new Vector3(0f, 0.55f + lift, 0f), id, 4, 0.012f, 0.012f, 0.75f, RopeColor);
+            b.Prism(c + new Vector3(0f, 0.42f + lift, 0f), id, 8, 0.11f, 0.13f, 0.15f, Wood);   // the bucket, half way down
+            var roof = new Color(0.42f, 0.34f, 0.26f);   // weathered grey-brown boards, not tiles
+            foreach (float side in new[] { -1f, 1f })   // two pitches over the windlass
+                b.Box(c + new Vector3(0f, 1.86f + lift, side * 0.32f), new Vector3(1.6f, 0.05f, 0.76f), Quaternion.Euler(side * 30f, 0f, 0f),
+                      Quantize(roof, R() * 0.06f));
+        }
+
+        static readonly Color Hay = new(0.62f, 0.54f, 0.36f);
+
+        /// A haystack: a round stack, fat at the shoulder and combed to a rounded top, the hay a
+        /// little greyer and darker in the lower courses, loose wisps at the foot.
+        static void Haystack(Builder b, Building h)
+        {
+            var rng = new System.Random(h.Seed);
+            float R() => (float)rng.NextDouble();
+            var c = new Vector3((h.Min.x + h.Max.x) / 2f, h.Ground + h.Lift - 0.1f, (h.Min.y + h.Max.y) / 2f);
+            float r = Mathf.Min(h.Max.x - h.Min.x, h.Max.y - h.Min.y) * 0.46f;
+            const int n = 14;
+            // the profile, from the ground up: (radius, height) as parts of r: upright sides, then a
+            // long rounded cone to a point, the way hay is stacked to shed the rain
+            var prof = new[] { (0.9f, 0f), (1.0f, 0.4f), (1.02f, 0.85f), (0.96f, 1.25f), (0.8f, 1.7f), (0.58f, 2.1f), (0.32f, 2.45f), (0.1f, 2.65f), (0f, 2.72f) };
+            var lump = new float[n];
+            for (int i = 0; i < n; i++) lump[i] = 0.94f + 0.12f * R();
+            Vector3 P(int ring, int i)
+            {
+                var (rr, hh) = prof[ring];
+                float a = i * Mathf.PI * 2f / n;
+                float k = rr * r * lump[i % n] * (1f + 0.05f * Mathf.Sin(ring * 2.1f + i * 1.3f));
+                return c + new Vector3(Mathf.Cos(a) * k, hh * r, Mathf.Sin(a) * k);
+            }
+            var inside = c + Vector3.up * r;
+            for (int ring = 0; ring < prof.Length - 1; ring++)
+            {
+                // weathered grey-brown low down and outside, fresher toward the top
+                var hay = Quantize(Hay * (0.72f + 0.04f * ring + 0.06f * R()), 0.03f);
+                for (int i = 0; i < n; i++)
+                {
+                    if (ring == prof.Length - 2) b.Tri(P(ring, i), P(ring, i + 1), P(ring + 1, 0), inside, hay);
+                    else b.Quad(P(ring, i), P(ring, i + 1), P(ring + 1, i + 1), P(ring + 1, i), inside, hay);
+                }
+            }
+            b.Prism(c + Vector3.up * r * 2.6f, Quaternion.Euler((R() - 0.5f) * 10f, 0f, (R() - 0.5f) * 10f), 4, 0.035f, 0.025f, r * 0.45f, DarkWood);   // the stack pole
+        }
+
+        /// Kitchen-garden beds, one per tile: a ridge of dug earth along x (or z) with a crop on it:
+        /// 0 cabbages, 1 carrot tops, 2 onions, 3 beans up their sticks.
+        public static Mesh BuildGarden(List<(Vector3 at, bool alongX, int crop, int seed)> beds, ColorAtlas atlas)
+        {
+            var b = new Builder(atlas);
+            var id = Quaternion.identity;
+            foreach (var (at, alongX, crop, seed) in beds)
+            {
+                var rng = new System.Random(seed);
+                float R() => (float)rng.NextDouble();
+                // dug by hand: each bed a touch off line, wider or narrower, higher or lower than the next,
+                // the row wandering slowly across the garden (noise along it, so neighbours agree)
+                var along = alongX ? Vector3.right : Vector3.forward;
+                var across = alongX ? Vector3.forward : Vector3.right;
+                float s = alongX ? at.x : at.z, row = alongX ? at.z : at.x;
+                float drift = (Mathf.PerlinNoise(s * 0.21f, row * 0.7f + 3.1f) - 0.5f) * 0.22f;
+                var turn = Quaternion.AngleAxis((Mathf.PerlinNoise(s * 0.35f + 7f, row) - 0.5f) * 9f, Vector3.up);
+                var mid = at + across * drift;
+                float wide = 0.42f + 0.14f * R(), tall = 0.07f + 0.06f * R();
+                b.Box(mid + Vector3.up * (tall * 0.4f), turn * (alongX ? new Vector3(1.04f, tall, wide) : new Vector3(wide, tall, 1.04f)),
+                      turn, Soil * (1.0f + 0.25f * R()));
+                along = turn * along;
+                across = turn * across;
+                int n = crop switch { 0 => 3, 1 => 5, 2 => 6, _ => 2 };
+                for (int i = 0; i < n; i++)
+                {
+                    if (R() < 0.12f) continue;   // a gap: eaten, or never came up
+                    if (R() < 0.1f)              // a weed instead
+                    {
+                        b.Cone(mid + along * (R() - 0.5f) + across * (R() - 0.5f) * wide + Vector3.up * 0.05f, id, 3, 0.04f, 0f, 0.15f + 0.1f * R(),
+                               Leaf * (0.6f + 0.3f * R()));
+                        continue;
+                    }
+                    var p = mid + along * ((i + 0.5f + (R() - 0.5f) * 0.4f) / n - 0.5f) + across * (R() - 0.5f) * 0.1f + Vector3.up * (tall * 0.8f);
+                    var green = Leaf * (0.75f + 0.3f * R());
+                    switch (crop)
+                    {
+                        case 0:
+                            b.Blob(p + Vector3.up * 0.06f, new Vector3(0.13f, 0.1f, 0.13f) * (0.8f + 0.4f * R()), green, rng, 0.2f);
+                            break;
+                        case 1:
+                            for (int k = 0; k < 3; k++)
+                                b.Cone(p + new Vector3((R() - 0.5f) * 0.06f, 0f, (R() - 0.5f) * 0.06f), id, 3, 0.03f, 0f, 0.18f + 0.08f * R(), green);
+                            break;
+                        case 2:
+                            for (int k = 0; k < 2; k++)
+                                b.Cone(p + new Vector3((R() - 0.5f) * 0.05f, 0f, (R() - 0.5f) * 0.05f), id, 3, 0.02f, 0f, 0.28f + 0.1f * R(),
+                                       new Color(0.42f, 0.58f, 0.40f) * (0.85f + 0.2f * R()));
+                            break;
+                        default:   // a bean stick with leaves up it
+                            b.Prism(p, Quaternion.Euler((R() - 0.5f) * 8f, 0f, (R() - 0.5f) * 8f), 4, 0.02f, 0.015f, 0.95f, Wood * 0.8f);
+                            for (int k = 0; k < 4; k++)
+                                b.Blob(p + new Vector3((R() - 0.5f) * 0.12f, 0.25f + 0.17f * k, (R() - 0.5f) * 0.12f), Vector3.one * 0.07f, green, rng, 0.25f);
+                            break;
+                    }
+                }
+            }
+            return b.ToMesh();
+        }
+
         // ---------- find-spots ----------
 
         static readonly Color Soil = new(0.30f, 0.21f, 0.14f), Burlap = new(0.70f, 0.60f, 0.43f);
@@ -735,7 +903,7 @@ namespace Wayfarer.View
         /// A find-spot's own model, standing on y = 0 at real size (a tile is about a metre), or null
         /// when it has none yet (the crate stands in). A scarecrow stands in its kitchen garden: rows
         /// of dug earth with cabbages and carrot tops round it.
-        public static Mesh BuildSpot(string name, int seed, ColorAtlas atlas)
+        public static Mesh BuildSpot(string name, int seed, ColorAtlas atlas, bool garden = true)
         {
             if (name != "scarecrow") return null;
             var b = new Builder(atlas);
@@ -745,7 +913,8 @@ namespace Wayfarer.View
             var flat = Quaternion.Euler(0f, 0f, -90f);   // a post lying along +x
 
             // the garden: four beds along x, the scarecrow in the gap between the middle two
-            foreach (float z in new[] { -0.78f, -0.36f, 0.36f, 0.78f })
+            // (none when it stands in a garden or a field already)
+            foreach (float z in garden ? new[] { -0.78f, -0.36f, 0.36f, 0.78f } : new float[0])
             {
                 b.Box(new Vector3(0f, 0.035f, z), new Vector3(1.75f, 0.11f, 0.26f), Quaternion.Euler(0f, (R() - 0.5f) * 4f, 0f), Soil * (0.9f + 0.2f * R()));
                 bool cabbage = R() < 0.5f;

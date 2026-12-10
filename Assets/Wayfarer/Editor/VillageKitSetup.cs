@@ -5,17 +5,26 @@ using Wayfarer.View;
 
 namespace Wayfarer.Editor
 {
-    /// Resources/VillageKit.asset: every model of the Medieval Village MegaKit in the project, so the
-    /// game can put houses together from them (View/KitHouse.cs). Made by itself when the pieces are
+    /// Resources/VillageKit.asset: every model of the Medieval Village MegaKit and the Fantasy Props
+    /// MegaKit in the project, so the game can put houses together from them (View/KitHouse.cs) and
+    /// furnish their yards (View/WorldVillageLife.cs). Made by itself when the pieces are
     /// imported; the menu remakes it.
     static class VillageKitSetup
     {
         const string AssetPath = "Assets/Wayfarer/Resources/VillageKit.asset";
 
+        // after a script change too, so a new kind of piece needs no menu click (nothing new: no-op)
+        [InitializeOnLoadMethod]
+        static void Refresh() => EditorApplication.delayCall += () =>
+        {
+            if (!EditorApplication.isPlayingOrWillChangePlaymode) Build();
+        };
+
         [MenuItem("Wayfarer/Build Village Kit")]
         public static void Build()
         {
-            var pieces = AssetDatabase.FindAssets("t:Model", new[] { QuaterniusImport.Village.TrimEnd('/') })
+            // the village's walls and roofs, and the Fantasy Props' barrels, benches and buckets for its yards
+            var pieces = AssetDatabase.FindAssets("t:Model", new[] { QuaterniusImport.Village.TrimEnd('/'), QuaterniusImport.Props.TrimEnd('/') })
                                       .Select(AssetDatabase.GUIDToAssetPath)
                                       .OrderBy(p => p)
                                       .Select(AssetDatabase.LoadAssetAtPath<GameObject>)

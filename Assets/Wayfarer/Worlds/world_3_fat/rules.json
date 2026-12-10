@@ -1,0 +1,63 @@
+{
+ "format": "wayfarer-rules",
+ "version": 1,
+ "seed": 3,
+ "items": [
+  {"name":"bread","nameEn":"bread","nameUk":"хліб","nameRu":"хлеб","emits":["FOOD"],"foundEn":"You found some bread!","foundUk":"Ви знайшли хліб!","foundRu":"Вы нашли хлеб!","usesEn":["feed"],"usesUk":["нагодувати"],"usesRu":["накормить"]},
+  {"name":"bucket","nameEn":"bucket","nameUk":"відро","nameRu":"ведро","emits":[],"foundEn":"You found a bucket!","foundUk":"Ви знайшли відро!","foundRu":"Вы нашли ведро!","usesEn":[],"usesUk":[],"usesRu":[]},
+  {"name":"bucket of water","nameEn":"bucket of water","nameUk":"відро води","nameRu":"ведро воды","emits":["WATER"],"foundEn":"You found a bucket of water!","foundUk":"Ви знайшли відро води!","foundRu":"Вы нашли ведро воды!","usesEn":["put out a fire"],"usesUk":["залити водою"],"usesRu":["залить водой"]},
+  {"name":"key 1","nameEn":"key 1","nameUk":"ключ 1","nameRu":"ключ 1","emits":["UNLOCK_1"],"foundEn":"You found the key 1!","foundUk":"Ви знайшли ключ 1!","foundRu":"Вы нашли ключ 1!","usesEn":["unlock a gate"],"usesUk":["відімкнути браму"],"usesRu":["отпереть ворота"]},
+  {"name":"rag","nameEn":"rag","nameUk":"ганчірка","nameRu":"тряпка","emits":[],"foundEn":"You found a rag!","foundUk":"Ви знайшли ганчірку!","foundRu":"Вы нашли тряпку!","usesEn":[],"usesUk":[],"usesRu":[]},
+  {"name":"stick","nameEn":"stick","nameUk":"палиця","nameRu":"палка","emits":["HIT"],"foundEn":"You found a stick!","foundUk":"Ви знайшли палицю!","foundRu":"Вы нашли палку!","usesEn":["hit"],"usesUk":["вдарити"],"usesRu":["ударить"]},
+  {"name":"torch","nameEn":"torch","nameUk":"смолоскип","nameRu":"факел","emits":["FIRE","LIGHT"],"foundEn":"You found a torch!","foundUk":"Ви знайшли смолоскип!","foundRu":"Вы нашли факел!","usesEn":["burn","light the way"],"usesUk":["спалити","освітити"],"usesRu":["сжечь","осветить"]}
+ ],
+ "locks": [
+  {"door":3,"obstacle":"locked gate","handles":["UNLOCK_1"],"reactions":[{"messages":["UNLOCK_1"],"en":"The key turns. The locked gate swings open.","uk":"Ключ повертається. Замкнена брама відчиняється.","ru":"Ключ поворачивается в замке, и путь свободен."}],"blocksEn":"A locked gate blocks the way. (Space: use your selected item)","blocksUk":"Замкнена брама перегороджує шлях. (Space: застосувати вибраний предмет)","blocksEmptyEn":"A locked gate blocks the way. You have nothing to use on it.","blocksEmptyUk":"Замкнена брама перегороджує шлях. Поки що вам нічим тут зарадити.","blocksRu":"Запертые ворота преграждают путь. (Space: применить выбранный предмет)","blocksEmptyRu":"Запертые ворота преграждают путь. Пока вам нечем тут помочь."},
+  {"door":10,"obstacle":"giant cobweb","handles":["FIRE"],"reactions":[{"messages":["FIRE"],"en":"The giant cobweb catches fire and burns away.","uk":"Велетенська павутина спалахує й згорає дотла.","ru":"Вы поджигаете огромную паутину, и огонь съедает всё дотла."}],"blocksEn":"A giant cobweb blocks the way. (Space: use your selected item)","blocksUk":"Велетенська павутина перегороджує шлях. (Space: застосувати вибраний предмет)","blocksEmptyEn":"A giant cobweb blocks the way. You have nothing to use on it.","blocksEmptyUk":"Велетенська павутина перегороджує шлях. Поки що вам нічим тут зарадити.","blocksRu":"Огромная паутина преграждает путь. (Space: применить выбранный предмет)","blocksEmptyRu":"Огромная паутина преграждает путь. Пока вам нечем тут помочь."},
+  {"door":11,"obstacle":"roaring bonfire","handles":["WATER"],"reactions":[{"messages":["WATER"],"en":"The roaring bonfire hisses and goes out.","uk":"Ревуче вогнище шипить і гасне.","ru":"Вы заливаете ревущий костёр водой: шипение, пар, и огня больше нет."}],"blocksEn":"A roaring bonfire blocks the way. (Space: use your selected item)","blocksUk":"Ревуче вогнище перегороджує шлях. (Space: застосувати вибраний предмет)","blocksEmptyEn":"A roaring bonfire blocks the way. You have nothing to use on it.","blocksEmptyUk":"Ревуче вогнище перегороджує шлях. Поки що вам нічим тут зарадити.","blocksRu":"Ревущий костёр преграждает путь. (Space: применить выбранный предмет)","blocksEmptyRu":"Ревущий костёр преграждает путь. Пока вам нечем тут помочь."},
+  {"door":62,"obstacle":"hungry troll","handles":["FOOD"],"reactions":[{"messages":["FOOD"],"en":"The hungry troll gobbles it up and lumbers off, happy.","uk":"Голодний троль жадібно все з'їдає й задоволено йде геть.","ru":"Голодный тролль жадно всё съедает и, довольно урча, уходит прочь."}],"blocksEn":"A hungry troll blocks the way. (Space: use your selected item)","blocksUk":"Голодний троль перегороджує шлях. (Space: застосувати вибраний предмет)","blocksEmptyEn":"A hungry troll blocks the way. You have nothing to use on it.","blocksEmptyUk":"Голодний троль перегороджує шлях. Поки що вам нічим тут зарадити.","blocksRu":"Голодный тролль преграждает путь. (Space: применить выбранный предмет)","blocksEmptyRu":"Голодный тролль преграждает путь. Пока вам нечем тут помочь."}
+ ],
+ "noEffect": [
+  {"item":"bread","door":3,"en":"The bread does nothing to the locked gate.","uk":"Хліб не допомагає проти замкненої брами.","ru":"Хлеб не помогает против запертых ворот."},
+  {"item":"bucket","door":3,"en":"The bucket does nothing to the locked gate.","uk":"Відро не допомагає проти замкненої брами.","ru":"Ведро не помогает против запертых ворот."},
+  {"item":"bucket of water","door":3,"en":"The bucket of water does nothing to the locked gate.","uk":"Відро води не допомагає проти замкненої брами.","ru":"Ведро воды не помогает против запертых ворот."},
+  {"item":"rag","door":3,"en":"The rag does nothing to the locked gate.","uk":"Ганчірка не допомагає проти замкненої брами.","ru":"Тряпка не помогает против запертых ворот."},
+  {"item":"stick","door":3,"en":"The stick does nothing to the locked gate.","uk":"Палиця не допомагає проти замкненої брами.","ru":"Палка не помогает против запертых ворот."},
+  {"item":"torch","door":3,"en":"The torch does nothing to the locked gate.","uk":"Смолоскип не допомагає проти замкненої брами.","ru":"Факел не помогает против запертых ворот."},
+  {"item":"bread","door":10,"en":"The bread does nothing to the giant cobweb.","uk":"Хліб не допомагає проти велетенської павутини.","ru":"Хлеб не помогает против огромной паутины."},
+  {"item":"bucket","door":10,"en":"The bucket does nothing to the giant cobweb.","uk":"Відро не допомагає проти велетенської павутини.","ru":"Ведро не помогает против огромной паутины."},
+  {"item":"bucket of water","door":10,"en":"The bucket of water does nothing to the giant cobweb.","uk":"Відро води не допомагає проти велетенської павутини.","ru":"Ведро воды не помогает против огромной паутины."},
+  {"item":"key 1","door":10,"en":"The key 1 does nothing to the giant cobweb.","uk":"Ключ 1 не допомагає проти велетенської павутини.","ru":"Ключ 1 не помогает против огромной паутины."},
+  {"item":"rag","door":10,"en":"The rag does nothing to the giant cobweb.","uk":"Ганчірка не допомагає проти велетенської павутини.","ru":"Тряпка не помогает против огромной паутины."},
+  {"item":"stick","door":10,"en":"The stick does nothing to the giant cobweb.","uk":"Палиця не допомагає проти велетенської павутини.","ru":"Палка не помогает против огромной паутины."},
+  {"item":"bread","door":11,"en":"The bread does nothing to the roaring bonfire.","uk":"Хліб не допомагає проти ревучого вогнища.","ru":"Хлеб не помогает против ревущего костра."},
+  {"item":"bucket","door":11,"en":"The bucket does nothing to the roaring bonfire.","uk":"Відро не допомагає проти ревучого вогнища.","ru":"Ведро не помогает против ревущего костра."},
+  {"item":"key 1","door":11,"en":"The key 1 does nothing to the roaring bonfire.","uk":"Ключ 1 не допомагає проти ревучого вогнища.","ru":"Ключ 1 не помогает против ревущего костра."},
+  {"item":"rag","door":11,"en":"The rag does nothing to the roaring bonfire.","uk":"Ганчірка не допомагає проти ревучого вогнища.","ru":"Тряпка не помогает против ревущего костра."},
+  {"item":"stick","door":11,"en":"The stick does nothing to the roaring bonfire.","uk":"Палиця не допомагає проти ревучого вогнища.","ru":"Палка не помогает против ревущего костра."},
+  {"item":"torch","door":11,"en":"The torch does nothing to the roaring bonfire.","uk":"Смолоскип не допомагає проти ревучого вогнища.","ru":"Факел не помогает против ревущего костра."},
+  {"item":"bucket","door":62,"en":"The bucket does nothing to the hungry troll.","uk":"Відро не допомагає проти голодного троля.","ru":"Ведро не помогает против голодного тролля."},
+  {"item":"bucket of water","door":62,"en":"The bucket of water does nothing to the hungry troll.","uk":"Відро води не допомагає проти голодного троля.","ru":"Ведро воды не помогает против голодного тролля."},
+  {"item":"key 1","door":62,"en":"The key 1 does nothing to the hungry troll.","uk":"Ключ 1 не допомагає проти голодного троля.","ru":"Ключ 1 не помогает против голодного тролля."},
+  {"item":"rag","door":62,"en":"The rag does nothing to the hungry troll.","uk":"Ганчірка не допомагає проти голодного троля.","ru":"Тряпка не помогает против голодного тролля."},
+  {"item":"stick","door":62,"en":"The stick does nothing to the hungry troll.","uk":"Палиця не допомагає проти голодного троля.","ru":"Палка не помогает против голодного тролля."},
+  {"item":"torch","door":62,"en":"The torch does nothing to the hungry troll.","uk":"Смолоскип не допомагає проти голодного троля.","ru":"Факел не помогает против голодного тролля."}
+ ],
+ "recipes": [
+  {"item":"bucket of water","ingredients":["bucket"],"station":"water","stationBiomes":["lake","swamp"],"madeEn":"You make a bucket of water from a bucket.","madeUk":"Ви зробили відро води з відра.","needStationEn":"To make a bucket of water you need to be at any lake or marsh.","needStationUk":"Щоб зробити відро води, треба бути біля будь-якого озера чи болота.","madeRu":"Вы сделали ведро воды из ведра.","needStationRu":"Чтобы сделать ведро воды, нужно быть у любого озера или болота."},
+  {"item":"torch","ingredients":["stick","rag"],"station":"","stationBiomes":[],"madeEn":"You make a torch from a stick and a rag.","madeUk":"Ви зробили смолоскип з палиці й ганчірки.","needStationEn":"","needStationUk":"","madeRu":"Вы сделали факел из палки и тряпки.","needStationRu":""}
+ ],
+ "walkthrough": [
+  {"round":0,"kind":"get","item":"stick","region":4,"door":-1,"items":[]},
+  {"round":0,"kind":"get","item":"rag","region":12,"door":-1,"items":[]},
+  {"round":0,"kind":"get","item":"bucket","region":11,"door":-1,"items":[]},
+  {"round":0,"kind":"get","item":"key 1","region":7,"door":-1,"items":[]},
+  {"round":0,"kind":"craft","item":"torch","region":-1,"door":-1,"items":["stick","rag"]},
+  {"round":0,"kind":"craft","item":"bucket of water","region":-1,"door":-1,"items":["bucket"]},
+  {"round":0,"kind":"open","item":"","region":-1,"door":3,"items":["key 1"]},
+  {"round":1,"kind":"open","item":"","region":-1,"door":11,"items":["bucket of water"]},
+  {"round":2,"kind":"open","item":"","region":-1,"door":10,"items":["torch"]},
+  {"round":3,"kind":"get","item":"bread","region":19,"door":-1,"items":[]},
+  {"round":3,"kind":"open","item":"","region":-1,"door":62,"items":["bread"]}
+ ]
+}

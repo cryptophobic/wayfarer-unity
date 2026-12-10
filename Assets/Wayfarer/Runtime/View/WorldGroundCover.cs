@@ -39,6 +39,7 @@ namespace Wayfarer.View
             var nature = people.nature;
             var w = World;
             int grass = w.MaterialId("grass"), flowers = w.MaterialId("flowers"), dirt = w.MaterialId("dirt");
+            int field = w.MaterialId("field");
             var parts = new Dictionary<GameObject, Part[]>();
             var batches = new Dictionary<(int group, int chunk, Mesh mesh, int sub, Material mat, int shade), List<Matrix4x4>>();
             int cols = (w.Width + CoverChunk - 1) / CoverChunk;
@@ -90,6 +91,30 @@ namespace Wayfarer.View
                 if (rim[t] || model[m] != PropKind.None || (shore != null && shore[t])) continue;
                 var rng = new System.Random(t * 97 + w.Seed * 13 + 5);
                 float R() => (float)rng.NextDouble();
+                if (m == field && field >= 0)
+                {
+                    // strips of a few tiles, each sown with its own crop (or left fallow), rows along x
+                    int strip = y / 5;
+                    float h = Hash01(strip * 7 + x / 23, strip * 3 + 1);
+                    int crop = h < 0.45f ? 3 : h < 0.8f ? 4 : -1;   // wheat, barley, fallow
+                    if (crop < 0)   // fallow: grazed grass and weeds, the soil barely showing
+                    {
+                        int weeds = Mathf.FloorToInt(grassPerTile * 1.3f + R());
+                        for (int i = 0; i < weeds; i++)
+                            Put(R() < 0.35f ? dryGrass : shortGrass, x + R(), y + R(), (0.18f + 0.14f * R()) * size, rng, 1);
+                        continue;
+                    }
+                    // sown thick, three rows a tile; the crop taller or shorter in slow patches
+                    float grow = 0.75f + 0.45f * Mathf.PerlinNoise(x * 0.13f + 11f, y * 0.13f + 4f);
+                    for (int row = 0; row < 3; row++)
+                        for (int i = 0; i < 5; i++)
+                        {
+                            if (R() < 0.06f) continue;
+                            Put(crop == 3 ? dryGrass : tallGrass, x + (i + 0.5f + (R() - 0.5f) * 0.8f) / 5f,
+                                y + (row + 0.5f) / 3f + (R() - 0.5f) * 0.12f, (0.5f + 0.2f * R()) * grow * size, rng, crop);
+                        }
+                    continue;
+                }
                 if (m == grass || m == flowers)
                 {
                     // patches: thick here, thin there; the shade follows a slower noise of its own
@@ -135,12 +160,77 @@ namespace Wayfarer.View
             {
                 // grass and leaves (cut out) take the tint, a shade lighter or darker by patch; stones and petals keep theirs
                 bool leafy = mat != null && mat.renderQueue >= (int)RenderQueue.AlphaTest;
-                var c = tint * (1f + (shade - 1) * grassShades);
+                var c = shade == 3 ? new Color(0.98f, 0.80f, 0.40f)          // ripe wheat
+                      : shade == 4 ? new Color(0.74f, 0.74f, 0.46f)          // barley, turning, a dusty green-gold
+                      : tint * (1f + (shade - 1) * grassShades);
                 c.a = 1f;
                 draw.Add(mesh, sub, mat, list, views != null && group >= 0 ? views[group].Full : null, leafy ? c : (Color?)null);
                 total += list.Count;
             }
             Debug.Log($"[Wayfarer] ground cover: {total} pieces in {batches.Count} batches");
+        }
+
+        /// The kitchen gardens of a laid-out village: a bed per tile, the rows along each garden's
+        /// longer side, two rows of each crop by turns.
+        void BuildGardens()
+        {
+            var w = World;
+            int garden = w.MaterialId("garden");
+            if (garden < 0) return;
+            var seen = new bool[w.Tiles.Length];
+            var beds = new Dictionary<int, List<(Vector3, bool, int, int)>>();
+            int cols = (w.Width + CoverChunk - 1) / CoverChunk;
+            for (int y0 = 0; y0 < w.Height; y0++)
+            for (int x0 = 0; x0 < w.Width; x0++)
+            {
+                if (seen[w.Index(x0, y0)] || w.Tiles[w.Index(x0, y0)] != garden) continue;
+                // one garden: its tiles and how far it reaches each way
+                var tiles = new List<Vector2Int>();
+                var q = new Queue<Vector2Int>();
+                q.Enqueue(new(x0, y0));
+                seen[w.Index(x0, y0)] = true;
+                int minX = x0, maxX = x0, minY = y0, maxY = y0;
+                while (q.Count > 0)
+                {
+                    var p = q.Dequeue();
+                    tiles.Add(p);
+                    minX = Mathf.Min(minX, p.x); maxX = Mathf.Max(maxX, p.x);
+                    minY = Mathf.Min(minY, p.y); maxY = Mathf.Max(maxY, p.y);
+                    foreach (var d in new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down })
+                    {
+                        var n = p + d;
+                        if (!w.InBounds(n.x, n.y) || seen[w.Index(n.x, n.y)] || w.Tiles[w.Index(n.x, n.y)] != garden) continue;
+                        seen[w.Index(n.x, n.y)] = true;
+                        q.Enqueue(n);
+                    }
+                }
+                bool alongX = maxX - minX >= maxY - minY;
+                int id = w.Index(x0, y0);
+                foreach (var p in tiles)
+                {
+                    int row = alongX ? p.y - minY : p.x - minX;
+                    int crop = (int)(Hash01(id % 9973 + row / 2, row / 2 * 5 + 3) * 4f) % 4;
+                    var at = w.ToWorld(p.x + 0.5f, p.y + 0.5f, Surface(p.x + 0.5f, p.y + 0.5f));
+                    int group = views != null ? tileGroup[w.Index(p.x, p.y)] : p.y / CoverChunk * cols + p.x / CoverChunk;
+                    if (!beds.TryGetValue(group, out var list)) beds[group] = list = new();
+                    list.Add((at, alongX, crop, w.Index(p.x, p.y) * 13 + w.Seed));
+                }
+            }
+            if (beds.Count == 0) return;
+            var atlas = new ColorAtlas();
+            var mat = Own(MakeMaterial(Color.white));
+            var holder = new GameObject("Gardens").transform;
+            holder.SetParent(root, false);
+            foreach (var (group, list) in beds)
+            {
+                var mesh = Own(PropMesher.BuildGarden(list, atlas));
+                mesh.name = $"Garden {group}";
+                var go = new GameObject(mesh.name);
+                go.transform.SetParent(views != null && group >= 0 ? views[group].Full.transform : holder, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            }
+            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
         }
 
         static bool NextTo(WorldData w, int x, int y, int material)

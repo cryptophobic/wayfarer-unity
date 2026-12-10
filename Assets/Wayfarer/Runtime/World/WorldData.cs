@@ -81,6 +81,7 @@ namespace Wayfarer.World
         public List<Item> Items = new();
         public List<Npc> Npcs = new();
         public List<Spot> Spots = new();
+        public List<PropJson> Props = new();   // a laid-out village's furnishing (only drawn: the tiles block)
         /// The rules and what everyone says (rules.json, dialogue.json); null in older worlds.
         /// GameState plays by them.
         public RulesJson Rules;

@@ -171,6 +171,9 @@ namespace Wayfarer.World
                 if (!Region(it.region) || !Tile(it.x, it.y, 2)) p.Add($"{k}: item '{it.name}' misplaced");
             foreach (var n in e.npcs ?? Array.Empty<NpcJson>())
                 if (!Region(n.region) || !Tile(n.x, n.y, 2)) p.Add($"{k}: npc '{n.name}' misplaced");
+            foreach (var pr in e.props ?? Array.Empty<PropJson>())
+                if (pr.w < 0 || pr.h < 0 || !Tile(pr.x, pr.y) || !Tile(pr.x + Math.Max(pr.w, 1) - 1, pr.y + Math.Max(pr.h, 1) - 1))
+                    p.Add($"{k}: prop '{pr.kind}' out of bounds");
         }
 
         static WorldData Build(int seed, GeometryJson g, EntitiesJson e)
@@ -209,6 +212,7 @@ namespace Wayfarer.World
                     Name = s.name, NameUk = s.nameUk ?? "", WhereEn = s.whereEn ?? "", WhereUk = s.whereUk ?? "", WhereRu = s.whereRu ?? "", NameRu = s.nameRu ?? "",
                     Region = s.region, Tile = new Vector2Int(s.x, s.y), Item = s.item ?? "",
                 });
+            w.Props.AddRange(e.props ?? Array.Empty<PropJson>());
             foreach (var n in e.npcs ?? Array.Empty<NpcJson>())
                 w.Npcs.Add(new Npc { Name = n.name, NameUk = n.nameUk, Kind = n.kind, Region = n.region, Tile = new Vector2Int(n.x, n.y) });
             return w;

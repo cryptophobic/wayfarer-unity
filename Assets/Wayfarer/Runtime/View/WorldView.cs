@@ -513,6 +513,16 @@ namespace Wayfarer.View
 
         // ---------- terrain ----------
 
+        // a laid-out village's ground, when the scene's style list does not name it
+        static readonly Dictionary<string, Color> VillageStyles = new()
+        {
+            ["garden"] = new Color(0.30f, 0.22f, 0.15f), ["field"] = new Color(0.38f, 0.32f, 0.21f),
+            ["well"] = new Color(0.36f, 0.42f, 0.22f), ["haystack"] = new Color(0.40f, 0.42f, 0.22f),
+            ["barn"] = new Color(0.45f, 0.36f, 0.24f), ["byre"] = new Color(0.45f, 0.36f, 0.24f),
+            ["shed"] = new Color(0.45f, 0.36f, 0.24f), ["smithy"] = new Color(0.40f, 0.34f, 0.26f),
+            ["prop"] = new Color(0.45f, 0.37f, 0.25f),
+        };
+
         TileStyle[] ResolveStyles(WorldData w)
         {
             var byName = new Dictionary<string, TileStyle>();
@@ -520,7 +530,9 @@ namespace Wayfarer.View
             var result = new TileStyle[w.Materials.Length];
             foreach (var m in w.Materials)
             {
-                if (!byName.TryGetValue(m.Name, out var s))
+                if (!byName.TryGetValue(m.Name, out var s) && VillageStyles.TryGetValue(m.Name, out var c))
+                    s = new TileStyle(m.Name, c, 0f);
+                if (s == null)
                 {
                     Debug.LogWarning($"[Wayfarer] no TileStyle for material '{m.Name}', drawing magenta", this);
                     s = new TileStyle(m.Name, Color.magenta, m.Walkable ? 0f : 1f);
@@ -563,10 +575,20 @@ namespace Wayfarer.View
             var beach = StyleColor("sand", new Color(0.86f, 0.8f, 0.55f));
             // land that dips into the water is a strip of sand, whatever it was (no grass under the water)
             bool Beach(int x, int y) => shore != null && sandId >= 0 && shore[w.Index(x, y)];
+            int propId = w.MaterialId("prop");
             Color32 Col(int x, int y)
             {
                 Color c;
                 int m = w.Tiles[w.Index(x, y)];
+                if (m == propId && propId >= 0)   // under a bench or a cow: the ground round it
+                    for (int r = 1, found = 0; r <= 3 && found == 0; r++)
+                    for (int dy = -r; dy <= r && found == 0; dy++)
+                    for (int dx = -r; dx <= r && found == 0; dx++)
+                    {
+                        if (!w.InBounds(x + dx, y + dy)) continue;
+                        int n = w.Tiles[w.Index(x + dx, y + dy)];
+                        if (n != propId && model[n] == PropKind.None && w.Materials[n].Walkable) { m = n; found = 1; }
+                    }
                 if (Beach(x, y) && coloring == Coloring.Materials && model[m] == PropKind.None)
                 {
                     c = beach * (variation ? 0.96f + 0.06f * Hash01(y, x) : 1f);
@@ -585,7 +607,8 @@ namespace Wayfarer.View
                     PropKind.None => styleOf[m].color,
                     PropKind.Rock or PropKind.Rubble => rockGround,
                     PropKind.Fence => grass,
-                    PropKind.House => dirt,
+                    PropKind.House or PropKind.Barn or PropKind.Byre or PropKind.Shed or PropKind.Smithy => dirt,
+                    PropKind.Well or PropKind.Haystack => grass,
                     PropKind.Tower or PropKind.StoneWall => floor,
                     _ => forestFloor,
                 };
@@ -661,6 +684,8 @@ namespace Wayfarer.View
             var clock = System.Diagnostics.Stopwatch.StartNew();
             BuildModels(model, rim);
             BuildGroundCover(model, rim);
+            BuildGardens();
+            // BuildFestival(model);   // the fair and the fir: back when the village is finished
             BuildFortress(rim);
             if (outskirts && coloring == Coloring.Materials) BuildOutskirts(grass);
             Debug.Log($"[Wayfarer] world models in {clock.ElapsedMilliseconds} ms, {root.GetComponentsInChildren<MeshRenderer>(true).Length} renderers");
@@ -805,7 +830,7 @@ namespace Wayfarer.View
                 for (int x = 0; x < w.Width; x++)
                 {
                     var kind = KindAt(x, y);
-                    if (kind is PropKind.None or PropKind.House or PropKind.Tower || rim[w.Index(x, y)]) continue;
+                    if (kind == PropKind.None || PropMesher.IsBuilding(kind) || rim[w.Index(x, y)]) continue;
                     int seed = w.Index(x, y) * 31 + w.Seed;
                     int links = 0;
                     float jx = 0f, jy = 0f;
@@ -890,11 +915,19 @@ namespace Wayfarer.View
                 Add(mesh, region ? views[key].Full.transform : parent);
                 if (village != null)
                     foreach (var b in g.buildings)
-                        if (b.Kind == PropKind.House)
+                        if (PropMesher.HasRoof(b.Kind))
                         {
                             bool barn = barns.TryGetValue(b.Seed, out var yard);
+                            var style = barn ? KitHouse.Style.Barn : b.Kind switch
+                            {
+                                PropKind.Barn => KitHouse.Style.Barn,
+                                PropKind.Byre => KitHouse.Style.Byre,
+                                PropKind.Shed => KitHouse.Style.Shed,
+                                PropKind.Smithy => KitHouse.Style.Smithy,
+                                _ => KitHouse.Style.House,
+                            };
                             KitHouse.Build(village, b, region ? views[key].Full.transform : parent, 0.06f,
-                                           barn ? KitHouse.Style.Barn : KitHouse.Style.House, barn ? yard : null);
+                                           style, barn ? yard : RoadSide(w, b));
                         }
                 if (!region) continue;
                 // the stub: every building, and a few of the trees and stones, enough to read the place
@@ -1050,7 +1083,7 @@ namespace Wayfarer.View
             for (int x = 0; x < w.Width; x++)
             {
                 var kind = model[w.Tiles[w.Index(x, y)]];
-                if (kind is not (PropKind.House or PropKind.Tower) || seen[w.Index(x, y)]) continue;
+                if (!PropMesher.IsBuilding(kind) || seen[w.Index(x, y)]) continue;
                 int minX = x, maxX = x, minY = y, maxY = y;
                 var door = new Vector2Int(-1, -1);
                 var queue = new Queue<Vector2Int>();
@@ -1091,6 +1124,32 @@ namespace Wayfarer.View
                 result.Add(new(kind, new Vector2(min.x, min.z), new Vector2(max.x, max.z), low, high - low, doorDir, w.Index(x, y) + w.Seed));
             }
             return result;
+        }
+
+        /// The nearest road (dirt) to a building, as world (x, z), for its door to face; null if
+        /// none is within a few tiles (an old world's house keeps facing south).
+        Vector2? RoadSide(WorldData w, PropMesher.Building b)
+        {
+            int dirt = w.MaterialId("dirt");
+            if (dirt < 0 || w.MaterialId("barn") < 0) return null;   // only laid-out villages face their streets
+            var lo = w.ToTile(new Vector3(b.Min.x + 0.01f, 0f, b.Max.y - 0.01f));
+            var hi = w.ToTile(new Vector3(b.Max.x - 0.01f, 0f, b.Min.y + 0.01f));
+            Vector2? best = null;
+            float bestD = float.MaxValue;
+            for (int y = lo.y - 6; y <= hi.y + 6; y++)
+            for (int x = lo.x - 6; x <= hi.x + 6; x++)
+            {
+                if (!w.InBounds(x, y) || w.Tiles[w.Index(x, y)] != dirt) continue;
+                float dx = Mathf.Max(lo.x - x, 0, x - hi.x), dy = Mathf.Max(lo.y - y, 0, y - hi.y);
+                float d = dx * dx + dy * dy;
+                if (d < bestD)
+                {
+                    bestD = d;
+                    var p = w.ToWorld(x + 0.5f, y + 0.5f);
+                    best = new Vector2(p.x, p.z);
+                }
+            }
+            return best;
         }
 
         /// Steps from each water tile to the nearest shore (1 next to land, up to 4); 0 off water.
@@ -1207,8 +1266,6 @@ namespace Wayfarer.View
             obstacleAtlas = null;   // a rebuild starts over (the old material and mesh went with Clear)
             accessoryAtlas = null;
             var npcMat = Own(MakeMaterial(new Color(0.2f, 0.6f, 0.95f)));
-            var spawnMat = Own(MakeMaterial(new Color(0.56f, 0.52f, 0.44f)));   // a worn flagstone, not a debug green
-            var goalMat = Own(MakeMaterial(new Color(1f, 0.75f, 0.2f)));
 
             float Ground(Vector2Int t) => Footing(t.x + 1, t.y + 1);   // centre of a 2x2 object
 
@@ -1254,10 +1311,8 @@ namespace Wayfarer.View
             }
             if (accessoryAtlas != null) accessoryMat.SetTexture(BaseMapId, Own(accessoryAtlas.ToTexture()));
             if (animals) BuildAnimals(markers);
-            Primitive(PrimitiveType.Cylinder, "Spawn", markers,
-                w.ToWorld(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f, Surface(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), spawnMat);
-            Primitive(PrimitiveType.Cylinder, "Goal", markers,
-                w.ToWorld(w.Goal.x + 0.5f, w.Goal.y + 0.5f, Surface(w.Goal.x + 0.5f, w.Goal.y + 0.5f) + 0.05f), new Vector3(1.5f, 0.05f, 1.5f), goalMat);
+            BuildVillageLife(markers);
+            // no discs at the start and the goal: the hero's feet went through them, and the tower needs no sign
         }
 
         // ---------- the fog of war ----------
@@ -1634,12 +1689,13 @@ namespace Wayfarer.View
         readonly Dictionary<int, Vector2> barns = new();       // a house's seed -> the barn spot (world x, z) it is the barn of
         readonly HashSet<Vector2Int> barnSpots = new();          // barn spots that have their barn
 
-        /// A barn spot next to a village house makes that house the barn, its doors toward the spot.
+        /// A barn spot next to a village house makes that house the barn, its doors toward the spot
+        /// (a world whose villages have barns of their own puts the spot by one already).
         void FindBarns(WorldData w, List<PropMesher.Building> buildings, bool kit)
         {
             barns.Clear();
             barnSpots.Clear();
-            if (!kit) return;
+            if (!kit || w.MaterialId("barn") >= 0) return;
             foreach (var s in w.Spots)
             {
                 if (s.Name != "barn") continue;
@@ -1682,7 +1738,10 @@ namespace Wayfarer.View
                 go.transform.SetPositionAndRotation(w.ToWorld(tx, ty, Footing(tx, ty)),
                                                     Quaternion.Euler(0f, 360f * Hash01(s.Tile.y, s.Tile.x), 0f));
                 float top = 0.45f * spotScale;   // the label goes over this
-                var own = s.Name == "barn" ? null : PropMesher.BuildSpot(s.Name, s.Tile.x * 31 + s.Tile.y, atlas);
+                // in a garden or a field already: no garden of its own round it
+                string under = w.MaterialAt(s.Tile.x, s.Tile.y).Name;
+                var own = s.Name == "barn" ? null : PropMesher.BuildSpot(s.Name, s.Tile.x * 31 + s.Tile.y, atlas,
+                                                                         garden: under is not ("garden" or "field"));
                 var village = barnSpots.Contains(s.Tile) ? VillageKit.Load() : null;
                 if (own != null)
                 {
@@ -1811,8 +1870,10 @@ namespace Wayfarer.View
                 return Mathf.Abs(a - b) < 0.6f;   // not on a steep slope
             }
 
+            bool laidOut = w.MaterialId("barn") >= 0;   // its village has its own beasts, in their yards
             foreach (var region in w.Regions)
             {
+                if (laidOut && region.Biome == "village") continue;
                 int f = Array.FindIndex(Fauna, e => e.biome == region.Biome);
                 if (f < 0) continue;
                 var (_, count, mix) = Fauna[f];
@@ -1869,7 +1930,8 @@ namespace Wayfarer.View
             return mix[mix.Length - 1].kind;
         }
 
-        void PlaceAnimal(Transform parent, string kind, int x, int y, System.Random rng)
+        /// `at` (tile coordinates) and `yaw` default to the tile's middle and any way at all.
+        void PlaceAnimal(Transform parent, string kind, int x, int y, System.Random rng, Vector2? at = null, float? yaw = null)
         {
             var w = World;
             var entry = people.For(kind);
@@ -1877,9 +1939,9 @@ namespace Wayfarer.View
             var a = Instantiate(entry.model, parent, false).transform;
             a.name = $"Animal {kind}";
             Battle.UnitModels.Dress(a, entry, x * 7919 + y);
-            float tx = x + 0.5f, ty = y + 0.5f;
+            float tx = at?.x ?? x + 0.5f, ty = at?.y ?? y + 0.5f;
             a.SetPositionAndRotation(w.ToWorld(tx, ty, Footing(tx, ty)),
-                                     Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f) * a.localRotation);
+                                     Quaternion.Euler(0f, yaw ?? (float)rng.NextDouble() * 360f, 0f) * a.localRotation);
             a.localScale *= animalScale;
 
             // grazing most of the time, else standing about
