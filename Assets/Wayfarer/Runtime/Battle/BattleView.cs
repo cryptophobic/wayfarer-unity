@@ -121,6 +121,16 @@ namespace Wayfarer.Battle
                 new GameObject("EventSystem", typeof(EventSystem), typeof(InputSystemUIInputModule));
             hud = new BattleHud(transform, this);
             if (live) controls = new HeroControls(hud.ActionsColumn);
+            if (Encounter.Pending?.Map != null)
+            {
+                // on the world's map: the world's sun, sky and look; this scene's are switched off
+                moods = false;
+                foreach (var o in gameObject.scene.GetRootGameObjects())
+                {
+                    foreach (var l in o.GetComponentsInChildren<Light>()) l.enabled = false;
+                    foreach (var v in o.GetComponentsInChildren<UnityEngine.Rendering.Volume>()) v.enabled = false;
+                }
+            }
             ArenaChanged();
             if (Encounter.Pending != null) live = true;   // a battle from the world: live, the party as it is
             if (live) OpenLive();
@@ -308,18 +318,19 @@ namespace Wayfarer.Battle
                 a.battle.source = enc != null ? Lang.T("battle.fromWorld", enc.Seed) : $"live: {liveScenario} #{liveSeed}";
                 try { Record = BattleRecord.Check(a.battle, "live battle"); }
                 catch (BattleFormatException e) { LiveFailed(e.Message); return; }
+                Record.Map = enc?.Map;
                 legal = a.legal ?? Array.Empty<ActionJson>();
                 reach = a.reach ?? Array.Empty<ReachJson>();
                 BuildScene();
                 if (enc != null) View.ScreenFade.In(0.6f);   // from the world: the dark of the way in lifts
             }
             if (enc == null) engine.Start(liveScenario, liveSeed, Started);
-            else if (!pickParty) engine.Start(enc.Heroes, enc.Enemies, enc.Biome, enc.Seed, Started);
+            else if (!pickParty) engine.Start(enc.Heroes, enc.Enemies, enc.Biome, enc.Seed, Started, enc.Map);
             else PickParty(enc.Heroes, heroes =>
             {
                 Encounter.LastParty = heroes;
                 hud.Say(Lang.T("battle.loading"));
-                View.ScreenFade.Out(0.25f, null, () => engine.Start(heroes, enc.Enemies, enc.Biome, enc.Seed, Started));
+                View.ScreenFade.Out(0.25f, null, () => engine.Start(heroes, enc.Enemies, enc.Biome, enc.Seed, Started, enc.Map));
             });
         }
 
@@ -446,8 +457,16 @@ namespace Wayfarer.Battle
                 backdrop.backgroundColor = new Color(0.05f, 0.08f, 0.06f);
                 backdrop.depth = cam.depth - 1;
             }
-            if (Record != null && mapCamera != null && !FreeCameraOn)
-                mapCamera.Frame(new Rect(0, 0, Record.Width, Record.Height), new Vector3(Record.Width / 2f, 0, Record.Height / 2f), FitDistance());
+            if (Record != null && !FreeCameraOn) FrameBoard();
+        }
+
+        /// The camera over the whole board (on the world's map: its patch of the map).
+        void FrameBoard()
+        {
+            var r = Record;
+            if (mapCamera == null || r == null) return;
+            if (r.Map != null) mapCamera.Frame(r.Map.Area, r.Map.At(r.Width / 2f, r.Height / 2f), FitDistance());
+            else mapCamera.Frame(new Rect(0, 0, r.Width, r.Height), new Vector3(r.Width / 2f, 0, r.Height / 2f), FitDistance());
         }
 
         Camera ArenaCamera => mapCamera != null ? mapCamera.GetComponent<Camera>() : Camera.main;
@@ -462,8 +481,8 @@ namespace Wayfarer.Battle
             if (pitch < 15f || pitch > 89f) pitch = 55f;
             float tanV = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
             float tanH = tanV * Mathf.Max(0.3f, cam.aspect);
-            float byWidth = r.Width * 0.56f / tanH;
-            float byDepth = (r.Height * Mathf.Sin(pitch * Mathf.Deg2Rad) + 1.6f) * 0.6f / tanV;
+            float byWidth = r.Width * r.CellSize * 0.56f / tanH;
+            float byDepth = (r.Height * r.CellSize * Mathf.Sin(pitch * Mathf.Deg2Rad) + 1.6f) * 0.6f / tanV;
             return Mathf.Max(byWidth, byDepth);
         }
 
@@ -792,12 +811,48 @@ namespace Wayfarer.Battle
             Destroy(q.GetComponent<Collider>());
             q.name = "Mark";
             q.transform.SetParent(root, true);
-            q.transform.SetPositionAndRotation(Record.CellCenter(c.x, c.y, lift), Quaternion.Euler(90f, 0f, 0f));
-            q.transform.localScale = Vector3.one * size;
+            q.transform.SetPositionAndRotation(Record.CellCenter(c.x, c.y, lift), Lying(c));
+            q.transform.localScale = Vector3.one * size * Record.CellSize;
             var r = q.GetComponent<MeshRenderer>();
             r.sharedMaterial = m;
             r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             return q;
+        }
+
+        /// A flat mark's turn on a cell: face up, tilted with the ground on the world's map.
+        Quaternion Lying(Vector2Int c)
+        {
+            var flat = Quaternion.Euler(90f, 0f, 0f);
+            var m = Record.Map;
+            if (m == null) return flat;
+            Vector3 w = m.At(c.x, c.y + 0.5f), e = m.At(c.x + 1, c.y + 0.5f), n = m.At(c.x + 0.5f, c.y), s = m.At(c.x + 0.5f, c.y + 1);
+            var up = Vector3.Cross(n - s, e - w).normalized;
+            if (up.y < 0f) up = -up;
+            return Quaternion.FromToRotation(Vector3.up, up) * flat;
+        }
+
+        /// The cell under a ray from the camera (the ground's height under the board taken into
+        /// account on the world's map); null off the board's ground plane.
+        Vector2Int? CellUnder(Ray ray)
+        {
+            var r = Record;
+            if (r.Map == null)
+            {
+                if (!new Plane(Vector3.up, Vector3.zero).Raycast(ray, out float d0)) return null;
+                var p0 = ray.GetPoint(d0);
+                return new Vector2Int(Mathf.FloorToInt(p0.x), r.Height - 1 - Mathf.FloorToInt(p0.z));
+            }
+            // the ground's height where the ray meets it, found by a few steps
+            float h = r.Map.At(r.Width / 2f, r.Height / 2f).y;
+            Vector2 at = default;
+            for (int i = 0; i < 4; i++)
+            {
+                if (!new Plane(Vector3.up, new Vector3(0f, h, 0f)).Raycast(ray, out float d)) return null;
+                var p = ray.GetPoint(d);
+                at = r.Map.CellsOf(p);
+                h = r.Map.Ground != null ? r.Map.Ground(p) : h;
+            }
+            return new Vector2Int(Mathf.FloorToInt(at.x), Mathf.FloorToInt(at.y));
         }
 
         /// The mouse over the board: the cell under it lights up if it can be chosen; a click
@@ -832,12 +887,8 @@ namespace Wayfarer.Battle
             {
                 bool overUi = EventSystem.current != null && EventSystem.current.IsPointerOverGameObject();
                 var ray = Camera.main.ScreenPointToRay(mouse.position.ReadValue());
-                if (!overUi && new Plane(Vector3.up, Vector3.zero).Raycast(ray, out float d))
-                {
-                    var p = ray.GetPoint(d);
-                    var c = new Vector2Int(Mathf.FloorToInt(p.x), Record.Height - 1 - Mathf.FloorToInt(p.z));
+                if (!overUi && CellUnder(ray) is Vector2Int c)
                     if (aiming == null ? walks.ContainsKey(c) : aims.ContainsKey(c)) { cell = c; valid = true; }
-                }
                 press = mouse.leftButton.wasPressedThisFrame;
             }
             if (hoverMark == null || !hoverMark.activeSelf && cell != null && hoverMark.transform.parent != root)
@@ -847,9 +898,9 @@ namespace Wayfarer.Battle
             }
             hoverMark.SetActive(cell != null);
             if (cell == null) return;
-            hoverMark.transform.position = Record.CellCenter(cell.Value.x, cell.Value.y, 0.06f);
+            hoverMark.transform.SetPositionAndRotation(Record.CellCenter(cell.Value.x, cell.Value.y, 0.06f), Lying(cell.Value));
             // the gamepad's cursor may stand where nothing can be done: dimmer then
-            hoverMark.transform.localScale = Vector3.one * (valid ? 0.96f : 0.6f);
+            hoverMark.transform.localScale = Vector3.one * (valid ? 0.96f : 0.6f) * Record.CellSize;
             if (!press || !valid) return;
             if (aiming == null) Walk(walks[cell.Value]);
             else Confirm(aims[cell.Value]);
@@ -878,13 +929,21 @@ namespace Wayfarer.Battle
                 mood.EnterBiome(biome, instant: true);
             }
             relief = BattleRelief.Flat;   // until the scenery shapes it
-            BuildBoard();
-            if (place != Place.None) BuildScenery();
-            PaintGround();   // once the trees stand: moss under them
+            if (Record.Map != null)
+            {
+                // on the world's map: its ground, trees and houses are the scenery; only the grid
+                // goes down on it, and everything stands where the map says (world coordinates)
+                root.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                BuildMapBoard();
+            }
+            else
+            {
+                BuildBoard();
+                if (place != Place.None) BuildScenery();
+                PaintGround();   // once the trees stand: moss under them
+            }
             BuildUnits();
-            var r = Record;
-            if (mapCamera != null)
-                mapCamera.Frame(new Rect(0, 0, r.Width, r.Height), new Vector3(r.Width / 2f, 0, r.Height / 2f), FitDistance());
+            FrameBoard();
             Show(0);
             Playing = autoplay;
             wait = 0.6f;
@@ -944,7 +1003,7 @@ namespace Wayfarer.Battle
         void RepaintField()
         {
             recolor = false;
-            if (root == null || Record == null) return;
+            if (root == null || Record == null || Record.Map != null) return;
             if (field != null) Destroy(field.gameObject);
             BuildField();
             PaintGround(512);   // quicker while a colour is being dragged
@@ -1025,6 +1084,64 @@ namespace Wayfarer.Battle
         }
 
         string biome = "meadow";
+
+        /// The board on the world's map: the grid lies on the ground (its lines follow the slopes),
+        /// with the marks and the ring of whose turn it is; nothing else is built.
+        void BuildMapBoard()
+        {
+            var r = Record;
+            var grid = new GameObject("Grid");
+            grid.transform.SetParent(root, false);
+            grid.AddComponent<MeshFilter>().sharedMesh = Own(DrapedGrid(r.Map, r.Width, r.Height));
+            var gridRenderer = grid.AddComponent<MeshRenderer>();
+            gridRenderer.sharedMaterial = Own(MakeTransparent(gridColor));
+            gridRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+
+            areaMat = Own(MakeTransparent(spellAreaColor));
+            landMat = Own(MakeTransparent(spellLandColor));
+            var ring = new GameObject("Active");
+            ring.transform.SetParent(root, false);
+            ring.AddComponent<MeshFilter>().sharedMesh = Own(BattleFx.Ring(0.36f, 0.47f));
+            var ringRenderer = ring.AddComponent<MeshRenderer>();
+            ringRenderer.sharedMaterial = Own(MakeTransparent(activeGlow));
+            ringRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+            activeMarker = ring.transform;
+        }
+
+        /// The grid's lines on the world's ground: every cell edge in short pieces, each a thin
+        /// strip a little over the ground under it.
+        static Mesh DrapedGrid(Encounter.MapBoard m, int width, int height, float lineWidth = 0.06f, float lift = 0.05f)
+        {
+            var verts = new List<Vector3>();
+            var tris = new List<int>();
+            float half = lineWidth / m.Cell / 2f;   // in cells
+            void Strip(Vector2 a, Vector2 b)
+            {
+                var along = (b - a).normalized;
+                var side = new Vector2(-along.y, along.x) * half;
+                int pieces = Mathf.Max(1, Mathf.CeilToInt((b - a).magnitude * 4f));   // four per cell
+                for (int k = 0; k < pieces; k++)
+                {
+                    var p0 = Vector2.Lerp(a, b, k / (float)pieces);
+                    var p1 = Vector2.Lerp(a, b, (k + 1) / (float)pieces);
+                    int i = verts.Count;
+                    foreach (var q in new[] { p0 - side, p0 + side, p1 + side, p1 - side })
+                        verts.Add(m.At(q.x, q.y) + Vector3.up * lift);
+                    // seen from above, either way round
+                    tris.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3, i, i + 2, i + 1, i, i + 3, i + 2 });
+                }
+            }
+            for (int y = 0; y <= height; y++) Strip(new Vector2(0, y), new Vector2(width, y));
+            for (int x = 0; x <= width; x++) Strip(new Vector2(x, 0), new Vector2(x, height));
+            var mesh = new Mesh { name = "Grid on the map", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
+            mesh.SetVertices(verts);
+            mesh.SetTriangles(tris, 0);
+            var normals = new Vector3[verts.Count];
+            Array.Fill(normals, Vector3.up);
+            mesh.normals = normals;
+            mesh.RecalculateBounds();
+            return mesh;
+        }
 
         /// Houses, trees, rocks... around the board by the battle's biome (BattleBackdrop).
         void BuildScenery()

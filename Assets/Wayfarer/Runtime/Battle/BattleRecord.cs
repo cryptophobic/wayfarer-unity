@@ -44,7 +44,14 @@ namespace Wayfarer.Battle
 
         /// Board cell centre in world space: one cell = one unit, y flipped so the board reads as
         /// on the battle screen (row 0 at the far edge), the same mapping as WorldData.ToWorld.
-        public Vector3 CellCenter(float x, float y, float h = 0f) => new(x + 0.5f, h, Height - y - 0.5f);
+        public Vector3 CellCenter(float x, float y, float h = 0f) =>
+            Map != null ? Map.At(x + 0.5f, y + 0.5f) + Vector3.up * h : new(x + 0.5f, h, Height - y - 0.5f);
+
+        /// A battle on the world's map: where its cells lie (null: the arena's own, a metre each, from 0 0).
+        public Encounter.MapBoard Map;
+
+        /// A cell's side, metres.
+        public float CellSize => Map?.Cell ?? 1f;
 
         /// More steps of a live battle (tools/serve.py), checked like the document's own.
         public void Append(StepJson[] more, ResultJson result)

@@ -25,7 +25,11 @@ namespace Wayfarer.Battle
             public ActionJson action;
             public string[] dirs, heroes, enemies;
             public string biome = "";
+            public BoardJson board = new();   // width 0: no patch of the map
         }
+
+        [Serializable] class CellJson { public int x, y; }
+        [Serializable] class BoardJson { public int width, height; public CellJson[] occupied = Array.Empty<CellJson>(); public CellJson heroes = new(), enemies = new(); }
 
         [Serializable] class Head { public int id; public bool ok; public string error; }
 
@@ -121,8 +125,20 @@ namespace Wayfarer.Battle
 
         public void Hello(Action<string> reply) => Send(new Request { cmd = "hello" }, reply);
         public void Start(string scenario, int seed, Action<string> reply) => Send(new Request { cmd = "start", scenario = scenario, seed = seed }, reply);
-        public void Start(string[] heroes, string[] enemies, string biome, int seed, Action<string> reply) =>
-            Send(new Request { cmd = "start", heroes = heroes, enemies = enemies, biome = biome ?? "", seed = seed }, reply);
+        public void Start(string[] heroes, string[] enemies, string biome, int seed, Action<string> reply,
+                          Encounter.MapBoard map = null)
+        {
+            var board = new BoardJson();
+            if (map != null)
+            {
+                board.width = map.Width;
+                board.height = map.Height;
+                board.occupied = map.Occupied.ConvertAll(c => new CellJson { x = c.x, y = c.y }).ToArray();
+                board.heroes = new CellJson { x = map.Heroes.x, y = map.Heroes.y };
+                board.enemies = new CellJson { x = map.Enemies.x, y = map.Enemies.y };
+            }
+            Send(new Request { cmd = "start", heroes = heroes, enemies = enemies, biome = biome ?? "", seed = seed, board = board }, reply);
+        }
         public void Act(ActionJson action, Action<string> reply) => Send(new Request { cmd = "act", action = action }, reply);
         public void Auto(Action<string> reply) => Send(new Request { cmd = "auto" }, reply);
         public void Walk(string[] dirs, Action<string> reply) => Send(new Request { cmd = "path", dirs = dirs }, reply);

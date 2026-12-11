@@ -48,6 +48,7 @@ namespace Wayfarer.Battle
         readonly TextMeshPro label;
         readonly Transform board;
         readonly List<Renderer> areaCells = new();
+        float cellSize = 1f;   // a cell's side, metres (2 on the world's map)
         GameObject area;
 
         int hp, shield;
@@ -327,8 +328,9 @@ namespace Wayfarer.Battle
                 int cx = x + dx, cy = y + dy;
                 if (cx < 0 || cy < 0 || cx >= r.Width || cy >= r.Height) continue;
                 float top = r.IsBlocked(cx, cy) ? 0.92f : 0.03f;
+                cellSize = r.CellSize;
                 var cell = BattleView.Primitive(PrimitiveType.Cube, "Cell", area.transform, r.CellCenter(cx, cy, top),
-                                                new Vector3(0.9f, 0.03f, 0.9f), areaMat);
+                                                new Vector3(0.9f * cellSize, 0.03f, 0.9f * cellSize), areaMat);
                 var rend = cell.GetComponent<Renderer>();
                 rend.shadowCastingMode = ShadowCastingMode.Off;
                 areaCells.Add(rend);
@@ -414,7 +416,7 @@ namespace Wayfarer.Battle
             for (float t = 0; t < seconds && area != null; t += Time.deltaTime)
             {
                 float k = 1f + 0.5f * Mathf.Sin(Mathf.PI * t / seconds);
-                foreach (var c in areaCells) c.transform.localScale = new Vector3(0.9f, 0.03f * k * 6f, 0.9f);
+                foreach (var c in areaCells) c.transform.localScale = new Vector3(0.9f * cellSize, 0.03f * k * 6f, 0.9f * cellSize);
                 yield return null;
             }
             HideCast();
@@ -462,7 +464,7 @@ namespace Wayfarer.Battle
             {
                 if (c == null) continue;
                 c.sharedMaterial = areaMat;
-                c.transform.localScale = new Vector3(0.9f, 0.03f, 0.9f);
+                c.transform.localScale = new Vector3(0.9f * cellSize, 0.03f, 0.9f * cellSize);
             }
         }
 

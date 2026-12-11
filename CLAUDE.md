@@ -87,7 +87,11 @@ low-poly стиле (KayKit, Quaternius, Kenney — все CC0), чтобы не
   предметы, отряд (`Assets/Wayfarer/Party/party.json` из Python `tools/export_party.py`), щоденник.
   Шрифт — статичный `Wayfarer UI SDF` (меню *Build UI Font*); нового знака в нём нет — добавь его
   в `UiFontSetup.cs` и пересобери, иначе вместо него пробел и предупреждение.
-- Бой из мира: подошёл к врагам — сцена Battle грузится поверх выключенного мира (`Battle/Encounter.cs`),
+- Бой из мира идёт **прямо на карте**: подошёл к врагам — кусок карты вокруг становится полем
+  (`View/MapBattle.cs`: клетка боя = ячейка мира 2×2 м, занятые ячейки — где хоть одна клетка непроходима).
+  Python ставит участников на свободные ячейки (`start` с `board`); сами правила препятствий пока не знают.
+  Сцена Battle грузится поверх мира, но мир остаётся виден: прячутся только его камера, интерфейс и герой;
+  у сцены Battle на карте выключены свет и пост-обработка (`Battle/Encounter.cs`),
   бой живой: правила в Python (`tools/serve.py`, его запускает `Battle/PythonEngine.cs`), героями
   управляет игрок. Python-проект и `.venv` ищутся сами и на Windows, и на Mac (`PythonEngine.Locate`:
   `$WAYFARER_PYTHON`, поле *Python project*, `PycharmProjects/Wayfarer` рядом, выше или в домашней папке) — пути в

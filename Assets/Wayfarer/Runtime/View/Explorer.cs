@@ -208,14 +208,23 @@ namespace Wayfarer.View
             savedBeaten = new HashSet<int>(encounters?.Beaten ?? new HashSet<int>());
         }
 
-        /// Into battle with a group: the world is switched off (not unloaded) and the Battle scene
-        /// plays it live with Python; afterwards the world comes back as it was.
+        /// Into battle with a group, right there on the map: the board is the patch of the world
+        /// round them (MapBattle), the Battle scene brings the rules (Python), the HUD and its camera;
+        /// the world's camera, HUD and walking hero step aside meanwhile, and come back after.
         void Fight(DemoEncounters.Group g)
         {
             fighting = true;
             SetWalking(false, 1f);
             var scene = gameObject.scene;
-            var roots = scene.GetRootGameObjects().Where(o => o.activeSelf).ToList();
+            // the world's camera, and every screen of its own (the HUD, the region's banner) wherever it hangs
+            var roots = scene.GetRootGameObjects().Where(o => o.activeSelf && o.GetComponent<Camera>() != null).ToList();
+            roots.AddRange(scene.GetRootGameObjects()
+                                .SelectMany(o => o.GetComponentsInChildren<Canvas>(false))
+                                .Where(c => c.isRootCanvas)
+                                .Select(c => c.gameObject));
+            roots.Add(hero.gameObject);
+            if (g.Go != null) roots.Add(g.Go);   // the battle draws the foes itself
+            var map = MapBattle.Around(view, hero.position, g.At);
             var biome = view.World.Regions.Find(x => x.Id == g.Region)?.Biome ?? "";
             // the screen darkens with "Засідка!" first; the battle loads behind the dark and lightens it
             ScreenFade.Out(0.55f, Lang.T("explore.ambush"), () =>
@@ -224,6 +233,7 @@ namespace Wayfarer.View
                 Encounter.Begin(new Encounter.Request
                 {
                     Heroes = partyKinds, Enemies = g.Kinds, Biome = biome, Seed = view.World.Seed * 101 + g.Id * 7 + battlesFought++,
+                    Map = map,
                     Done = winner =>
                     {
                         foreach (var o in roots) if (o != null) o.SetActive(true);
