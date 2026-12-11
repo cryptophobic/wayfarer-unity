@@ -327,7 +327,7 @@ namespace Wayfarer.Battle
             {
                 int cx = x + dx, cy = y + dy;
                 if (cx < 0 || cy < 0 || cx >= r.Width || cy >= r.Height) continue;
-                float top = r.IsBlocked(cx, cy) ? 0.92f : 0.03f;
+                float top = r.IsBlocked(cx, cy) && r.Map == null ? 0.92f : 0.03f;   // over an arena's boulder; on the map, on the ground
                 cellSize = r.CellSize;
                 var cell = BattleView.Primitive(PrimitiveType.Cube, "Cell", area.transform, r.CellCenter(cx, cy, top),
                                                 new Vector3(0.9f * cellSize, 0.03f, 0.9f * cellSize), areaMat);

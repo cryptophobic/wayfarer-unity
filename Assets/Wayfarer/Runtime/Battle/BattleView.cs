@@ -1096,7 +1096,7 @@ namespace Wayfarer.Battle
             var r = Record;
             var grid = new GameObject("Grid");
             grid.transform.SetParent(root, false);
-            grid.AddComponent<MeshFilter>().sharedMesh = Own(DrapedGrid(r.Map, r.Width, r.Height));
+            grid.AddComponent<MeshFilter>().sharedMesh = Own(DrapedGrid(r));
             var gridRenderer = grid.AddComponent<MeshRenderer>();
             gridRenderer.sharedMaterial = Own(MakeTransparent(gridColor));
             gridRenderer.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
@@ -1112,10 +1112,11 @@ namespace Wayfarer.Battle
             activeMarker = ring.transform;
         }
 
-        /// The grid's lines on the world's ground: every cell edge in short pieces, each a thin
-        /// strip a little over the ground under it.
-        static Mesh DrapedGrid(Encounter.MapBoard m, int width, int height, float lineWidth = 0.06f, float lift = 0.05f)
+        /// The grid's lines on the world's ground: an outline round every free cell (a blocked one,
+        /// under a tree or a fence, has none), each side in short pieces a little over the ground.
+        static Mesh DrapedGrid(BattleRecord r, float inset = 0.03f, float lineWidth = 0.07f, float lift = 0.05f)
         {
+            var m = r.Map;
             var verts = new List<Vector3>();
             var tris = new List<int>();
             float half = lineWidth / m.Cell / 2f;   // in cells
@@ -1123,7 +1124,7 @@ namespace Wayfarer.Battle
             {
                 var along = (b - a).normalized;
                 var side = new Vector2(-along.y, along.x) * half;
-                int pieces = Mathf.Max(1, Mathf.CeilToInt((b - a).magnitude * 4f));   // four per cell
+                const int pieces = 4;
                 for (int k = 0; k < pieces; k++)
                 {
                     var p0 = Vector2.Lerp(a, b, k / (float)pieces);
@@ -1135,8 +1136,16 @@ namespace Wayfarer.Battle
                     tris.AddRange(new[] { i, i + 1, i + 2, i, i + 2, i + 3, i, i + 2, i + 1, i, i + 3, i + 2 });
                 }
             }
-            for (int y = 0; y <= height; y++) Strip(new Vector2(0, y), new Vector2(width, y));
-            for (int x = 0; x <= width; x++) Strip(new Vector2(x, 0), new Vector2(x, height));
+            for (int y = 0; y < r.Height; y++)
+            for (int x = 0; x < r.Width; x++)
+            {
+                if (r.IsBlocked(x, y)) continue;
+                float x0 = x + inset, x1 = x + 1 - inset, y0 = y + inset, y1 = y + 1 - inset;
+                Strip(new Vector2(x0, y0), new Vector2(x1, y0));
+                Strip(new Vector2(x1, y0), new Vector2(x1, y1));
+                Strip(new Vector2(x1, y1), new Vector2(x0, y1));
+                Strip(new Vector2(x0, y1), new Vector2(x0, y0));
+            }
             var mesh = new Mesh { name = "Grid on the map", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 };
             mesh.SetVertices(verts);
             mesh.SetTriangles(tris, 0);
