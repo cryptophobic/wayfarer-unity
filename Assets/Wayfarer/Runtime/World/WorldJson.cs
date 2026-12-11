@@ -48,6 +48,17 @@ namespace Wayfarer.World
         public NpcJson[] npcs;
         public SpotJson[] spots;     // optional: older exports have none
         public PropJson[] props;     // a laid-out village's things, beasts, folk; optional
+        public BuildingJson[] buildings;   // buildings laid out on purpose, with their fronts; optional
+    }
+
+    /// A house, barn, byre, shed, smithy, well or haystack laid out on purpose (a village's, or
+    /// placed by hand): its tiles x..x+w-1, y..y+h-1 carry its material, its front looks `facing`
+    /// (n e s w). The inn is a house with use "inn".
+    [Serializable]
+    public class BuildingJson
+    {
+        public string kind, facing, use;
+        public int x, y, w, h;
     }
 
     /// A bench, a barrel, a wagon, a cow, a villager: it stands on tiles x..x+w-1, y..y+h-1 (all
@@ -57,7 +68,8 @@ namespace Wayfarer.World
     {
         public string kind, facing;
         public int x, y, w, h;
-        public string use, model, role, breed;   // a table's "inn" or "smithy"; a villager's model and role; a dog's breed
+        public string use, role, breed;   // a table's "inn" or "smithy"; a villager's role (what they do); a dog's breed
+        public string model;              // older files: a villager's model by name (now the village kit picks it by role)
     }
 
     [Serializable] public class PointJson { public int x, y; }

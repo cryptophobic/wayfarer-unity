@@ -927,7 +927,7 @@ namespace Wayfarer.View
                                 _ => KitHouse.Style.House,
                             };
                             KitHouse.Build(village, b, region ? views[key].Full.transform : parent, 0.06f,
-                                           style, barn ? yard : RoadSide(w, b));
+                                           style, barn ? yard : Front(w, b));
                         }
                 if (!region) continue;
                 // the stub: every building, and a few of the trees and stones, enough to read the place
@@ -1126,30 +1126,19 @@ namespace Wayfarer.View
             return result;
         }
 
-        /// The nearest road (dirt) to a building, as world (x, z), for its door to face; null if
-        /// none is within a few tiles (an old world's house keeps facing south).
-        Vector2? RoadSide(WorldData w, PropMesher.Building b)
+        /// Where a building's front looks, as the world file says (entities "buildings": a laid-out
+        /// village's, or one placed by hand), as a point (world x, z) out before it; null when the
+        /// file does not say (an old world's house keeps facing south).
+        static Vector2? Front(WorldData w, PropMesher.Building b)
         {
-            int dirt = w.MaterialId("dirt");
-            if (dirt < 0 || w.MaterialId("barn") < 0) return null;   // only laid-out villages face their streets
-            var lo = w.ToTile(new Vector3(b.Min.x + 0.01f, 0f, b.Max.y - 0.01f));
-            var hi = w.ToTile(new Vector3(b.Max.x - 0.01f, 0f, b.Min.y + 0.01f));
-            Vector2? best = null;
-            float bestD = float.MaxValue;
-            for (int y = lo.y - 6; y <= hi.y + 6; y++)
-            for (int x = lo.x - 6; x <= hi.x + 6; x++)
-            {
-                if (!w.InBounds(x, y) || w.Tiles[w.Index(x, y)] != dirt) continue;
-                float dx = Mathf.Max(lo.x - x, 0, x - hi.x), dy = Mathf.Max(lo.y - y, 0, y - hi.y);
-                float d = dx * dx + dy * dy;
-                if (d < bestD)
+            var corner = w.ToTile(new Vector3(b.Min.x + 0.01f, 0f, b.Max.y - 0.01f));   // its north-west tile
+            foreach (var e in w.Buildings)
+                if (corner.x >= e.x && corner.x < e.x + e.w && corner.y >= e.y && corner.y < e.y + e.h)
                 {
-                    bestD = d;
-                    var p = w.ToWorld(x + 0.5f, y + 0.5f);
-                    best = new Vector2(p.x, p.z);
+                    var look = Compass(e.facing);
+                    return (b.Min + b.Max) / 2f + new Vector2(look.x, look.z) * 100f;
                 }
-            }
-            return best;
+            return null;
         }
 
         /// Steps from each water tile to the nearest shore (1 next to land, up to 4); 0 off water.

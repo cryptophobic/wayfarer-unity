@@ -6,16 +6,11 @@ namespace Wayfarer.View
     /// A laid-out village's furnishing, as the generator placed it (entities.json "props"): benches,
     /// barrels, crates, buckets, tables, wagons, the smith's cauldron, the inn's lantern, cows,
     /// horses, a dog, villagers. Each stands on its tiles (which the hero cannot walk through) and
-    /// looks the way it is told; here they are only drawn. Things come from the village kit (the
-    /// Fantasy Props among it), beasts and folk from the unit models.
+    /// looks the way it is told; here they are only drawn. Which piece a kind of thing is and who
+    /// plays a role are the village kit's tables (Resources/VillageKit.asset, in the Inspector);
+    /// any other kind is a beast of the unit models (a dog by its breed).
     public partial class WorldView
     {
-        static readonly System.Collections.Generic.Dictionary<string, string> PropModels = new()
-        {
-            ["bench"] = "Bench", ["barrel"] = "Barrel", ["apple barrel"] = "Barrel_Apples", ["bucket"] = "Bucket_Wooden_1",
-            ["crate"] = "Crate_Wooden", ["carrot crate"] = "FarmCrate_Carrot", ["apple crate"] = "FarmCrate_Apple",
-            ["sack"] = "Bag", ["table"] = "Table_Large", ["wagon"] = "Prop_Wagon", ["cauldron"] = "Cauldron",
-        };
 
         static Vector3 Compass(string facing) => facing switch
         {
@@ -28,6 +23,7 @@ namespace Wayfarer.View
             if (w.Props.Count == 0) return;
             var kit = VillageKit.Load();
             int folk = 0, things = 0;
+            var unknown = new System.Collections.Generic.HashSet<string>();
             foreach (var p in w.Props)
             {
                 var look = Compass(p.facing);
@@ -35,42 +31,42 @@ namespace Wayfarer.View
                 float tx = p.x + p.w / 2f, ty = p.y + p.h / 2f;
                 var at = w.ToWorld(tx, ty, Footing(tx, ty));
                 var seed = p.x * 7919 + p.y * 31 + w.Seed;
-                switch (p.kind)
+                if (p.kind == "villager")
                 {
-                    case "villager":
-                        if (Villager(parent, p.model, $"Villager {++folk} ({p.role})", at, look, seed) == null) folk--;
-                        break;
-                    case "cow" or "bull" or "horse" or "donkey" or "dog":
-                        if (people == null) break;
-                        PlaceAnimal(parent, p.kind == "dog" ? p.breed ?? "husky" : p.kind, p.x, p.y, new System.Random(seed),
-                                    new Vector2(tx, ty), Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg);
-                        break;
-                    case "lantern":
-                    {
-                        // on the wall behind its tile, over the door's side
-                        var lamp = kit != null ? kit.Get("Lantern_Wall") : null;
-                        if (lamp == null) break;
-                        var wall = w.ToWorld(p.x + 0.5f, p.y + 0.5f, Footing(p.x + 0.5f, p.y + 0.5f)) - look * 0.38f;
-                        var holder = new GameObject("Lantern_Wall").transform;
-                        holder.SetParent(parent, false);
-                        holder.SetPositionAndRotation(wall + Vector3.up * 2.1f, Quaternion.LookRotation(look));
-                        Instantiate(lamp, holder, false);
-                        things++;
-                        break;
-                    }
-                    default:
-                    {
-                        if (kit == null || !PropModels.TryGetValue(p.kind, out var name)) break;
-                        var thing = Thing(kit, name, parent, at, look, p.w, p.h);
-                        if (thing == null) break;
-                        things++;
-                        if (p.kind == "table" && p.use == "inn") OnTop(kit, "Mug", thing, parent, look, 0f);
-                        if (p.kind == "table" && p.use == "smithy") OnTop(kit, "Pickaxe_Bronze", thing, parent, look, 90f);
-                        break;
-                    }
+                    // the kit says who plays the role; an older file named the model itself
+                    var person = (kit != null ? kit.PersonFor(p.role) : null) ?? p.model ?? "villager";
+                    if (Villager(parent, person, $"Villager {++folk} ({p.role})", at, look, seed) == null) folk--;
                 }
+                else if (kit != null && kit.ThingFor(p.kind, p.use) is { } row)
+                {
+                    if (row.onWall > 0f)
+                    {
+                        // on the wall behind its tile (the tile before the wall), at its height
+                        var piece = kit.Get(row.model);
+                        if (piece == null) { unknown.Add(row.model); continue; }
+                        var wall = w.ToWorld(p.x + 0.5f, p.y + 0.5f, Footing(p.x + 0.5f, p.y + 0.5f)) - look * 0.38f;
+                        var holder = new GameObject(row.model).transform;
+                        holder.SetParent(parent, false);
+                        holder.SetPositionAndRotation(wall + Vector3.up * row.onWall, Quaternion.LookRotation(look));
+                        Instantiate(piece, holder, false);
+                        things++;
+                        continue;
+                    }
+                    var thing = Thing(kit, row.model, parent, at, look, p.w, p.h);
+                    if (thing == null) { unknown.Add(row.model); continue; }
+                    things++;
+                    if (!string.IsNullOrEmpty(row.onTop)) OnTop(kit, row.onTop, thing, parent, look, row.onTopRoll);
+                }
+                else if (people != null && people.For(p.breed ?? p.kind) != null)
+                    PlaceAnimal(parent, p.breed ?? p.kind, p.x, p.y, new System.Random(seed),
+                                new Vector2(tx, ty), Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg);
+                else
+                    unknown.Add(p.kind);
             }
             Debug.Log($"[Wayfarer] village life: {folk} villagers, {things} things");
+            if (unknown.Count > 0)
+                Debug.LogWarning($"[Wayfarer] village: nothing to draw for {string.Join(", ", unknown)} " +
+                                 "(add it to Resources/VillageKit: Things, or to the unit models)");
         }
 
         /// A kit model on its tiles: turned so its front looks `look` and its long side lies along
