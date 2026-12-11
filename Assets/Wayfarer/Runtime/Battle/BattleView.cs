@@ -132,6 +132,9 @@ namespace Wayfarer.Battle
                 }
             }
             ArenaChanged();
+            // on the map: over the place of the battle at once, while the party is picked and Python starts
+            if (Encounter.Pending?.Map is { } m && mapCamera != null)
+                mapCamera.Frame(m.Area, m.At(m.Width / 2f, m.Height / 2f), FitDistance(m.Width, m.Height, m.Cell));
             if (Encounter.Pending != null) live = true;   // a battle from the world: live, the party as it is
             if (live) OpenLive();
             else Open(index);
@@ -472,17 +475,18 @@ namespace Wayfarer.Battle
         Camera ArenaCamera => mapCamera != null ? mapCamera.GetComponent<Camera>() : Camera.main;
 
         /// How far the camera stands so the whole board (and the units on it) fits the arena.
-        float FitDistance()
+        float FitDistance() => Record == null ? 14f : FitDistance(Record.Width, Record.Height, Record.CellSize);
+
+        float FitDistance(int width, int height, float cell)
         {
-            var r = Record;
             var cam = ArenaCamera;
-            if (r == null || cam == null) return 14f;
+            if (cam == null) return 14f;
             float pitch = cam.transform.eulerAngles.x;
             if (pitch < 15f || pitch > 89f) pitch = 55f;
             float tanV = Mathf.Tan(cam.fieldOfView * 0.5f * Mathf.Deg2Rad);
             float tanH = tanV * Mathf.Max(0.3f, cam.aspect);
-            float byWidth = r.Width * r.CellSize * 0.56f / tanH;
-            float byDepth = (r.Height * r.CellSize * Mathf.Sin(pitch * Mathf.Deg2Rad) + 1.6f) * 0.6f / tanV;
+            float byWidth = width * cell * 0.56f / tanH;
+            float byDepth = (height * cell * Mathf.Sin(pitch * Mathf.Deg2Rad) + 1.6f) * 0.6f / tanV;
             return Mathf.Max(byWidth, byDepth);
         }
 
