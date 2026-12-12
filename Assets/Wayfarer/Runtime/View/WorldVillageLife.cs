@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Collections.Generic;
 using UnityEngine;
 using Wayfarer.World;
@@ -38,6 +39,10 @@ namespace Wayfarer.View
                     var person = (kit != null ? kit.PersonFor(p.role) : null) ?? p.model ?? "villager";
                     if (Villager(parent, person, $"Villager {++folk} ({p.role})", at, look, seed) == null) folk--;
                 }
+                else if (p.kind == "fruit tree")
+                {
+                    if (FruitTree(parent, at, seed)) things++; else unknown.Add(p.kind);
+                }
                 else if (kit != null && kit.ThingFor(p.kind, p.use) is { } row)
                 {
                     if (row.onWall > 0f)
@@ -57,6 +62,9 @@ namespace Wayfarer.View
                     if (thing == null) { unknown.Add(row.model); continue; }
                     things++;
                     if (!string.IsNullOrEmpty(row.onTop)) OnTop(kit, row.onTop, thing, parent, look, row.onTopRoll);
+                    if (!string.IsNullOrEmpty(p.load) && p.load != "none") Cargo(kit, p.load, thing, seed);
+                    if (!string.IsNullOrEmpty(row.flock))   // the coop's hens about it
+                        Flock(parent, row.flock, row.flockCount, new Vector2Int(p.x + p.w / 2, p.y + p.h / 2), new System.Random(seed));
                 }
                 else if (people != null && people.For(p.breed ?? p.kind) != null)
                     PlaceAnimal(parent, p.breed ?? p.kind, p.x, p.y, new System.Random(seed),
@@ -129,6 +137,125 @@ namespace Wayfarer.View
             animator.Update(Hash01(seed % 9973, seed / 9973 % 9973) * 2f);   // not everyone breathes in step
             Accessorize(person, entry);
             return person;
+        }
+
+        // ---------- an orchard's trees ----------
+
+        /// A fruit tree: one of the forest's broadleaf trees, smaller, its crown hung with apples.
+        bool FruitTree(Transform parent, Vector3 at, int seed)
+        {
+            if (people == null || people.nature == null) return false;
+            var rng = new System.Random(seed);
+            float R() => (float)rng.NextDouble();
+            // placed as the forest's trees are (their leaves take the kit's tint), smaller and a little squat
+            var go0 = people.nature.Place(PropKind.Tree, parent.InverseTransformPoint(at), seed, parent, 0.75f);
+            if (go0 == null) return false;
+            var tree = go0.transform;
+            tree.name = "Fruit tree";
+            tree.localScale = Vector3.Scale(tree.localScale, new Vector3(1.1f + 0.15f * R(), 1f, 1.1f + 0.15f * R()));
+            var box = Bounds(tree);
+            // the crown: the upper part of the tree; apples on its skin, more on the sunny top and sides
+            var crown = new Bounds(new Vector3(box.center.x, box.min.y + box.size.y * 0.68f, box.center.z),
+                                   new Vector3(box.size.x * 0.86f, box.size.y * 0.5f, box.size.z * 0.86f));
+            var apples = new List<Vector3>();
+            int n = 14 + rng.Next(10);
+            for (int i = 0; i < n; i++)
+            {
+                var d = new Vector3(R() * 2f - 1f, R() * 1.6f - 0.6f, R() * 2f - 1f).normalized;
+                apples.Add(crown.center + Vector3.Scale(d, crown.extents) - tree.position);
+            }
+            var atlas = new ColorAtlas();
+            var red = R() < 0.7f;   // a red apple tree, or a yellow one now and then
+            var go = new GameObject("Apples");
+            go.transform.SetParent(parent, false);
+            go.transform.SetPositionAndRotation(tree.position, Quaternion.identity);
+            go.AddComponent<MeshFilter>().sharedMesh = Own(PropMesher.BuildFruit(apples, red ? new Color(0.72f, 0.16f, 0.1f) : new Color(0.82f, 0.68f, 0.2f), seed, atlas));
+            var mat = Own(MakeMaterial(Color.white));
+            mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+            go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            return true;
+        }
+
+        // ---------- a wagon's load ----------
+
+        /// Lay a load on a wagon's bed. The bed is the widest floor of the wagon's own shape (its
+        /// upward faces in the lower part, the level with the most area; the model must be readable).
+        void Cargo(VillageKit kit, string load, Transform wagon, int seed)
+        {
+            var box = Bounds(wagon);
+            float low = box.min.y + box.size.y * 0.15f, high = box.min.y + box.size.y * 0.65f;
+            var tris = new List<(float y, float area, Vector3 a, Vector3 b, Vector3 c)>();
+            foreach (var mf in wagon.GetComponentsInChildren<MeshFilter>())
+            {
+                var m = mf.sharedMesh;
+                if (m == null || !m.isReadable) continue;
+                var v = m.vertices; var t = m.triangles; var tr = mf.transform;
+                for (int i = 0; i < t.Length; i += 3)
+                {
+                    Vector3 a = tr.TransformPoint(v[t[i]]), b = tr.TransformPoint(v[t[i + 1]]), c = tr.TransformPoint(v[t[i + 2]]);
+                    var n = Vector3.Cross(b - a, c - a);
+                    float area = n.magnitude / 2f;
+                    if (area < 1e-5f || n.normalized.y < 0.9f) continue;
+                    float y = (a.y + b.y + c.y) / 3f;
+                    if (y > low && y < high) tris.Add((y, area, a, b, c));
+                }
+            }
+            if (tris.Count == 0) return;
+            float bed = tris.GroupBy(x => Mathf.Round(x.y * 25f)).OrderByDescending(g => g.Sum(x => x.area)).First().Key / 25f;
+            var inv = Quaternion.Inverse(wagon.rotation);
+            float x0 = float.MaxValue, x1 = float.MinValue, z0 = float.MaxValue, z1 = float.MinValue, top = bed;
+            foreach (var x in tris)
+            {
+                if (Mathf.Abs(x.y - bed) > 0.05f) continue;
+                top = Mathf.Max(top, x.y);
+                foreach (var q in new[] { x.a, x.b, x.c })
+                {
+                    var l = inv * (q - wagon.position);
+                    x0 = Mathf.Min(x0, l.x); x1 = Mathf.Max(x1, l.x); z0 = Mathf.Min(z0, l.z); z1 = Mathf.Max(z1, l.z);
+                }
+            }
+            bed = top;
+            // keep off the side boards
+            float width = Mathf.Max(0.3f, (x1 - x0) * 0.86f), length = Mathf.Max(0.5f, (z1 - z0) * 0.9f);
+            var centre = wagon.position + wagon.rotation * new Vector3((x0 + x1) / 2f, 0f, (z0 + z1) / 2f);
+            centre.y = bed;
+
+            var holder = new GameObject($"Load {load}").transform;
+            holder.SetParent(wagon, true);
+            holder.SetPositionAndRotation(centre, wagon.rotation);
+            var rng = new System.Random(seed);
+            if (load == "hay")
+            {
+                var atlas = new ColorAtlas();
+                var go = new GameObject("Hay");
+                go.transform.SetParent(holder, false);
+                go.AddComponent<MeshFilter>().sharedMesh = Own(PropMesher.BuildHayLoad(width, length, seed, atlas));
+                var mat = Own(MakeMaterial(Color.white));
+                mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                return;
+            }
+            var row = kit.LoadFor(load);
+            if (row == null || string.IsNullOrEmpty(row.pieces)) return;
+            var names = row.pieces.Split(',').Select(s => s.Trim()).Where(s => kit.Get(s) != null).ToArray();
+            if (names.Length == 0) return;
+            // two across, as many along as fit; a few gaps, so it is not packed like a shop
+            float cell = width / 2f;
+            int along = Mathf.Max(1, Mathf.FloorToInt(length / cell));
+            int k = 0;
+            for (int i = 0; i < along; i++)
+                for (int side = 0; side < 2; side++)
+                {
+                    if (rng.NextDouble() < 0.2) continue;
+                    var piece = Instantiate(kit.Get(names[k++ % names.Length]), holder, false).transform;
+                    Battle.HeldItems.Tint(piece.gameObject);
+                    piece.localRotation = Quaternion.Euler(0f, (float)rng.NextDouble() * 30f - 15f + (rng.Next(2) == 0 ? 0f : 90f), 0f);
+                    var size = Bounds(piece).size;
+                    float fit = Mathf.Min(1f, cell * 0.92f / Mathf.Max(0.01f, Mathf.Max(size.x, size.z)));
+                    piece.localScale = Vector3.one * fit;
+                    piece.localPosition = new Vector3((side - 0.5f) * cell, 0f, (i + 0.5f) / along * length - length / 2f);
+                    StandOn(piece, bed);
+                }
         }
 
         // ---------- small birds (View/Critter.cs) ----------

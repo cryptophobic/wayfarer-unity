@@ -23,6 +23,8 @@ namespace Wayfarer.View
             [Tooltip("Degrees the piece on top is rolled over (90 lays a tool on its side)")] public float onTopRoll;
             [Tooltip("Hangs on the wall behind its tile at this height, metres (a lantern); 0: stands on the ground")]
             public float onWall;
+            [Tooltip("Birds about it (the coop's hens): the first is the many, each other once")] public string flock;
+            [Tooltip("How many birds about it")] public int flockCount;
         }
 
         [System.Serializable]
@@ -46,6 +48,22 @@ namespace Wayfarer.View
         [Tooltip("What stands at a find-spot (a coop and its hens); a spot not here keeps the crate")] public List<Spot> spots = new();
 
         public Spot SpotFor(string name) => spots?.Find(s => s.spot == name);
+
+        [System.Serializable]
+        public class WagonLoad
+        {
+            [Tooltip("A wagon's load in the world file: sacks, crates, barrels (hay is made by code; none: empty)")] public string load;
+            [Tooltip("Kit pieces laid on the bed in turn, comma-separated")] public string pieces;
+        }
+
+        [Tooltip("What lies on a wagon, by its load")] public List<WagonLoad> loads = new()
+        {
+            new WagonLoad { load = "sacks", pieces = "Bag" },
+            new WagonLoad { load = "crates", pieces = "Crate_Wooden,FarmCrate_Apple,FarmCrate_Carrot" },
+            new WagonLoad { load = "barrels", pieces = "Barrel,Barrel_Apples" },
+        };
+
+        public WagonLoad LoadFor(string name) => loads?.Find(l => l.load == name);
 
         [Header("Village pond")]
         [Tooltip("Birds swimming on the village's pond (kit pieces, comma-separated; drawn in turn)")]

@@ -226,6 +226,10 @@ namespace Wayfarer.View
         [SerializeField] bool animals = true;
         [Tooltip("Сколько зверей: 1 — как задумано, 0 — нет, 2 — вдвое больше.")]
         [Range(0f, 3f)] [SerializeField] float animalCount = 1f;
+        [Tooltip("Овец на пастбище за воротами деревни (с пастухом и собакой); 0 — без пастбища")]
+        [Range(0, 20)] [SerializeField] int sheepCount = 8;
+        [Tooltip("Свиней в лесу за воротами деревни (со свинопасом и собакой); 0 — не пасти")]
+        [Range(0, 20)] [SerializeField] int pigCount = 6;
         [Tooltip("Размер зверей (как у жителей, чтобы пропорции совпадали).")]
         [Range(0.2f, 2.5f)] [SerializeField] float animalScale = 0.65f;
 
@@ -795,6 +799,110 @@ namespace Wayfarer.View
             return kinds;
         }
 
+        /// Which fence tiles run rails to which (PropMesher.FenceLinks bits, by tile index), so a fence
+        /// is one line: to its neighbours side by side; across a corner when nothing side by side does;
+        /// and over a region border's step (two tiles) from an end that still has nowhere to go. A run
+        /// never crosses a tile one can walk on (a path, a gate): only fence or other blockers.
+        static Dictionary<int, int> FenceRuns(WorldData w, Func<int, int, PropKind> kindAt, List<Vector2Int> woodpiles)
+        {
+            var links = new Dictionary<int, int>();
+            var degree = new Dictionary<int, int>();
+            bool Fence(int x, int y) => kindAt(x, y) == PropKind.Fence;
+            void Link(int x, int y, int bit)
+            {
+                var o = PropMesher.FenceLinks[bit];
+                int a = w.Index(x, y), b = w.Index(x + o.x, y + o.y);
+                links[a] = (links.TryGetValue(a, out var l) ? l : 0) | (1 << bit);
+                degree[a] = (degree.TryGetValue(a, out var da) ? da : 0) + 1;
+                degree[b] = (degree.TryGetValue(b, out var db) ? db : 0) + 1;
+            }
+            void Unlink(int x, int y, int bit)
+            {
+                if (!Linked(x, y, bit)) return;
+                var o = PropMesher.FenceLinks[bit];
+                links[w.Index(x, y)] &= ~(1 << bit);
+                degree[w.Index(x, y)]--;
+                degree[w.Index(x + o.x, y + o.y)]--;
+            }
+            bool Linked(int x, int y, int bit) => links.TryGetValue(w.Index(x, y), out var l) && (l & (1 << bit)) != 0;
+            int Degree(int x, int y) => degree.TryGetValue(w.Index(x, y), out var d) ? d : 0;
+            // the run never goes through the middle of a tile one walks on: at a quarter, half and three
+            // quarters of the way, the point is in a blocked tile or on the edge of one (a border's step
+            // runs along the edge between its bush and the yard's grass)
+            bool Blocked(int x, int y, Vector2Int o)
+            {
+                foreach (float f in new[] { 0.25f, 0.5f, 0.75f })
+                {
+                    float px = x + 0.5f + o.x * f, py = y + 0.5f + o.y * f;
+                    bool onX = Mathf.Abs(px - Mathf.Round(px)) < 0.01f, onY = Mathf.Abs(py - Mathf.Round(py)) < 0.01f;
+                    int x0 = onX ? Mathf.RoundToInt(px) - 1 : Mathf.FloorToInt(px), x1 = onX ? x0 + 1 : x0;
+                    int y0 = onY ? Mathf.RoundToInt(py) - 1 : Mathf.FloorToInt(py), y1 = onY ? y0 + 1 : y0;
+                    bool any = false;
+                    for (int ty = y0; ty <= y1 && !any; ty++)
+                    for (int tx = x0; tx <= x1 && !any; tx++)
+                        any = w.InBounds(tx, ty) && !w.IsWalkable(tx, ty);
+                    if (!any) return false;
+                }
+                return true;
+            }
+            var tiles = new List<Vector2Int>();
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+                if (Fence(x, y)) tiles.Add(new(x, y));
+            // side by side, then across corners where neither tile beside the corner is fence
+            foreach (var t in tiles)
+            {
+                if (Fence(t.x + 1, t.y)) Link(t.x, t.y, 0);
+                if (Fence(t.x, t.y + 1)) Link(t.x, t.y, 1);
+            }
+            foreach (var t in tiles)
+            {
+                if (Fence(t.x + 1, t.y + 1) && !Fence(t.x + 1, t.y) && !Fence(t.x, t.y + 1) && Blocked(t.x, t.y, new(1, 1))) Link(t.x, t.y, 2);
+                if (Fence(t.x - 1, t.y + 1) && !Fence(t.x - 1, t.y) && !Fence(t.x, t.y + 1) && Blocked(t.x, t.y, new(-1, 1))) Link(t.x, t.y, 3);
+            }
+            // a square of four fence tiles (where the border steps) would close into a little pen: it is
+            // a woodpile against the fence instead, the fence running up to it from either side
+            var piled = new HashSet<int>();
+            foreach (var t in tiles)
+            {
+                int x = t.x, y = t.y;
+                if (!Fence(x + 1, y) || !Fence(x, y + 1) || !Fence(x + 1, y + 1)) continue;
+                var square = new[] { new Vector2Int(x, y), new(x + 1, y), new(x, y + 1), new(x + 1, y + 1) };
+                if (square.Any(q => piled.Contains(w.Index(q.x, q.y)))) continue;
+                Unlink(x, y, 0); Unlink(x, y, 1); Unlink(x + 1, y, 1); Unlink(x, y + 1, 0);
+                foreach (var q in square) piled.Add(w.Index(q.x, q.y));
+                woodpiles.Add(new(x, y));
+            }
+            // loose ends: the nearest loose end two tiles off (either way), over blockers only
+            foreach (var t in tiles)
+            {
+                if (Degree(t.x, t.y) >= 2 || piled.Contains(w.Index(t.x, t.y))) continue;
+                int best = -1; Vector2Int from = default; float bestD = float.MaxValue;
+                for (int bit = 4; bit < PropMesher.FenceLinks.Length; bit++)
+                    foreach (int sign in new[] { 1, -1 })
+                    {
+                        var o = PropMesher.FenceLinks[bit] * sign;
+                        var u = t + o;
+                        if (!Fence(u.x, u.y) || Degree(u.x, u.y) >= 2 || piled.Contains(w.Index(u.x, u.y))) continue;
+                        var start = sign > 0 ? t : u;   // the run is kept on its "forward" end
+                        if (Linked(start.x, start.y, bit) || !Blocked(start.x, start.y, PropMesher.FenceLinks[bit])) continue;
+                        float d = o.sqrMagnitude;
+                        if (d < bestD) { bestD = d; best = bit; from = start; }
+                    }
+                if (best >= 0) Link(from.x, from.y, best);
+            }
+            // a run to or from a woodpile stops at its side (PropMesher: ShortEnd, NoPost)
+            foreach (var i in links.Keys.ToList())
+                for (int bit = 0; bit < PropMesher.FenceLinks.Length; bit++)
+                    if ((links[i] & (1 << bit)) != 0)
+                    {
+                        var o = PropMesher.FenceLinks[bit];
+                        if (piled.Contains(i + o.y * w.Width + o.x)) links[i] |= PropMesher.ShortEnd << bit;
+                    }
+            foreach (var i in piled) links[i] = (links.TryGetValue(i, out var l) ? l : 0) | PropMesher.NoPost;
+            return links;
+        }
+
         void BuildModels(PropKind[] model, bool[] rim)
         {
             var w = World;
@@ -812,6 +920,8 @@ namespace Wayfarer.View
                 return false;
             }
 
+            var woodpiles = new List<Vector2Int>();   // their first tile; a woodpile stands over two by two
+            var fence = FenceRuns(w, KindAt, woodpiles);
             var buildings = FindBuildings(w, model);
             var atlas = new ColorAtlas();
             var village = kitHouses ? VillageKit.Load() : null;
@@ -843,8 +953,10 @@ namespace Wayfarer.View
                     }
                     else if (kind == PropKind.Fence)
                     {
-                        if (KindAt(x + 1, y) == PropKind.Fence) links |= 1;
-                        if (KindAt(x, y + 1) == PropKind.Fence) links |= 2;
+                        fence.TryGetValue(w.Index(x, y), out links);
+                        if (woodpiles.Contains(new Vector2Int(x, y)))
+                            Group(Key(x, y)).props.Add(new(kind, w.ToWorld(x + 1f, y + 1f, Mathf.Min(TileLow(x, y), TileLow(x + 1, y + 1))),
+                                                         seed, PropMesher.Woodpile));
                     }
                     else if (kind != PropKind.StoneWall)
                     {
@@ -1734,13 +1846,17 @@ namespace Wayfarer.View
                 var village = barnSpots.Contains(s.Tile) ? VillageKit.Load() : null;
                 var kit = VillageKit.Load();
                 var dress = kit?.SpotFor(s.Name);
-                if (dress != null && !string.IsNullOrEmpty(dress.model) && kit.Get(dress.model) != null)
+                if (dress != null && (string.IsNullOrEmpty(dress.model) || kit.Get(dress.model) != null))
                 {
-                    // a piece of its own (the coop), square to the map; its flock about it
+                    // a piece of its own, square to the map (none: the spot is by a thing of the world file,
+                    // the coop, and shows only its name); its flock about it
                     go.transform.rotation = Quaternion.identity;
-                    var look = Compass("nesw"[(int)(Hash01(s.Tile.x, s.Tile.y) * 4f) % 4].ToString());
-                    var piece = Thing(kit, dress.model, go.transform, go.transform.position, look, 2, 2);
-                    top = Bounds(piece).max.y - go.transform.position.y;
+                    if (!string.IsNullOrEmpty(dress.model))
+                    {
+                        var look = Compass("nesw"[(int)(Hash01(s.Tile.x, s.Tile.y) * 4f) % 4].ToString());
+                        var piece = Thing(kit, dress.model, go.transform, go.transform.position, look, 2, 2);
+                        top = Bounds(piece).max.y - go.transform.position.y;
+                    }
                     Flock(parent, dress.flock, dress.flockCount, s.Tile, new System.Random(s.Tile.x * 131 + s.Tile.y));
                 }
                 else if (own != null)
@@ -1939,6 +2055,12 @@ namespace Wayfarer.View
                 }
             }
 
+            if (laidOut)
+            {
+                Pasture(parent, Free, "meadow", "sheep", sheepCount, 5);
+                Pasture(parent, Free, "forest", "pig", pigCount, 4);   // swine fattened on acorns in the wood
+            }
+
             foreach (var npc in w.Npcs)   // a shepherd's dog
             {
                 if (npc.Kind != "shepherd") continue;
@@ -1951,6 +2073,62 @@ namespace Wayfarer.View
                     PlaceAnimal(parent, rng.Next(2) == 0 ? "husky" : "shiba", x, y, rng);
                     break;
                 }
+            }
+        }
+
+        /// A laid-out village's herd out of its gates: in the next region of this biome, just past the
+        /// gate, the beasts round a herdsman with his dog (all only for the eye, like the rest of the
+        /// fauna: they block nothing).
+        void Pasture(Transform parent, Func<int, int, int, bool> free, string biome, string beast, int count, int spread)
+        {
+            var w = World;
+            if (count <= 0) return;
+            foreach (var d in w.Doors)
+            {
+                int a = d.A, b = d.B;
+                if (a < 0 || b < 0 || a >= w.Regions.Count || b >= w.Regions.Count) continue;
+                int meadow = w.Regions[a].Biome == "village" && w.Regions[b].Biome == biome ? b
+                           : w.Regions[b].Biome == "village" && w.Regions[a].Biome == biome ? a : -1;
+                if (meadow < 0) continue;
+                // walk out from the gate into the meadow: the flock grazes some ten tiles in
+                var dist = new Dictionary<Vector2Int, int>();
+                var q = new Queue<Vector2Int>();
+                for (int dy = 0; dy < 2; dy++)
+                for (int dx = 0; dx < 2; dx++) { var t = d.Tile + new Vector2Int(dx, dy); dist[t] = 0; q.Enqueue(t); }
+                Vector2Int centre = new(-1, -1);
+                while (q.Count > 0 && centre.x < 0)
+                {
+                    var t = q.Dequeue();
+                    foreach (var o in new[] { Vector2Int.left, Vector2Int.right, Vector2Int.up, Vector2Int.down })
+                    {
+                        var n = t + o;
+                        if (dist.ContainsKey(n) || !w.InBounds(n.x, n.y) || !w.IsWalkable(n.x, n.y)) continue;
+                        if (w.RegionAt(n.x, n.y) != meadow && w.MaterialAt(n.x, n.y).Name != "door") continue;
+                        dist[n] = dist[t] + 1;
+                        if (dist[n] >= 10 && free(n.x, n.y, meadow)) { centre = n; break; }
+                        q.Enqueue(n);
+                    }
+                }
+                if (centre.x < 0) continue;
+                var rng = new System.Random(w.Seed * 31 + centre.x * 7 + centre.y);
+                var at = w.ToWorld(centre.x + 0.5f, centre.y + 0.5f, Footing(centre.x + 0.5f, centre.y + 0.5f));
+                var shepherd = Villager(parent, "shepherd", $"Herdsman ({beast})", at, Compass("nesw"[rng.Next(4)].ToString()), centre.x * 13 + centre.y);
+                int placed = 0;
+                for (int attempt = 0; attempt < 200 && placed < count; attempt++)
+                {
+                    int x = centre.x + rng.Next(-spread, spread + 1), y = centre.y + rng.Next(-spread, spread + 1);
+                    if ((x == centre.x && y == centre.y) || !free(x, y, meadow)) continue;
+                    PlaceAnimal(parent, beast, x, y, rng);
+                    placed++;
+                }
+                for (int attempt = 0; attempt < 20; attempt++)
+                {
+                    int x = centre.x + rng.Next(-2, 3), y = centre.y + rng.Next(-2, 3);
+                    if ((x == centre.x && y == centre.y) || !free(x, y, meadow)) continue;
+                    PlaceAnimal(parent, rng.Next(2) == 0 ? "husky" : "shiba", x, y, rng);
+                    break;
+                }
+                return;   // one pasture
             }
         }
 

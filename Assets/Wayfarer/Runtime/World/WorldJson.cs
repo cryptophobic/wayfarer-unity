@@ -69,6 +69,7 @@ namespace Wayfarer.World
         public string kind, facing;
         public int x, y, w, h;
         public string use, role, breed;   // a table's "inn" or "smithy"; a villager's role (what they do); a dog's breed
+        public string load;               // a wagon's: hay, sacks, crates, barrels, none
         public string model;              // older files: a villager's model by name (now the village kit picks it by role)
     }
 

@@ -30,12 +30,25 @@ namespace Wayfarer.View
     /// a ColorAtlas (like the terrain), so thousands of them cost a few draw calls. Flat-shaded on purpose.
     public static class PropMesher
     {
+        /// The fence tiles a fence tile may run its rails to (only "forward" ones: each run is drawn once):
+        /// the next tile east or south, a diagonal, and the two-tile jumps over a region border's step.
+        public static readonly Vector2Int[] FenceLinks =
+        {
+            new(1, 0), new(0, 1), new(1, 1), new(-1, 1),
+            new(2, 0), new(0, 2), new(2, 1), new(1, 2), new(-1, 2), new(-2, 1), new(2, 2), new(-2, 2),
+        };
+
+        /// A fence's Links: Woodpile — a woodpile over a square of four fence tiles (its Position the
+        /// square's middle); NoPost — the tile's rails without its post (it is under the woodpile).
+        /// ShortEnd << i: run i ends at a woodpile's side, not at the tile under it.
+        public const int Woodpile = 1 << 30, NoPost = 1 << 29, ShortEnd = 1 << 12;
+
         public readonly struct Placement
         {
             public readonly PropKind Kind;
             public readonly Vector3 Position;
             public readonly int Seed;
-            /// Per kind: Fence — bit 0 a fence to the east (+x), bit 1 to the south (-z);
+            /// Per kind: Fence — bit i: a rail run to the fence tile at FenceLinks[i] (tile offsets, y down);
             /// Rock — how many of the 8 neighbours are rock too (bigger boulders inside a mass);
             /// StoneWall — bit 0 a ruin, the rest how many courses still stand.
             public readonly int Links;
@@ -282,19 +295,33 @@ namespace Wayfarer.View
                     }
                     break;
                 }
+                case PropKind.Fence when p.Links == Woodpile:
+                    WoodpileAt(b, at, palette, rng, rot);
+                    break;
                 case PropKind.Fence:
                 {
                     var wood = Shade(palette.FenceWood);
-                    b.Box(at + Vector3.up * 0.32f, new Vector3(0.1f, 0.64f, 0.1f), Quaternion.Euler(0f, R() * 20f - 10f, 0f), wood);
-                    var dirs = new List<Vector3>();
-                    if ((p.Links & 1) != 0) dirs.Add(Vector3.right);
-                    if ((p.Links & 2) != 0) dirs.Add(Vector3.back);
-                    foreach (var d in dirs)
+                    if ((p.Links & NoPost) == 0)
+                        b.Box(at + Vector3.up * 0.32f, new Vector3(0.1f, 0.64f, 0.1f), Quaternion.Euler(0f, R() * 20f - 10f, 0f), wood);
+                    for (int i = 0; i < FenceLinks.Length; i++)
                     {
+                        if ((p.Links & (1 << i)) == 0) continue;
+                        var d = new Vector3(FenceLinks[i].x, 0f, -FenceLinks[i].y);   // tile y runs to -z
                         var look = Quaternion.LookRotation(d);
+                        var dn = d.normalized;
+                        // a woodpile at either end: the run stops at its side, on a post of its own
+                        float s0 = (p.Links & NoPost) != 0 ? 0.62f : 0f, s1 = (p.Links & (ShortEnd << i)) != 0 ? 0.62f : 0f;
+                        var from = at + dn * s0;
+                        var span = d - dn * (s0 + s1);
+                        float len = span.magnitude;
+                        if (len < 0.1f) continue;
                         foreach (float y in new[] { 0.24f, 0.48f })
-                            b.Box(at + d * 0.5f + Vector3.up * (y + (R() - 0.5f) * 0.04f), new Vector3(0.05f, 0.07f, 1.02f), look,
+                            b.Box(from + span * 0.5f + Vector3.up * (y + (R() - 0.5f) * 0.04f), new Vector3(0.05f, 0.07f, len + 0.02f), look,
                                   Quantize(wood, 0.05f));
+                        if (s0 > 0f) b.Box(from + Vector3.up * 0.32f, new Vector3(0.1f, 0.64f, 0.1f), Quaternion.Euler(0f, R() * 20f - 10f, 0f), wood);
+                        if (s1 > 0f) b.Box(from + span + Vector3.up * 0.32f, new Vector3(0.1f, 0.64f, 0.1f), Quaternion.Euler(0f, R() * 20f - 10f, 0f), wood);
+                        if (len > 1.6f)   // a long span gets a post of its own in the middle
+                            b.Box(from + span * 0.5f + Vector3.up * 0.32f, new Vector3(0.09f, 0.64f, 0.09f), Quaternion.Euler(0f, R() * 20f - 10f, 0f), wood);
                     }
                     break;
                 }
@@ -325,6 +352,41 @@ namespace Wayfarer.View
 
         /// A ruined piece of wall: as many courses as still stand (Links >> 1), the top one often
         /// missing a block, stones shifted and tilted, a fallen block and rubble at the foot, moss.
+        /// A woodpile over a square of two by two tiles: split logs stacked in courses, four, three,
+        /// two, along one side or the other, their cut ends pale.
+        static void WoodpileAt(Builder b, Vector3 at, PropPalette palette, System.Random rng, Quaternion rot)
+        {
+            float R() => (float)rng.NextDouble();
+            bool alongX = rng.Next(2) == 0;
+            var along = alongX ? Vector3.right : Vector3.forward;
+            var across = alongX ? Vector3.forward : Vector3.right;
+            var lie = Quaternion.FromToRotation(Vector3.up, along);
+            const float r = 0.13f;
+            const int sides = 6;
+            int[] courses = { 5, 4, 3, 2 };
+            for (int c = 0; c < courses.Length; c++)
+                for (int i = 0; i < courses[c]; i++)
+                {
+                    float off = (i - (courses[c] - 1) / 2f) * r * 2.05f;
+                    float len = 1.55f + 0.25f * R();
+                    var mid = at + across * off + Vector3.up * (r + c * r * 1.75f) + along * (R() - 0.5f) * 0.12f;
+                    var start = mid - along * len / 2f;
+                    var bark = Quantize(palette.FenceWood * (0.62f + 0.12f * R()), 0.04f);
+                    float rr = r * (0.88f + 0.2f * R());
+                    b.Prism(start, lie, sides, rr, rr, len, bark);
+                    // the cut ends
+                    var cutColour = Quantize(new Color(0.78f, 0.64f, 0.44f) * (0.9f + 0.1f * R()), 0.04f);
+                    foreach (var (centre, outward) in new[] { (start, -along), (start + along * len, along) })
+                        for (int k = 0; k < sides; k++)
+                        {
+                            float a0 = k * Mathf.PI * 2f / sides, a1 = (k + 1) * Mathf.PI * 2f / sides;
+                            var d0 = lie * new Vector3(Mathf.Cos(a0), 0f, Mathf.Sin(a0)) * rr;
+                            var d1 = lie * new Vector3(Mathf.Cos(a1), 0f, Mathf.Sin(a1)) * rr;
+                            b.Tri(centre, centre + d0, centre + d1, centre - outward, cutColour);
+                        }
+                }
+        }
+
         static void Ruin(Builder b, Placement p, PropPalette palette, System.Random rng, Quaternion rot)
         {
             float R() => (float)rng.NextDouble();
@@ -942,6 +1004,55 @@ namespace Wayfarer.View
         /// A find-spot's own model, standing on y = 0 at real size (a tile is about a metre), or null
         /// when it has none yet (the crate stands in). A scarecrow stands in its kitchen garden: rows
         /// of dug earth with cabbages and carrot tops round it.
+        /// Fruit on a tree: a small lumpy ball at each point, its shade a little different.
+        public static Mesh BuildFruit(List<Vector3> at, Color color, int seed, ColorAtlas atlas)
+        {
+            var b = new Builder(atlas);
+            var rng = new System.Random(seed);
+            foreach (var p in at)
+            {
+                float r = 0.07f + 0.02f * (float)rng.NextDouble();
+                b.Blob(p, new Vector3(r, r * 0.95f, r), Quantize(color * (0.85f + 0.25f * (float)rng.NextDouble()), 0.04f), rng, 0.1f);
+            }
+            return b.ToMesh();
+        }
+
+        /// A wagon's load of hay over a bed `width` x `length` (x across, z along), heaped higher in the
+        /// middle, loose and lumpy, from y 0 (the bed) up.
+        public static Mesh BuildHayLoad(float width, float length, int seed, ColorAtlas atlas)
+        {
+            var b = new Builder(atlas);
+            var rng = new System.Random(seed);
+            float R() => (float)rng.NextDouble();
+            // the haystack's hay (the same colour, a little lighter on top): forkfuls in layers,
+            // flat and smaller up the heap, and loose wisps lying over it
+            float tall = 0.55f * Mathf.Clamp(width, 0.6f, 1.6f);
+            for (int layer = 0; layer < 3; layer++)
+            {
+                float shrink = 1f - layer * 0.22f;
+                int n = Mathf.Max(3, Mathf.RoundToInt(length * shrink / 0.35f));
+                for (int i = 0; i < n; i++)
+                    for (int side = -1; side <= 1; side++)
+                    {
+                        if (layer == 2 && side != 0) continue;
+                        float z = ((i + 0.5f) / n - 0.5f) * length * shrink + (R() - 0.5f) * 0.12f;
+                        float x = side * width * 0.3f * shrink + (R() - 0.5f) * 0.08f;
+                        float y = tall * (0.12f + layer * 0.3f);
+                        var hay = Quantize(Hay * (0.78f + 0.08f * layer + 0.08f * R()), 0.03f);
+                        b.Blob(new Vector3(x, y, z), new Vector3(width * 0.27f * shrink, tall * 0.2f, length * shrink / n * 0.85f), hay, rng, 0.3f);
+                    }
+            }
+            for (int k = 0; k < 14; k++)   // wisps: thin flat strands, every way, sticking out
+            {
+                float a = R() * Mathf.PI;
+                var dir = new Vector3(Mathf.Cos(a) * 0.5f, 0f, Mathf.Sin(a));
+                var at = new Vector3((R() - 0.5f) * width * 0.8f, tall * (0.35f + 0.5f * R()), (R() - 0.5f) * length * 0.85f);
+                b.Box(at, new Vector3(0.1f, 0.02f, 0.35f + 0.25f * R()), Quaternion.LookRotation(dir) * Quaternion.Euler(R() * 30f - 15f, 0f, 0f),
+                      Quantize(Hay * (0.9f + 0.1f * R()), 0.03f));
+            }
+            return b.ToMesh();
+        }
+
         public static Mesh BuildSpot(string name, int seed, ColorAtlas atlas, bool garden = true)
         {
             if (name != "scarecrow") return null;

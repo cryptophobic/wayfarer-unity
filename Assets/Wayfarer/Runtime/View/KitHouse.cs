@@ -269,15 +269,16 @@ namespace Wayfarer.View
                     Add("Wall_Arch", x, 0f, hz, 0f);
                     var pair = new Vector3(0.94f, 1.38f, 1f);
                     list.Add(new Piece("Door_8_Flat", new Vector3(x - 1f, 0f, hz), 0f, scale: pair, hinge: -1));
-                    list.Add(new Piece("Door_8_Flat", new Vector3(x + 1f, 0f, hz), 40f + R() * 50f, scale: pair, hinge: 1));
+                    list.Add(new Piece("Door_8_Flat", new Vector3(x + 1f, 0f, hz), -(40f + R() * 50f), scale: pair, hinge: 1));
                 }
                 else              // two arches, a wide leaf in each, hinged at the outer posts
                 {
                     Add("Wall_Arch", x, 0f, hz, 0f);
                     var wide = new Vector3(1.87f, 1.38f, 1f);
                     bool left = i == l / 2 - 1;
+                    // the wide leaf swings in (opened out, it would cut through the low eaves)
                     list.Add(new Piece("Door_8_Flat", new Vector3(left ? x - 1f : x + 1f, 0f, hz),
-                                       left ? 0f : 30f + R() * 40f, scale: wide, hinge: left ? -1 : 1));
+                                       left ? 0f : -(30f + R() * 40f), scale: wide, hinge: left ? -1 : 1));
                 }
             }
             // the back: a window in a house, plain otherwise

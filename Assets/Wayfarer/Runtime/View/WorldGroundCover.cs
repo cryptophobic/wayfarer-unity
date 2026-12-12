@@ -83,6 +83,36 @@ namespace Wayfarer.View
                     }
             }
 
+            // every field (a patch of field tiles) sown with one crop or left fallow, its rows along
+            // its longer side
+            var plot = new Dictionary<int, (int crop, bool alongX)>();
+            if (field >= 0)
+                for (int y0 = 0; y0 < w.Height; y0++)
+                for (int x0 = 0; x0 < w.Width; x0++)
+                {
+                    int t0 = w.Index(x0, y0);
+                    if (w.Tiles[t0] != field || plot.ContainsKey(t0)) continue;
+                    var tiles = new List<int> { t0 };
+                    plot[t0] = default;
+                    int minX = x0, maxX = x0, minY = y0, maxY = y0;
+                    for (int i = 0; i < tiles.Count; i++)
+                    {
+                        int tx = tiles[i] % w.Width, ty = tiles[i] / w.Width;
+                        minX = Mathf.Min(minX, tx); maxX = Mathf.Max(maxX, tx); minY = Mathf.Min(minY, ty); maxY = Mathf.Max(maxY, ty);
+                        foreach (var (nx, ny) in new[] { (tx - 1, ty), (tx + 1, ty), (tx, ty - 1), (tx, ty + 1) })
+                        {
+                            if (!w.InBounds(nx, ny)) continue;
+                            int n = w.Index(nx, ny);
+                            if (w.Tiles[n] != field || plot.ContainsKey(n)) continue;
+                            plot[n] = default;
+                            tiles.Add(n);
+                        }
+                    }
+                    float h = Hash01(minX * 7 + w.Seed, minY * 3 + 1);
+                    var sown = (h < 0.45f ? 3 : h < 0.85f ? 4 : -1, maxX - minX >= maxY - minY);   // wheat, barley, fallow
+                    foreach (var t in tiles) plot[t] = sown;
+                }
+
             float size = coverSize;
             for (int y = 0; y < w.Height; y++)
             for (int x = 0; x < w.Width; x++)
@@ -93,10 +123,7 @@ namespace Wayfarer.View
                 float R() => (float)rng.NextDouble();
                 if (m == field && field >= 0)
                 {
-                    // strips of a few tiles, each sown with its own crop (or left fallow), rows along x
-                    int strip = y / 5;
-                    float h = Hash01(strip * 7 + x / 23, strip * 3 + 1);
-                    int crop = h < 0.45f ? 3 : h < 0.8f ? 4 : -1;   // wheat, barley, fallow
+                    var (crop, alongX) = plot[t];
                     if (crop < 0)   // fallow: grazed grass and weeds, the soil barely showing
                     {
                         int weeds = Mathf.FloorToInt(grassPerTile * 1.3f + R());
@@ -110,8 +137,9 @@ namespace Wayfarer.View
                         for (int i = 0; i < 5; i++)
                         {
                             if (R() < 0.06f) continue;
-                            Put(crop == 3 ? dryGrass : tallGrass, x + (i + 0.5f + (R() - 0.5f) * 0.8f) / 5f,
-                                y + (row + 0.5f) / 3f + (R() - 0.5f) * 0.12f, (0.5f + 0.2f * R()) * grow * size, rng, crop);
+                            float along = (i + 0.5f + (R() - 0.5f) * 0.8f) / 5f, across = (row + 0.5f) / 3f + (R() - 0.5f) * 0.12f;
+                            Put(crop == 3 ? dryGrass : tallGrass, x + (alongX ? along : across), y + (alongX ? across : along),
+                                (0.5f + 0.2f * R()) * grow * size, rng, crop);
                         }
                     continue;
                 }

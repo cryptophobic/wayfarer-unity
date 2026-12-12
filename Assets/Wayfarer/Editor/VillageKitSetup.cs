@@ -44,6 +44,7 @@ namespace Wayfarer.Editor
             if (kit.things.Count == 0) kit.things = Things.Select(t => new VillageKit.Thing
             {
                 kind = t.kind, use = t.use, model = t.model, onTop = t.onTop, onTopRoll = t.roll, onWall = t.wall,
+                flock = t.kind == "chicken coop" ? "Hen,Rooster" : "", flockCount = t.kind == "chicken coop" ? 6 : 0,
             }).ToList();
             if (kit.folk.Count == 0) kit.folk = Folk.Select(f => new VillageKit.Folk { role = f.role, person = f.person }).ToList();
             if (kit.spots.Count == 0) kit.spots = Spots.Select(s => new VillageKit.Spot { spot = s.spot, model = s.model, flock = s.flock, flockCount = s.count }).ToList();
@@ -64,7 +65,7 @@ namespace Wayfarer.Editor
             ("table", "", "Table_Large", "", 0f, 0f), ("table", "inn", "Table_Large", "Mug", 0f, 0f),
             ("table", "smithy", "Table_Large", "Pickaxe_Bronze", 90f, 0f),
             ("wagon", "", "Prop_Wagon", "", 0f, 0f), ("cauldron", "", "Cauldron", "", 0f, 0f),
-            ("lantern", "", "Lantern_Wall", "", 0f, 2.1f),
+            ("lantern", "", "Lantern_Wall", "", 0f, 2.1f), ("chicken coop", "", "ChickenCoop", "", 0f, 0f),
         };
 
         // single buildings (Poly Pizza, Quaternius): the chicken coop
@@ -75,7 +76,7 @@ namespace Wayfarer.Editor
         // find-spots (the world's spots, by name) that get a piece of their own instead of the crate
         static readonly (string spot, string model, string flock, int count)[] Spots =
         {
-            ("chicken_coop", "ChickenCoop", "Hen,Rooster", 6),
+            ("chicken_coop", "", "", 0),   // the coop itself is a thing of the world file
             ("garden", "FarmCrate_Carrot", "", 0),
         };
 
