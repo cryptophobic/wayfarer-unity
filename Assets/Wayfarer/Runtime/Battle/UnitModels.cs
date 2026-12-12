@@ -100,6 +100,12 @@ namespace Wayfarer.Battle
         [Tooltip("Деревья, кусты и камни моделями (вместо нарисованных кодом); пусто — как раньше")]
         public View.NatureKit nature;
 
+        [Tooltip("Вещи для деревни (Fantasy Props MegaKit): бочки, ящики, прилавки, флаги, фонари; ищутся по имени")]
+        public List<GameObject> village = new();
+
+        /// A village thing by its model's name; null if there is none.
+        public GameObject Village(string name) => village.Find(g => g != null && g.name == name);
+
         public Entry For(string kind) => entries.Find(e => e.kind == kind && e.model != null);
 
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");

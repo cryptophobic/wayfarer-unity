@@ -87,9 +87,10 @@ namespace Wayfarer.View
         [Range(0.2f, 6f)] [SerializeField] float blendSeconds = 2f;
         // renamed from "moods" so retuned defaults reach the scene (Unity keeps a field's old values)
         [SerializeField] List<Mood> moodList = DefaultMoods();
-        [SerializeField] List<BiomeMood> biomes = new()
+        // renamed from "biomes" so the village's feast night reaches the scene (Unity keeps a field's old values)
+        [SerializeField] List<BiomeMood> biomeMoods = new()
         {
-            new() { biome = "village", mood = "Сонячне село" },
+            new() { biome = "village", mood = "Святкова ніч" },
             new() { biome = "meadow", mood = "Ясний день" },
             new() { biome = "lake", mood = "Ясний день" },
             new() { biome = "forest", mood = "Лісова тінь" },
@@ -151,6 +152,15 @@ namespace Wayfarer.View
                 ambientSky = new Color(0.5f, 0.54f, 0.64f), ambientEquator = new Color(0.42f, 0.44f, 0.48f), ambientGround = new Color(0.22f, 0.22f, 0.24f),
                 fog = new Color(0.46f, 0.5f, 0.58f), fogDistance = 0.55f,
             },
+            new Mood   // the village on the feast night: moonlight and blue dusk, warm lanterns
+            {
+                name = "Святкова ніч", saturation = -18f, contrast = 18f, exposure = -0.55f, temperature = -18f,
+                shadows = new Color(0.36f, 0.42f, 0.62f), highlights = new Color(0.6f, 0.52f, 0.42f), vignette = 0.4f,
+                filter = new Color(0.82f, 0.88f, 1f),
+                sun = new Color(0.62f, 0.72f, 1f), sunIntensity = 0.45f, sunHeight = 52f, shadowStrength = 0.6f,
+                ambientSky = new Color(0.2f, 0.26f, 0.42f), ambientEquator = new Color(0.16f, 0.2f, 0.3f), ambientGround = new Color(0.08f, 0.09f, 0.12f),
+                fog = new Color(0.12f, 0.16f, 0.27f), fogDistance = 0.8f,
+            },
             new Mood   // the tower: late gold, long shadows, the end of the road
             {
                 name = "Надвечір'я", saturation = -8f, contrast = 20f, exposure = -0.1f, temperature = 24f,
@@ -191,12 +201,23 @@ namespace Wayfarer.View
 
         Mood Pick()
         {
-            string name = !string.IsNullOrEmpty(showOnly) ? showOnly : biomes.Find(x => x.biome == biome)?.mood;
+            string name = !string.IsNullOrEmpty(showOnly) ? showOnly : biomeMoods.Find(x => x.biome == biome)?.mood;
             return moodList.Find(m => m.name == name) ?? moodList.Find(m => m.name == "Ясний день") ?? (moodList.Count > 0 ? moodList[0] : new Mood());
         }
 
+        /// Moods added to the code after the scene was saved: the scene's list gets them (by name),
+        /// the ones already there stay as tuned.
+        void AddNewMoods()
+        {
+            foreach (var m in DefaultMoods())
+                if (!moodList.Exists(x => x.name == m.name)) moodList.Add(m);
+        }
+
+        void OnValidate() => AddNewMoods();
+
         void OnEnable()
         {
+            AddNewMoods();
             profile = ScriptableObject.CreateInstance<VolumeProfile>();
             profile.name = "Mood";
             color = profile.Add<ColorAdjustments>(true);

@@ -104,9 +104,10 @@ namespace Wayfarer.Battle
         }
 
         // ---------- colours ----------
-        // The props kit paints its metal and wood by the colours of the corners ("_Vertex" materials:
-        // a grey trim texture times the corner colour, in the author's own shader). Plain Lit ignores
-        // those, so each colour becomes a part of its own with a tinted copy of the material.
+        // The props kit paints its metal, wood and cloth by the colours of the corners ("_Vertex" and
+        // banner materials: a grey trim texture times the corner colour, in the author's own shader).
+        // Plain Lit ignores those, so each colour becomes a part of its own with a tinted copy of the
+        // material (white corners leave a part as it is).
 
         sealed class Split
         {
@@ -119,7 +120,7 @@ namespace Wayfarer.Battle
         static readonly Dictionary<(Material, Color32), Material> tinted = new();
         static readonly int BaseColorId = Shader.PropertyToID("_BaseColor");
 
-        static void Tint(GameObject item)
+        public static void Tint(GameObject item)
         {
             foreach (var mf in item.GetComponentsInChildren<MeshFilter>(true))
             {
@@ -127,9 +128,10 @@ namespace Wayfarer.Battle
                 var src = mf.sharedMesh;
                 if (r == null || src == null) continue;
                 var mats = r.sharedMaterials;
-                if (!Array.Exists(mats, m => m != null && m.name.Contains("_Vertex"))) continue;
-                if (!src.isReadable) { Debug.LogWarning($"[Wayfarer] {src.name}: not readable, its colours stay grey"); continue; }
-                if (!splits.TryGetValue(src, out var split) || split.mesh == null) splits[src] = split = SplitByColour(src, mats);
+                if (!src.isReadable) continue;
+                if (!splits.ContainsKey(src) && !Coloured(src)) { splits[src] = null; continue; }
+                if (splits.TryGetValue(src, out var none) && none == null) continue;   // known to have none
+                if (!splits.TryGetValue(src, out var split) || split == null || split.mesh == null) splits[src] = split = SplitByColour(src, mats);
                 mf.sharedMesh = split.mesh;
                 var list = new Material[split.source.Length];
                 for (int i = 0; i < list.Length; i++)
@@ -141,6 +143,13 @@ namespace Wayfarer.Battle
             }
         }
 
+        /// Any corner not white?
+        static bool Coloured(Mesh m)
+        {
+            foreach (var c in m.colors32) if (c.r < 250 || c.g < 250 || c.b < 250) return true;
+            return false;
+        }
+
         static Split SplitByColour(Mesh src, Material[] mats)
         {
             var colours = src.colors32;
@@ -150,7 +159,7 @@ namespace Wayfarer.Battle
             for (int s = 0; s < src.subMeshCount; s++)
             {
                 var tris = src.GetTriangles(s);
-                bool byColour = s < mats.Length && mats[s] != null && mats[s].name.Contains("_Vertex") && colours.Length == src.vertexCount;
+                bool byColour = s < mats.Length && mats[s] != null && colours.Length == src.vertexCount;
                 if (!byColour)
                 {
                     source.Add(s); tint.Add(Color.clear); parts.Add(new List<int>(tris));
@@ -162,10 +171,11 @@ namespace Wayfarer.Battle
                 {
                     var c = colours[tris[i]];
                     c.a = 255;
+                    if (c.r >= 250 && c.g >= 250 && c.b >= 250) c = new Color32(255, 255, 255, 0);   // white: as it is
                     if (!groups.TryGetValue(c, out var g)) { groups[c] = g = new List<int>(); order.Add(c); }
                     g.Add(tris[i]); g.Add(tris[i + 1]); g.Add(tris[i + 2]);
                 }
-                foreach (var c in order) { source.Add(s); tint.Add(c); parts.Add(groups[c]); }
+                foreach (var c in order) { source.Add(s); tint.Add(c.a == 0 ? Color.clear : (Color)c); parts.Add(groups[c]); }
             }
             var mesh = UnityEngine.Object.Instantiate(src);
             mesh.name = src.name + " (tinted)";
