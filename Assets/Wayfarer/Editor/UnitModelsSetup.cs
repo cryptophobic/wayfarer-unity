@@ -183,6 +183,14 @@ namespace Wayfarer.Editor
             ("treasure hunter", new[] { ("Pickaxe_Bronze", HeldHand.Right, 0.8f) }),
         };
 
+        // the village's things (WorldView's festival): by these names the world finds them
+        static readonly string[] VillageThings =
+        {
+            "Barrel", "Barrel_Apples", "Crate_Wooden", "FarmCrate_Apple", "FarmCrate_Carrot", "Bucket_Wooden_1", "Pot_1",
+            "Bench", "Table_Large", "Mug", "Stall_Empty", "Stall_Cart_Empty", "Banner_1", "Banner_2", "Lantern_Wall",
+            "CandleStick_Stand", "Cauldron",
+        };
+
         static Held[] HeldOf(string kind)
         {
             int i = System.Array.FindIndex(Arms, a => a.kind == kind);
@@ -231,7 +239,9 @@ namespace Wayfarer.Editor
 
         const string Animals = QuaterniusImport.Folder + "UltimateAnimatedAnimals/";
 
-        // animal kinds: model, size on the board, a natural coat (by material name)
+        // animal kinds: model, size on the board, a natural coat (by material name).
+        // A model with a folder ("FarmAnimals/Pig") lies elsewhere under Quaternius: the farm pack, its FBX
+        // re-exported from the pack's .blend with every clip (the pack's own FBX have only Idle and Jump).
         // (lengths are in battle cells next to the KayKit heroes; the world map scales them down with its people)
         static readonly (string kind, string model, float length, UnitModels.Tint[] coat)[] Beasts =
         {
@@ -303,24 +313,27 @@ namespace Wayfarer.Editor
                 new UnitModels.Tint("Main_Light", new Color(0.96f, 0.92f, 0.85f)),
                 new UnitModels.Tint("Black", new Color(0.13f, 0.11f, 0.1f)),
             }),
+            ("pig", "FarmAnimals/Pig", 1.0f, new UnitModels.Tint[0]),       // their own colours
+            ("sheep", "FarmAnimals/Sheep", 1.0f, new UnitModels.Tint[0]),
         };
 
         /// Which clip of a four-legged animal plays each UnitAnims state: every blow is its attack,
         /// sitting and listening is idling with the head low, a guard is just standing alert.
-        /// Names differ a little across the pack: '|' separates the candidates, the first found wins.
+        /// Names differ a little across the packs: '|' separates the candidates, the first found wins
+        /// (the farm pack has only Idle, Walk, Run, Jump and Death: the rest falls back to those).
         static string AnimalClip(string state) => state switch
         {
             UnitAnims.Idle => "Idle",
             UnitAnims.Walk => "Walk",
-            UnitAnims.Run => "Gallop|Walk",
-            UnitAnims.Guarding or UnitAnims.Block or UnitAnims.StandUp or UnitAnims.Cheer => "Idle_2",
-            UnitAnims.Sitting or UnitAnims.SitDown => "Idle_2_HeadLow|Idle_Headlow",
+            UnitAnims.Run => "Gallop|Run|Walk",
+            UnitAnims.Guarding or UnitAnims.Block or UnitAnims.StandUp or UnitAnims.Cheer => "Idle_2|Idle",
+            UnitAnims.Sitting or UnitAnims.SitDown => "Idle_2_HeadLow|Idle_Headlow|Idle",
             UnitAnims.Hit => "Idle_HitReact_Left",
             UnitAnims.BlockHit => "Idle_HitReact_Right|Idle_HitReact_Left",
             UnitAnims.Death => "Death01|Death",
             UnitAnims.Interact => "Eating",
-            UnitAnims.Dodge => "Gallop_Jump",
-            _ => "Attack|Attack_Headbutt",
+            UnitAnims.Dodge => "Gallop_Jump|Jump",
+            _ => "Attack|Attack_Headbutt|Jump",
         };
 
         [MenuItem("Wayfarer/Build Unit Models")]
@@ -357,11 +370,11 @@ namespace Wayfarer.Editor
             }
             foreach (var (kind, model, length, coat) in Beasts)
             {
-                var path = Animals + model + ".fbx";
+                var path = (model.Contains('/') ? QuaterniusImport.Folder : Animals) + model + ".fbx";
                 var go = AssetDatabase.LoadAssetAtPath<GameObject>(path);
                 if (go == null) { Debug.LogWarning($"[Wayfarer] {path} not found; {kind} stays a primitive"); continue; }
                 if (!controllers.TryGetValue(model, out var controller))
-                    controllers[model] = controller = BuildController(model, path, AnimalClip);
+                    controllers[model] = controller = BuildController(Path.GetFileName(model), path, AnimalClip);
                 var entry = asset.entries.Find(e => e.kind == kind);
                 if (entry == null) asset.entries.Add(entry = new UnitModels.Entry { kind = kind });
                 entry.model = go;
@@ -407,6 +420,12 @@ namespace Wayfarer.Editor
             }
 
             asset.nature = BuildNature();
+            foreach (var name in VillageThings)   // added when missing; the rest of the list is left alone
+            {
+                var go = AssetDatabase.LoadAssetAtPath<GameObject>(QuaterniusImport.Props + "FBX/" + name + ".fbx");
+                if (go == null) Debug.LogWarning($"[Wayfarer] {name} not found in the props kit");
+                else if (!asset.village.Contains(go)) asset.village.Add(go);
+            }
             EditorUtility.SetDirty(asset);
             AssetDatabase.SaveAssets();
             Debug.Log($"[Wayfarer] {AssetPath}: {asset.entries.Count} kinds with models");

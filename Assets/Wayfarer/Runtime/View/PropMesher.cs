@@ -801,39 +801,75 @@ namespace Wayfarer.View
 
         static readonly Color Hay = new(0.62f, 0.54f, 0.36f);
 
-        /// A haystack: a round stack, fat at the shoulder and combed to a rounded top, the hay a
-        /// little greyer and darker in the lower courses, loose wisps at the foot.
+        /// A haystack the way it is stacked in a field: wide and ragged at the foot, then a straight cone
+        /// in rough courses to a point, so the rain runs off; the top course old greyer hay (the cap),
+        /// two pairs of sticks crossed over it to hold it down, the stack pole out of the top, loose
+        /// wisps on the ground round the foot.
         static void Haystack(Builder b, Building h)
         {
             var rng = new System.Random(h.Seed);
             float R() => (float)rng.NextDouble();
             var c = new Vector3((h.Min.x + h.Max.x) / 2f, h.Ground + h.Lift - 0.1f, (h.Min.y + h.Max.y) / 2f);
-            float r = Mathf.Min(h.Max.x - h.Min.x, h.Max.y - h.Min.y) * 0.46f;
-            const int n = 14;
-            // the profile, from the ground up: (radius, height) as parts of r: upright sides, then a
-            // long rounded cone to a point, the way hay is stacked to shed the rain
-            var prof = new[] { (0.9f, 0f), (1.0f, 0.4f), (1.02f, 0.85f), (0.96f, 1.25f), (0.8f, 1.7f), (0.58f, 2.1f), (0.32f, 2.45f), (0.1f, 2.65f), (0f, 2.72f) };
+            float r = Mathf.Min(h.Max.x - h.Min.x, h.Max.y - h.Min.y) * 0.44f;
+            const int n = 12;
+            // the profile, from the ground up: (radius, height) as parts of r; each course juts a little
+            // over the one above it (the step), the sides straight, not bellied
+            var prof = new[]
+            {
+                (1.08f, 0f), (1.14f, 0.12f), (1.04f, 0.32f),            // the trodden, spread foot
+                (1.0f, 0.62f), (0.9f, 0.66f), (0.86f, 0.98f), (0.76f, 1.02f), (0.72f, 1.34f),
+                (0.62f, 1.38f), (0.58f, 1.7f),                          // courses of hay, stepping in
+                (0.5f, 1.74f), (0.3f, 2.1f), (0.12f, 2.34f), (0f, 2.42f), // the cap
+            };
+            const int cap = 10;   // rings from here up are the cap
             var lump = new float[n];
-            for (int i = 0; i < n; i++) lump[i] = 0.94f + 0.12f * R();
+            for (int i = 0; i < n; i++) lump[i] = 0.92f + 0.16f * R();
+            float lean = (R() - 0.5f) * 0.08f;   // a stack never stands quite straight
             Vector3 P(int ring, int i)
             {
                 var (rr, hh) = prof[ring];
                 float a = i * Mathf.PI * 2f / n;
-                float k = rr * r * lump[i % n] * (1f + 0.05f * Mathf.Sin(ring * 2.1f + i * 1.3f));
-                return c + new Vector3(Mathf.Cos(a) * k, hh * r, Mathf.Sin(a) * k);
+                float k = rr * r * (ring == prof.Length - 1 ? 1f : lump[(i + ring) % n]);
+                return c + new Vector3(Mathf.Cos(a) * k + lean * hh * r, hh * r, Mathf.Sin(a) * k);
             }
             var inside = c + Vector3.up * r;
             for (int ring = 0; ring < prof.Length - 1; ring++)
             {
-                // weathered grey-brown low down and outside, fresher toward the top
-                var hay = Quantize(Hay * (0.72f + 0.04f * ring + 0.06f * R()), 0.03f);
+                // weathered grey-brown low down, fresher in the middle; the cap old and grey
+                var hay = ring >= cap ? Quantize(new Color(0.46f, 0.42f, 0.33f) * (0.92f + 0.1f * R()), 0.03f)
+                                      : Quantize(Hay * (0.74f + 0.03f * Mathf.Min(ring, 7) + 0.06f * R()), 0.03f);
                 for (int i = 0; i < n; i++)
                 {
                     if (ring == prof.Length - 2) b.Tri(P(ring, i), P(ring, i + 1), P(ring + 1, 0), inside, hay);
                     else b.Quad(P(ring, i), P(ring, i + 1), P(ring + 1, i + 1), P(ring + 1, i), inside, hay);
                 }
             }
-            b.Prism(c + Vector3.up * r * 2.6f, Quaternion.Euler((R() - 0.5f) * 10f, 0f, (R() - 0.5f) * 10f), 4, 0.035f, 0.025f, r * 0.45f, DarkWood);   // the stack pole
+            var top = P(prof.Length - 1, 0);
+            // two pairs of sticks crossed over the cap, from low on its sides to just past the top
+            float turn = R() * Mathf.PI;
+            for (int pair = 0; pair < 2; pair++)
+                foreach (float side in new[] { -1f, 1f })
+                {
+                    float a = turn + pair * Mathf.PI / 2f;
+                    var outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * side;
+                    var foot = c + outward * (prof[cap].Item1 * r + 0.06f) + Vector3.up * (prof[cap].Item2 * r - 0.05f) + Vector3.right * lean * prof[cap].Item2 * r;
+                    var end = top + Vector3.up * 0.12f - outward * 0.22f;
+                    var dir = end - foot;
+                    b.Prism(foot, Quaternion.FromToRotation(Vector3.up, dir), 4, 0.03f, 0.025f, dir.magnitude, DarkWood);
+                }
+            b.Prism(top - Vector3.up * r * 0.4f, Quaternion.Euler((R() - 0.5f) * 10f, 0f, (R() - 0.5f) * 10f), 4, 0.04f, 0.03f, r * 0.85f, DarkWood);   // the stack pole
+            // loose wisps on the ground round the foot, light and flat
+            int wisps = 5 + rng.Next(4);
+            for (int k = 0; k < wisps; k++)
+            {
+                float a = R() * Mathf.PI * 2f;
+                var outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                var across = new Vector3(-outward.z, 0f, outward.x);
+                var at = c + outward * r * (1.0f + 0.15f * R()) + Vector3.up * 0.13f;
+                float len = r * (0.3f + 0.3f * R()), wide = 0.12f + 0.1f * R();
+                var tip = at + outward * len + across * (R() - 0.5f) * 0.3f - Vector3.up * 0.02f;
+                b.Tri(at - across * wide, at + across * wide, tip, at - Vector3.up, Quantize(Hay * (0.9f + 0.1f * R()), 0.03f));
+            }
         }
 
         /// Kitchen-garden beds, one per tile: a ridge of dug earth along x (or z) with a crop on it:
