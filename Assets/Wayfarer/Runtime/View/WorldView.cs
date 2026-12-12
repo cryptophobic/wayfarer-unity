@@ -1732,7 +1732,18 @@ namespace Wayfarer.View
                 var own = s.Name == "barn" ? null : PropMesher.BuildSpot(s.Name, s.Tile.x * 31 + s.Tile.y, atlas,
                                                                          garden: under is not ("garden" or "field"));
                 var village = barnSpots.Contains(s.Tile) ? VillageKit.Load() : null;
-                if (own != null)
+                var kit = VillageKit.Load();
+                var dress = kit?.SpotFor(s.Name);
+                if (dress != null && !string.IsNullOrEmpty(dress.model) && kit.Get(dress.model) != null)
+                {
+                    // a piece of its own (the coop), square to the map; its flock about it
+                    go.transform.rotation = Quaternion.identity;
+                    var look = Compass("nesw"[(int)(Hash01(s.Tile.x, s.Tile.y) * 4f) % 4].ToString());
+                    var piece = Thing(kit, dress.model, go.transform, go.transform.position, look, 2, 2);
+                    top = Bounds(piece).max.y - go.transform.position.y;
+                    Flock(parent, dress.flock, dress.flockCount, s.Tile, new System.Random(s.Tile.x * 131 + s.Tile.y));
+                }
+                else if (own != null)
                 {
                     go.AddComponent<MeshFilter>().sharedMesh = Own(own);
                     go.AddComponent<MeshRenderer>().sharedMaterial = mat;
@@ -1780,6 +1791,40 @@ namespace Wayfarer.View
                 spotLabels.Add(tmp);
             }
             mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
+        }
+
+        /// `count` beasts on free walkable tiles a few tiles round a spot's cell. `kind`: a beast of
+        /// the unit models, or kit birds "Hen,Rooster" (the first is the many, each other one comes once).
+        void Flock(Transform parent, string kind, int count, Vector2Int cell, System.Random rng)
+        {
+            if (string.IsNullOrEmpty(kind) || count <= 0) return;
+            var w = World;
+            var kit = VillageKit.Load();
+            var birds = kind.Split(',');
+            if (kit != null && kit.Get(birds[0].Trim()) != null)
+            {
+                for (int i = 0, attempt = 0; i < count && attempt < count * 20; attempt++)
+                {
+                    var t = new Vector2Int(cell.x + rng.Next(-3, 5), cell.y + rng.Next(-3, 5));
+                    bool onCell = t.x >= cell.x && t.x < cell.x + 2 && t.y >= cell.y && t.y < cell.y + 2;
+                    if (onCell || !OnFoot(t.x, t.y)) continue;
+                    string name = (i > 0 && i < birds.Length ? birds[i] : birds[0]).Trim();
+                    Bird(parent, kit, name, w.ToWorld(t.x + 0.5f, t.y + 0.5f), false, t.x * 7 + t.y * 131 + i, rng);
+                    i++;
+                }
+                return;
+            }
+            if (people == null) return;
+            var taken = new HashSet<Vector2Int>();
+            for (int i = 0, attempt = 0; i < count && attempt < count * 20; attempt++)
+            {
+                var t = new Vector2Int(cell.x + rng.Next(-3, 5), cell.y + rng.Next(-3, 5));
+                bool onCell = t.x >= cell.x && t.x < cell.x + 2 && t.y >= cell.y && t.y < cell.y + 2;
+                if (onCell || !w.InBounds(t.x, t.y) || !w.IsWalkable(t.x, t.y) || !taken.Add(t)) continue;
+                PlaceAnimal(parent, kind, t.x, t.y, rng,
+                            new Vector2(t.x + 0.25f + 0.5f * (float)rng.NextDouble(), t.y + 0.25f + 0.5f * (float)rng.NextDouble()));
+                i++;
+            }
         }
 
         void LateUpdate()
@@ -1940,7 +1985,7 @@ namespace Wayfarer.View
             foreach (var c in entry.controller.animationClips)
             {
                 var name = c.name.Substring(c.name.LastIndexOf('|') + 1);
-                if (name == want) { clip = c; break; }
+                if (name == want || want == "Eating" && name == "Idle_Eating") { clip = c; break; }
                 if (name == "Idle" && clip == null) clip = c;
             }
             if (clip == null) return;

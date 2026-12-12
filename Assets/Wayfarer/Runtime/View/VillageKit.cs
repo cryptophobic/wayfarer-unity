@@ -32,8 +32,27 @@ namespace Wayfarer.View
             [Tooltip("The person in the unit models who plays it")] public string person;
         }
 
+        [System.Serializable]
+        public class Spot
+        {
+            [Tooltip("The find-spot's name in the world file: chicken_coop, garden...")] public string spot;
+            [Tooltip("The piece standing there instead of the placeholder crate; empty: none")] public string model;
+            [Tooltip("Beasts about it (a unit model's kind: chicken...); empty: none")] public string flock;
+            [Tooltip("How many of them")] public int flockCount;
+        }
+
         [Tooltip("Which kit piece each kind of thing in a village is")] public List<Thing> things = new();
         [Tooltip("Which person plays each role in a village (anyone else: \"villager\")")] public List<Folk> folk = new();
+        [Tooltip("What stands at a find-spot (a coop and its hens); a spot not here keeps the crate")] public List<Spot> spots = new();
+
+        public Spot SpotFor(string name) => spots?.Find(s => s.spot == name);
+
+        [Header("Village pond")]
+        [Tooltip("Birds swimming on the village's pond (kit pieces, comma-separated; drawn in turn)")]
+        public string pondBirds = "MallardDuck,MallardDuck,Duck";
+        [Tooltip("How many swim there")] public int pondCount = 5;
+        [Tooltip("Birds walking about on the pond's shore")] public string shoreBirds = "Goose";
+        [Tooltip("How many walk there")] public int shoreCount = 2;
 
         /// The row for a kind of thing: the one for its use if there is one, else the one for any use.
         public Thing ThingFor(string kind, string use)

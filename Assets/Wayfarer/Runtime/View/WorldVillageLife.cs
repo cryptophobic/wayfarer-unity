@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 using Wayfarer.World;
 
@@ -48,7 +49,7 @@ namespace Wayfarer.View
                         var holder = new GameObject(row.model).transform;
                         holder.SetParent(parent, false);
                         holder.SetPositionAndRotation(wall + Vector3.up * row.onWall, Quaternion.LookRotation(look));
-                        Instantiate(piece, holder, false);
+                        Battle.HeldItems.Tint(Instantiate(piece, holder, false));
                         things++;
                         continue;
                     }
@@ -63,6 +64,7 @@ namespace Wayfarer.View
                 else
                     unknown.Add(p.kind);
             }
+            if (kit != null) Pond(parent, kit);
             Debug.Log($"[Wayfarer] village life: {folk} villagers, {things} things");
             if (unknown.Count > 0)
                 Debug.LogWarning($"[Wayfarer] village: nothing to draw for {string.Join(", ", unknown)} " +
@@ -79,6 +81,7 @@ namespace Wayfarer.View
             holder.SetParent(parent, false);
             holder.position = at;
             var model = Instantiate(prefab, holder, false).transform;
+            Battle.HeldItems.Tint(model.gameObject);   // the props kit's colours are in its corners (carrots, apples)
             // its size as it comes (the holder not turned yet: world axes are its own)
             var size = Bounds(holder).size;
             bool modelLongX = size.x >= size.z;
@@ -104,7 +107,7 @@ namespace Wayfarer.View
             var holder = new GameObject(name).transform;
             holder.SetParent(parent, false);
             holder.SetPositionAndRotation(table.position, Quaternion.LookRotation(look) * Quaternion.Euler(0f, 30f, roll));
-            Instantiate(prefab, holder, false);
+            Battle.HeldItems.Tint(Instantiate(prefab, holder, false));
             float top = Bounds(table).max.y;
             holder.position += Vector3.up * (top - Bounds(holder).min.y);
         }
@@ -126,6 +129,88 @@ namespace Wayfarer.View
             animator.Update(Hash01(seed % 9973, seed / 9973 % 9973) * 2f);   // not everyone breathes in step
             Accessorize(person, entry);
             return person;
+        }
+
+        // ---------- small birds (View/Critter.cs) ----------
+
+        /// May a walking bird be on this tile: walkable, not water nor a doorway.
+        bool OnFoot(int x, int y)
+        {
+            var w = World;
+            if (!w.IsWalkable(x, y)) return false;
+            var m = w.MaterialAt(x, y).Name;
+            return m != "water" && m != "door" && m != "boards";
+        }
+
+        bool OnWater(int x, int y) => World.InBounds(x, y) && World.MaterialAt(x, y).Name == "water";
+
+        Vector2Int TileOf(Vector3 world) => new(Mathf.FloorToInt(world.x), Mathf.FloorToInt(World.Height - world.z));
+
+        /// A kit bird at a point: walking about there, or swimming.
+        void Bird(Transform parent, VillageKit kit, string name, Vector3 at, bool swims, int seed, System.Random rng)
+        {
+            var prefab = kit.Get(name);
+            if (prefab == null) return;
+            var holder = new GameObject($"Bird {name}").transform;
+            holder.SetParent(parent, false);
+            var critter = holder.gameObject.AddComponent<Critter>();
+            critter.swims = swims;
+            critter.speed = swims ? 0.3f : 0.45f;
+            critter.range = swims ? 6f : 2.5f;
+            if (swims)
+            {
+                // sitting in the water, feet under (WorldView.BuildWater: the surface is the bed's height less 0.07)
+                critter.may = p => { var t = TileOf(p); return OnWater(t.x, t.y); };
+                critter.height = p => { var t = TileOf(p); return World.ElevationAt(t.x, t.y) - 0.07f - 0.12f; };   // deep enough to hide the feet
+            }
+            else
+            {
+                critter.may = p => { var t = TileOf(p); return OnFoot(t.x, t.y); };
+                critter.height = GroundAt;
+            }
+            at.y = critter.height(at);
+            holder.SetPositionAndRotation(at, Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f));
+            // the tilt goes on a pivot of its own: the model keeps the turn its file came with
+            var pivot = new GameObject("Pivot").transform;
+            pivot.SetParent(holder, false);
+            Instantiate(prefab, pivot, false);
+            critter.Begin(pivot, seed);
+        }
+
+        /// The village's pond: ducks on it, geese about its shore. Its water is the village's own
+        /// (water tiles in a village region); none: nothing.
+        void Pond(Transform parent, VillageKit kit)
+        {
+            var w = World;
+            var water = new List<Vector2Int>();
+            var shoreTiles = new List<Vector2Int>();
+            for (int y = 0; y < w.Height; y++)
+            for (int x = 0; x < w.Width; x++)
+            {
+                int r = w.RegionAt(x, y);
+                if (r < 0 || r >= w.Regions.Count || w.Regions[r].Biome != "village") continue;
+                if (OnWater(x, y))
+                {
+                    // not right against the bank: room to swim
+                    if (OnWater(x - 1, y) && OnWater(x + 1, y) && OnWater(x, y - 1) && OnWater(x, y + 1)) water.Add(new(x, y));
+                }
+                else if (OnFoot(x, y) && (OnWater(x - 2, y) || OnWater(x + 2, y) || OnWater(x, y - 2) || OnWater(x, y + 2)))
+                    shoreTiles.Add(new(x, y));
+            }
+            var rng = new System.Random(w.Seed * 6151 + 17);
+            void Put(List<Vector2Int> tiles, string names, int count, bool swims)
+            {
+                if (tiles.Count == 0 || string.IsNullOrEmpty(names)) return;
+                var list = names.Split(',');
+                for (int i = 0; i < count; i++)
+                {
+                    var t = tiles[rng.Next(tiles.Count)];
+                    var at = w.ToWorld(t.x + 0.2f + 0.6f * (float)rng.NextDouble(), t.y + 0.2f + 0.6f * (float)rng.NextDouble());
+                    Bird(parent, kit, list[i % list.Length].Trim(), at, swims, t.x * 31 + t.y * 17 + i, rng);
+                }
+            }
+            Put(water, kit.pondBirds, kit.pondCount, true);
+            Put(shoreTiles, kit.shoreBirds, kit.shoreCount, false);
         }
 
         static Bounds Bounds(Transform t)

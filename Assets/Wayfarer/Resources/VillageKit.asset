@@ -13,6 +13,11 @@ MonoBehaviour:
   m_Name: VillageKit
   m_EditorClassIdentifier: Wayfarer.Runtime::Wayfarer.View.VillageKit
   pieces:
+  - {fileID: 919132149155446097, guid: f0b2332002f225b49a53d50aa54cf09f, type: 3}
+  - {fileID: 919132149155446097, guid: 30a08eb5fd6d2d94bba6126f86d663d0, type: 3}
+  - {fileID: 919132149155446097, guid: ec5bb7302ee6d3e4985c332d79e26e53, type: 3}
+  - {fileID: 919132149155446097, guid: 3916f5df810be404eb6927abc5c3edc9, type: 3}
+  - {fileID: 919132149155446097, guid: 5248ae272efbda646955241d50023e72, type: 3}
   - {fileID: 919132149155446097, guid: 8e8819112b6a9c64ca0cdf2a9b6c8ee7, type: 3}
   - {fileID: 919132149155446097, guid: 7d4450caf0a84104fadae26bdf581801, type: 3}
   - {fileID: 919132149155446097, guid: 665eb7d4c28d59849816da36eb4c348c, type: 3}
@@ -84,6 +89,7 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 489a85e06d238504093e9b0e5a275224, type: 3}
   - {fileID: 919132149155446097, guid: 7b14173a6c4fe2a44b8b9ea8339c7ae1, type: 3}
   - {fileID: 919132149155446097, guid: 7cb65d0f2394f1049b9ed67f5a5509e1, type: 3}
+  - {fileID: 919132149155446097, guid: 1036dc837667ccc418492e6a74bb1d1c, type: 3}
   things:
   - kind: bench
     use: 
@@ -196,3 +202,16 @@ MonoBehaviour:
     person: new villager
   - role: housewife
     person: new villager f
+  spots:
+  - spot: chicken_coop
+    model: ChickenCoop
+    flock: Hen,Rooster
+    flockCount: 6
+  - spot: garden
+    model: FarmCrate_Carrot
+    flock: 
+    flockCount: 0
+  pondBirds: MallardDuck,MallardDuck,Duck
+  pondCount: 5
+  shoreBirds: Goose
+  shoreCount: 2

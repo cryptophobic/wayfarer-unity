@@ -24,7 +24,7 @@ namespace Wayfarer.Editor
         public static void Build()
         {
             // the village's walls and roofs, and the Fantasy Props' barrels, benches and buckets for its yards
-            var pieces = AssetDatabase.FindAssets("t:Model", new[] { QuaterniusImport.Village.TrimEnd('/'), QuaterniusImport.Props.TrimEnd('/') })
+            var pieces = AssetDatabase.FindAssets("t:Model", new[] { QuaterniusImport.Village.TrimEnd('/'), QuaterniusImport.Props.TrimEnd('/'), Buildings, Birds })
                                       .Select(AssetDatabase.GUIDToAssetPath)
                                       .OrderBy(p => p)
                                       .Select(AssetDatabase.LoadAssetAtPath<GameObject>)
@@ -39,12 +39,14 @@ namespace Wayfarer.Editor
             // the tables are filled only when empty: after that they are the Inspector's
             kit.things ??= new();
             kit.folk ??= new();
-            bool tables = kit.things.Count == 0 || kit.folk.Count == 0;
+            kit.spots ??= new();
+            bool tables = kit.things.Count == 0 || kit.folk.Count == 0 || kit.spots.Count == 0;
             if (kit.things.Count == 0) kit.things = Things.Select(t => new VillageKit.Thing
             {
                 kind = t.kind, use = t.use, model = t.model, onTop = t.onTop, onTopRoll = t.roll, onWall = t.wall,
             }).ToList();
             if (kit.folk.Count == 0) kit.folk = Folk.Select(f => new VillageKit.Folk { role = f.role, person = f.person }).ToList();
+            if (kit.spots.Count == 0) kit.spots = Spots.Select(s => new VillageKit.Spot { spot = s.spot, model = s.model, flock = s.flock, flockCount = s.count }).ToList();
             if (!tables && kit.pieces != null && kit.pieces.SequenceEqual(pieces)) return;   // nothing new: leave the file alone
             kit.pieces = pieces;
             EditorUtility.SetDirty(kit);
@@ -63,6 +65,18 @@ namespace Wayfarer.Editor
             ("table", "smithy", "Table_Large", "Pickaxe_Bronze", 90f, 0f),
             ("wagon", "", "Prop_Wagon", "", 0f, 0f), ("cauldron", "", "Cauldron", "", 0f, 0f),
             ("lantern", "", "Lantern_Wall", "", 0f, 2.1f),
+        };
+
+        // single buildings (Poly Pizza, Quaternius): the chicken coop
+        const string Buildings = QuaterniusImport.Folder + "PolyPizza/Buildings";
+        // small birds without animations (Poly by Google, CC BY: credited), made alive by View/Critter.cs
+        const string Birds = "Assets/ThirdParty/PolyByGoogle";
+
+        // find-spots (the world's spots, by name) that get a piece of their own instead of the crate
+        static readonly (string spot, string model, string flock, int count)[] Spots =
+        {
+            ("chicken_coop", "ChickenCoop", "Hen,Rooster", 6),
+            ("garden", "FarmCrate_Carrot", "", 0),
         };
 
         static readonly (string role, string person)[] Folk =

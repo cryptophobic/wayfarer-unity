@@ -241,7 +241,8 @@ namespace Wayfarer.Editor
 
         // animal kinds: model, size on the board, a natural coat (by material name).
         // A model with a folder ("FarmAnimals/Pig") lies elsewhere under Quaternius: the farm pack, its FBX
-        // re-exported from the pack's .blend with every clip (the pack's own FBX have only Idle and Jump).
+        // re-exported from the pack's .blend with every clip (the pack's own FBX have only Idle and Jump);
+        // (Small birds are no unit models: Poly by Google pieces in the village kit, View/Critter.cs.)
         // (lengths are in battle cells next to the KayKit heroes; the world map scales them down with its people)
         static readonly (string kind, string model, float length, UnitModels.Tint[] coat)[] Beasts =
         {
@@ -313,14 +314,19 @@ namespace Wayfarer.Editor
                 new UnitModels.Tint("Main_Light", new Color(0.96f, 0.92f, 0.85f)),
                 new UnitModels.Tint("Black", new Color(0.13f, 0.11f, 0.1f)),
             }),
-            ("pig", "FarmAnimals/Pig", 1.0f, new UnitModels.Tint[0]),       // their own colours
+            ("pig", "FarmAnimals/Pig", 1.0f, new[]                    // a farmyard pig, not a toy-pink one
+            {
+                new UnitModels.Tint("Material.003", new Color(0.72f, 0.55f, 0.49f)),   // dusty pink-brown hide
+                new UnitModels.Tint("Material", new Color(0.24f, 0.18f, 0.15f)),       // hooves, eyes
+            }),
             ("sheep", "FarmAnimals/Sheep", 1.0f, new UnitModels.Tint[0]),
         };
 
         /// Which clip of a four-legged animal plays each UnitAnims state: every blow is its attack,
         /// sitting and listening is idling with the head low, a guard is just standing alert.
         /// Names differ a little across the packs: '|' separates the candidates, the first found wins
-        /// (the farm pack has only Idle, Walk, Run, Jump and Death: the rest falls back to those).
+        /// (the farm pack has only Idle, Walk, Run, Jump and Death: the rest falls back to those;
+        /// the chicken bites as Bite_Front).
         static string AnimalClip(string state) => state switch
         {
             UnitAnims.Idle => "Idle",
@@ -328,12 +334,12 @@ namespace Wayfarer.Editor
             UnitAnims.Run => "Gallop|Run|Walk",
             UnitAnims.Guarding or UnitAnims.Block or UnitAnims.StandUp or UnitAnims.Cheer => "Idle_2|Idle",
             UnitAnims.Sitting or UnitAnims.SitDown => "Idle_2_HeadLow|Idle_Headlow|Idle",
-            UnitAnims.Hit => "Idle_HitReact_Left",
-            UnitAnims.BlockHit => "Idle_HitReact_Right|Idle_HitReact_Left",
+            UnitAnims.Hit => "Idle_HitReact_Left|HitRecieve|Idle",
+            UnitAnims.BlockHit => "Idle_HitReact_Right|Idle_HitReact_Left|HitRecieve|Idle",
             UnitAnims.Death => "Death01|Death",
-            UnitAnims.Interact => "Eating",
-            UnitAnims.Dodge => "Gallop_Jump|Jump",
-            _ => "Attack|Attack_Headbutt|Jump",
+            UnitAnims.Interact => "Eating|Idle_Eating|Idle",
+            UnitAnims.Dodge => "Gallop_Jump|Jump|Jump_Start",
+            _ => "Attack|Attack_Headbutt|Headbutt|Bite_Front|Jump|Jump_Start",
         };
 
         [MenuItem("Wayfarer/Build Unit Models")]

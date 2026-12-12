@@ -832,10 +832,13 @@ namespace Wayfarer.View
                 float k = rr * r * (ring == prof.Length - 1 ? 1f : lump[(i + ring) % n]);
                 return c + new Vector3(Mathf.Cos(a) * k + lean * hh * r, hh * r, Mathf.Sin(a) * k);
             }
-            var inside = c + Vector3.up * r;
             for (int ring = 0; ring < prof.Length - 1; ring++)
             {
-                // weathered grey-brown low down, fresher in the middle; the cap old and grey
+                // the faces turn away from the axis at their own height: a course's ledge faces up
+                // (one point for the whole stack turned the ledges below it face down, and the grass
+                // showed through them)
+                float mid = (prof[ring].Item2 + prof[ring + 1].Item2) * 0.5f * r;
+                var inside = c + new Vector3(lean * mid, mid - 0.05f, 0f);
                 var hay = ring >= cap ? Quantize(new Color(0.46f, 0.42f, 0.33f) * (0.92f + 0.1f * R()), 0.03f)
                                       : Quantize(Hay * (0.74f + 0.03f * Mathf.Min(ring, 7) + 0.06f * R()), 0.03f);
                 for (int i = 0; i < n; i++)
@@ -859,15 +862,15 @@ namespace Wayfarer.View
                 }
             b.Prism(top - Vector3.up * r * 0.4f, Quaternion.Euler((R() - 0.5f) * 10f, 0f, (R() - 0.5f) * 10f), 4, 0.04f, 0.03f, r * 0.85f, DarkWood);   // the stack pole
             // loose wisps on the ground round the foot, light and flat
-            int wisps = 5 + rng.Next(4);
+            int wisps = 7 + rng.Next(4);
             for (int k = 0; k < wisps; k++)
             {
                 float a = R() * Mathf.PI * 2f;
                 var outward = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
                 var across = new Vector3(-outward.z, 0f, outward.x);
-                var at = c + outward * r * (1.0f + 0.15f * R()) + Vector3.up * 0.13f;
-                float len = r * (0.3f + 0.3f * R()), wide = 0.12f + 0.1f * R();
-                var tip = at + outward * len + across * (R() - 0.5f) * 0.3f - Vector3.up * 0.02f;
+                var at = c + outward * r * 1.02f + Vector3.up * 0.11f;   // just over the ground, under the foot's hem
+                float len = r * (0.18f + 0.18f * R()), wide = 0.18f + 0.12f * R();
+                var tip = at + outward * len + across * (R() - 0.5f) * 0.2f;
                 b.Tri(at - across * wide, at + across * wide, tip, at - Vector3.up, Quantize(Hay * (0.9f + 0.1f * R()), 0.03f));
             }
         }

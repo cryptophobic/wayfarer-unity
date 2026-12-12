@@ -14,7 +14,7 @@ namespace Wayfarer.Editor
     {
         public const string Folder = "Assets/ThirdParty/Quaternius/";
         static readonly string[] Looping =
-            { "Idle", "Idle_2", "Idle_2_HeadLow", "Idle_Headlow", "Walk", "Gallop", "Eating", "Run", "WalkSlow" };   // (Run, WalkSlow: the farm pack)
+            { "Idle", "Idle_2", "Idle_2_HeadLow", "Idle_Headlow", "Walk", "Gallop", "Eating", "Run", "WalkSlow", "Idle_Eating", "Jump_Loop" };   // (Run, WalkSlow: the farm pack; Idle_Eating: the sheep)
         static readonly string[] HumanPacks = { "UniversalBaseCharacters/Base Characters", "ModularOutfitsFantasy", "UniversalAnimationLibrary" };
 
         public override uint GetVersion() => 10;
