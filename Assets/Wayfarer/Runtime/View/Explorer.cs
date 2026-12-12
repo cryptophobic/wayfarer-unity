@@ -121,7 +121,8 @@ namespace Wayfarer.View
             hero.SetParent(transform, false);
             model.SetParent(hero, false);
             model.localPosition = entry != null ? Vector3.zero : Vector3.up * 0.4f;
-            hero.position = Ground(w.ToWorld(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f));
+            var start = view.StartTile();   // the world file's start, or the place picked in the Inspector
+            hero.position = Ground(w.ToWorld(start.x + 0.5f, start.y + 0.5f));
             BuildBanner();
         }
 

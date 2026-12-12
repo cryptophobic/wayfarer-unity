@@ -43,6 +43,14 @@ namespace Wayfarer.View
                 {
                     if (FruitTree(parent, at, seed)) things++; else unknown.Add(p.kind);
                 }
+                else if (p.kind == "bush" || p.kind == "tree")
+                {
+                    // a bush by a house or in a clump on the grass, a shade tree: the forest's own
+                    var kind = p.kind == "bush" ? PropKind.Bush : PropKind.Tree;
+                    if (people != null && people.nature != null
+                        && people.nature.Place(kind, parent.InverseTransformPoint(at), seed, parent, kind == PropKind.Bush ? 1.5f : 1f) != null) things++;
+                    else unknown.Add(p.kind);
+                }
                 else if (kit != null && kit.ThingFor(p.kind, p.use) is { } row)
                 {
                     if (row.onWall > 0f)
@@ -61,18 +69,23 @@ namespace Wayfarer.View
                     var thing = Thing(kit, row.model, parent, at, look, p.w, p.h);
                     if (thing == null) { unknown.Add(row.model); continue; }
                     things++;
+                    if (p.w == 1 && p.h == 1 && Loose(p.kind)) Unsquare(thing, seed);
                     if (!string.IsNullOrEmpty(row.onTop)) OnTop(kit, row.onTop, thing, parent, look, row.onTopRoll);
                     if (!string.IsNullOrEmpty(p.load) && p.load != "none") Cargo(kit, p.load, thing, seed);
                     if (!string.IsNullOrEmpty(row.flock))   // the coop's hens about it
                         Flock(parent, row.flock, row.flockCount, new Vector2Int(p.x + p.w / 2, p.y + p.h / 2), new System.Random(seed));
                 }
                 else if (people != null && people.For(p.breed ?? p.kind) != null)
+                {
+                    var (roam, pace) = Roaming(p.kind);
                     PlaceAnimal(parent, p.breed ?? p.kind, p.x, p.y, new System.Random(seed),
-                                new Vector2(tx, ty), Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg);
+                                new Vector2(tx, ty), Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg, roam, pace);
+                }
                 else
                     unknown.Add(p.kind);
             }
             if (kit != null) Pond(parent, kit);
+            StreetDogs(parent);
             Debug.Log($"[Wayfarer] village life: {folk} villagers, {things} things");
             if (unknown.Count > 0)
                 Debug.LogWarning($"[Wayfarer] village: nothing to draw for {string.Join(", ", unknown)} " +
@@ -159,10 +172,26 @@ namespace Wayfarer.View
                                    new Vector3(box.size.x * 0.86f, box.size.y * 0.5f, box.size.z * 0.86f));
             var apples = new List<Vector3>();
             int n = 14 + rng.Next(10);
+            var leaves = LeafPoints(tree, crown.center.y - crown.extents.y);
             for (int i = 0; i < n; i++)
             {
                 var d = new Vector3(R() * 2f - 1f, R() * 1.6f - 0.6f, R() * 2f - 1f).normalized;
-                apples.Add(crown.center + Vector3.Scale(d, crown.extents) - tree.position);
+                if (leaves.Count == 0)
+                {
+                    apples.Add(crown.center + Vector3.Scale(d, crown.extents) - tree.position);
+                    continue;
+                }
+                // the leaf farthest out that way, of a handful: on the crown's skin, never in a gap
+                Vector3 best = leaves[rng.Next(leaves.Count)];
+                float bestOut = float.MinValue;
+                for (int k = 0; k < 24; k++)
+                {
+                    var p = leaves[rng.Next(leaves.Count)];
+                    float o = Vector3.Dot(Vector3.Scale(p - crown.center, new Vector3(1f / crown.extents.x, 1f / crown.extents.y, 1f / crown.extents.z)), d);
+                    if (o > bestOut) { bestOut = o; best = p; }
+                }
+                // a little in among the leaves, so it hangs from them rather than sits on them
+                apples.Add(Vector3.MoveTowards(best, crown.center, 0.06f) - tree.position);
             }
             var atlas = new ColorAtlas();
             var red = R() < 0.7f;   // a red apple tree, or a yellow one now and then
@@ -258,6 +287,85 @@ namespace Wayfarer.View
                 }
         }
 
+        /// Small things people set down by hand: never quite square to the wall.
+        static bool Loose(string kind) => kind is "bucket" or "barrel" or "apple barrel" or "crate" or "carrot crate"
+                                          or "apple crate" or "sack";
+
+        /// A little turned and a little off the middle of its tile, each its own way (seeded: the same every time).
+        void Unsquare(Transform thing, int seed)
+        {
+            var rng = new System.Random(seed ^ 0x5bd1e995);
+            float R() => (float)rng.NextDouble() * 2f - 1f;
+            thing.Rotate(0f, R() * 28f, 0f, Space.World);
+            var shift = new Vector3(R(), 0f, R()) * 0.18f;
+            thing.position += shift;
+            StandOn(thing, GroundAt(thing.position));
+        }
+
+        // ---------- where the hero starts (the Inspector's «Старт») ----------
+
+        static readonly Dictionary<StartPlace, string> StartBiomes = new()
+        {
+            [StartPlace.Деревня] = "village", [StartPlace.Луг] = "meadow", [StartPlace.Лес] = "forest",
+            [StartPlace.Озеро] = "lake", [StartPlace.Холмы] = "hills", [StartPlace.Болото] = "swamp",
+            [StartPlace.Башня] = "tower", [StartPlace.Руины] = "ruins",
+        };
+
+        /// The tile the hero starts on: the world file's own start, or the free tile nearest the middle
+        /// of the chosen biome's startNumber-th region (by id; round when there are fewer).
+        public Vector2Int StartTile()
+        {
+            var w = World;
+            if (startIn == StartPlace.КакВФайлеМира || !StartBiomes.TryGetValue(startIn, out var biome)) return w.Spawn;
+            var regions = w.Regions.Where(r => r.Biome == biome).OrderBy(r => r.Id).ToList();
+            if (regions.Count == 0)
+            {
+                Debug.LogWarning($"[Wayfarer] start: no {biome} on this map, starting where the world file says");
+                return w.Spawn;
+            }
+            var region = regions[(startNumber - 1) % regions.Count];
+            // outward from its middle, ring by ring, to the first tile of the region one can stand on
+            var c = region.Center;
+            for (int k = 0; k < 60; k++)
+            for (int dy = -k; dy <= k; dy++)
+            for (int dx = -k; dx <= k; dx++)
+            {
+                if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != k) continue;
+                int x = c.x + dx, y = c.y + dy;
+                if (!w.InBounds(x, y) || w.RegionAt(x, y) != region.Id || !OnFoot(x, y)) continue;
+                Debug.Log($"[Wayfarer] start: {biome} {(startNumber - 1) % regions.Count + 1} of {regions.Count} ({region.NameRu}), tile {x},{y}");
+                return new Vector2Int(x, y);
+            }
+            return w.Spawn;
+        }
+
+        // ---------- beasts that walk about (View/Roamer.cs) ----------
+
+        /// How far a yard's beast wanders from where it stands (metres) and how fast it walks.
+        static (float range, float speed) Roaming(string kind) => kind switch
+        {
+            "cow" or "bull" => (1.8f, 0.45f),
+            "horse" or "donkey" => (1.2f, 0.55f),
+            "dog" => (3f, 1f),
+            _ => (0f, 0f),
+        };
+
+        /// A couple of dogs about the village's streets round the green: for the eye only, like the
+        /// hens (the world file's own dog keeps to the cowherd).
+        void StreetDogs(Transform parent)
+        {
+            if (people == null || streetDogs <= 0) return;
+            var w = World;
+            var rng = new System.Random(w.Seed * 31 + 17);
+            for (int i = 0, attempt = 0; i < streetDogs && attempt < 200; attempt++)
+            {
+                int x = w.Spawn.x + rng.Next(-8, 9), y = w.Spawn.y + rng.Next(-8, 9);
+                if (!OnFoot(x, y) || w.MaterialAt(x, y).Name != "dirt") continue;   // on the street, not in a yard
+                PlaceAnimal(parent, rng.Next(2) == 0 ? "husky" : "shiba", x, y, rng, roam: 7f, roamSpeed: 1.1f);
+                i++;
+            }
+        }
+
         // ---------- small birds (View/Critter.cs) ----------
 
         /// May a walking bird be on this tile: walkable, not water nor a doorway.
@@ -338,6 +446,32 @@ namespace Wayfarer.View
             }
             Put(water, kit.pondBirds, kit.pondCount, true);
             Put(shoreTiles, kit.shoreBirds, kit.shoreCount, false);
+        }
+
+        /// Points on a tree's leaves (the middles of their triangles, in the world) above `minY`: the
+        /// leaves are the cut-out materials, as NatureKit tints them. Empty if the mesh can't be read.
+        static List<Vector3> LeafPoints(Transform tree, float minY)
+        {
+            var points = new List<Vector3>();
+            foreach (var r in tree.GetComponentsInChildren<MeshRenderer>())
+            {
+                if (!r.TryGetComponent(out MeshFilter f) || f.sharedMesh == null || !f.sharedMesh.isReadable) continue;
+                var mesh = f.sharedMesh;
+                var mats = r.sharedMaterials;
+                var verts = mesh.vertices;
+                var m = r.transform.localToWorldMatrix;
+                for (int sub = 0; sub < mesh.subMeshCount && sub < mats.Length; sub++)
+                {
+                    if (mats[sub] == null || mats[sub].renderQueue < (int)UnityEngine.Rendering.RenderQueue.AlphaTest) continue;
+                    var tris = mesh.GetTriangles(sub);
+                    for (int i = 0; i + 2 < tris.Length; i += 3)
+                    {
+                        var c = m.MultiplyPoint3x4((verts[tris[i]] + verts[tris[i + 1]] + verts[tris[i + 2]]) / 3f);
+                        if (c.y >= minY) points.Add(c);
+                    }
+                }
+            }
+            return points;
         }
 
         static Bounds Bounds(Transform t)

@@ -41,6 +41,8 @@ namespace Wayfarer.Editor
                 nature.materialSearch = ModelImporterMaterialSearch.Everywhere;
                 // simpler shapes far from the camera (a forest of the world map is thousands of trees)
                 nature.generateMeshLods = true;
+                // the broadleaf trees are also the orchard's: apples are hung on their leaves (WorldVillageLife)
+                nature.isReadable = Path.GetFileName(assetPath).StartsWith("CommonTree_");
                 return;
             }
             if (assetPath.StartsWith(Village))

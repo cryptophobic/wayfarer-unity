@@ -221,6 +221,15 @@ namespace Wayfarer.View
         [Tooltip("Размер заглушки места (лодка, сарай, дупло...: пока ящик с подписью).")]
         [Range(0.3f, 3f)] [SerializeField] float spotScale = 1.4f;
 
+        public enum StartPlace { КакВФайлеМира, Деревня, Луг, Лес, Озеро, Холмы, Болото, Башня, Руины }
+
+        [Header("Старт (для работы над игрой)")]
+        [Tooltip("Где герой стоит, когда нажимаешь Play. «Как в файле мира» — у начала пути, как в настоящей игре; " +
+                 "остальное — сразу в выбранном месте (минуя двери и препятствия, только чтобы посмотреть).")]
+        [SerializeField] StartPlace startIn = StartPlace.КакВФайлеМира;
+        [Tooltip("Какое по счёту из таких мест (болот на карте может быть несколько): 1 — первое; больше, чем есть, — по кругу.")]
+        [Min(1)] [SerializeField] int startNumber = 1;
+
         [Header("Звери")]
         [Tooltip("Коровы и кони на лугах и у деревни, олени и лисы в лесу, собаки у пастухов.")]
         [SerializeField] bool animals = true;
@@ -230,6 +239,8 @@ namespace Wayfarer.View
         [Range(0, 20)] [SerializeField] int sheepCount = 8;
         [Tooltip("Свиней в лесу за воротами деревни (со свинопасом и собакой); 0 — не пасти")]
         [Range(0, 20)] [SerializeField] int pigCount = 6;
+        [Tooltip("Собак, что бегают по улицам деревни (только для глаза); 0 — без них")]
+        [Range(0, 6)] [SerializeField] int streetDogs = 2;
         [Tooltip("Размер зверей (как у жителей, чтобы пропорции совпадали).")]
         [Range(0.2f, 2.5f)] [SerializeField] float animalScale = 0.65f;
 
@@ -2143,7 +2154,9 @@ namespace Wayfarer.View
         }
 
         /// `at` (tile coordinates) and `yaw` default to the tile's middle and any way at all.
-        void PlaceAnimal(Transform parent, string kind, int x, int y, System.Random rng, Vector2? at = null, float? yaw = null)
+        /// roam > 0: it walks about now and then, within that many metres (Roamer), at roamSpeed.
+        void PlaceAnimal(Transform parent, string kind, int x, int y, System.Random rng, Vector2? at = null, float? yaw = null,
+                         float roam = 0f, float roamSpeed = 0.5f)
         {
             var w = World;
             var entry = people.For(kind);
@@ -2152,8 +2165,8 @@ namespace Wayfarer.View
             a.name = $"Animal {kind}";
             Battle.UnitModels.Dress(a, entry, x * 7919 + y);
             float tx = at?.x ?? x + 0.5f, ty = at?.y ?? y + 0.5f;
-            a.SetPositionAndRotation(w.ToWorld(tx, ty, Footing(tx, ty)),
-                                     Quaternion.Euler(0f, yaw ?? (float)rng.NextDouble() * 360f, 0f) * a.localRotation);
+            float turn = yaw ?? (float)rng.NextDouble() * 360f;
+            a.SetPositionAndRotation(w.ToWorld(tx, ty, Footing(tx, ty)), Quaternion.Euler(0f, turn, 0f) * a.localRotation);
             a.localScale *= animalScale;
 
             // grazing most of the time, else standing about
@@ -2170,14 +2183,43 @@ namespace Wayfarer.View
             if (!a.TryGetComponent<Animator>(out var animator)) animator = a.gameObject.AddComponent<Animator>();
             animator.runtimeAnimatorController = null;
             animator.applyRootMotion = false;
+            AnimationClip walk = null;
+            if (roam > 0f)
+                foreach (var name in new[] { "Walk", "WalkSlow", "Walking_A" })
+                {
+                    walk = Array.Find(entry.controller.animationClips, c => c.name.Substring(c.name.LastIndexOf('|') + 1) == name);
+                    if (walk != null) break;
+                }
             var graph = UnityEngine.Playables.PlayableGraph.Create($"Animal {kind}");
             var play = UnityEngine.Animations.AnimationClipPlayable.Create(graph, clip);
             play.SetTime(rng.NextDouble() * clip.length);   // out of step with the rest of the herd
-            UnityEngine.Animations.AnimationPlayableOutput.Create(graph, "Animation", animator).SetSourcePlayable(play);
+            var output = UnityEngine.Animations.AnimationPlayableOutput.Create(graph, "Animation", animator);
+            UnityEngine.Animations.AnimationMixerPlayable mixer = default;
+            if (walk != null)
+            {
+                // the resting clip and the walk on a mixer, for a Roamer to blend between
+                mixer = UnityEngine.Animations.AnimationMixerPlayable.Create(graph, 2);
+                graph.Connect(play, 0, mixer, 0);
+                graph.Connect(UnityEngine.Animations.AnimationClipPlayable.Create(graph, walk), 0, mixer, 1);
+                mixer.SetInputWeight(0, 1f);
+                mixer.SetInputWeight(1, 0f);
+                output.SetSourcePlayable(mixer);
+            }
+            else output.SetSourcePlayable(play);
             graph.Evaluate();                      // into the pose it will stand in, before measuring its feet
             StandOn(a, Footing(tx, ty) - 0.02f);
             graph.Play();
             graphs.Add(graph);
+            if (walk != null)
+            {
+                var own = TileOf(a.position);
+                var roamer = a.gameObject.AddComponent<Roamer>();
+                roamer.range = roam;
+                roamer.speed = roamSpeed;
+                roamer.may = p => { var t = TileOf(p); return t == own || OnFoot(t.x, t.y); };
+                roamer.height = GroundAt;
+                roamer.Begin(mixer, turn, x * 7919 + y);
+            }
         }
 
         static Transform Primitive(PrimitiveType type, string name, Transform parent, Vector3 pos, Vector3 scale, Material mat)
