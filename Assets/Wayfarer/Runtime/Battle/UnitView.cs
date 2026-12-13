@@ -369,6 +369,32 @@ namespace Wayfarer.Battle
             go.transform.position = to;
         }
 
+        /// A run along `cells` (board coordinates, the first where it stands) at `speed` cells a
+        /// second, `place` putting a board point on the ground (the map's relief under the way, not
+        /// a straight line through a hill), turning smoothly toward the way it goes.
+        public IEnumerator Run(List<Vector2> cells, System.Func<Vector2, Vector3> place, float speed)
+        {
+            if (animator != null && animator.GetCurrentAnimatorStateInfo(0).shortNameHash != Animator.StringToHash(UnitAnims.Walk))
+                Play(UnitAnims.Walk, 0.1f);
+            var at = cells[0];
+            for (int i = 1; i < cells.Count; i++)
+            {
+                var to = cells[i];
+                while (true)
+                {
+                    var next = Vector2.MoveTowards(at, to, speed * Time.deltaTime);
+                    var flat = place(to) - place(at);
+                    flat.y = 0f;
+                    if (flat.sqrMagnitude > 1e-4f)
+                        pivot.rotation = Quaternion.RotateTowards(pivot.rotation, Quaternion.LookRotation(flat), 900f * Time.deltaTime);
+                    at = next;
+                    go.transform.position = place(at);
+                    if (at == to) break;
+                    yield return null;
+                }
+            }
+        }
+
         /// A blow toward `target`: the model plays `state` and leans in a little; a primitive lunges.
         public IEnumerator Lunge(Vector3 target, float seconds, string state = null)
         {

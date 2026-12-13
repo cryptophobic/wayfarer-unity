@@ -1372,8 +1372,104 @@ namespace Wayfarer.Battle
 
         // ---------- animating one step ----------
 
+        /// A step that is only walking: every event a "moved" (or a "dashed") of its actor; its cells
+        /// (null: not such a step).
+        List<Vector2Int> WalkOf(int frame, int actor)
+        {
+            if (frame < 1 || frame >= Record.Frames) return null;
+            var step = Record.StepInto(frame);
+            if (step.actor != actor || step.events == null || step.events.Length == 0) return null;
+            var cells = new List<Vector2Int>();
+            foreach (var e in step.events)
+            {
+                if (e.unit != actor) return null;
+                if (e.type == "moved") cells.Add(new Vector2Int(e.x, e.y));
+                else if (e.type != "dashed") return null;   // a dash only lets it run on further
+            }
+            return cells;
+        }
+
+        /// One walk of several cells (a path the player picked, an enemy's approach: one step per cell)
+        /// played as a single run: no stop on each cell, corners cut where the way is clear, turning
+        /// smoothly. The steps are only shown together; what the rules did is the same.
+        IEnumerator PlayWalk(int frame, int last, List<Vector2Int> cells)
+        {
+            Pending = last;
+            var before = Record.Frame(frame - 1);
+            PlaceActive(before);
+            var actor = Record.StepInto(frame).actor;
+            views.TryGetValue(actor, out var u);
+            var me = Array.Find(before.units, x => x.id == actor);
+            if (u != null && me != null)
+            {
+                var taken = new HashSet<Vector2Int>();
+                foreach (var o in before.units)
+                    if (o.alive && o.id != actor) taken.Add(new Vector2Int(o.x, o.y));
+                var route = new List<Vector2Int> { new(me.x, me.y) };
+                route.AddRange(cells);
+                var points = new List<Vector2>();
+                foreach (var c in Straighten(route, taken)) points.Add(c);
+                BattleFx.Dust(root, u.Position + Vector3.up * 0.05f, Speed);
+                yield return u.Run(points, p => Record.CellCenter(p.x, p.y), 1f / T(0.22f));
+            }
+            for (int f = frame; f <= last; f++) AddLines(Record.StepInto(f));
+            hud.SetLog(log);
+            anim = null;
+            var next = last < Record.Frames - 1 ? Record.StepInto(last + 1) : null;
+            bool walksOn = Playing && next != null && next.actor == actor && next.action.kind == "move";
+            Show(last, walksOn ? actor : -1);
+            wait = walksOn ? 0f : gap / Speed;
+        }
+
+        /// The cells of a route, keeping only the turns one cannot cut: from each kept cell straight on
+        /// to the farthest cell further along that a straight line reaches over free cells only.
+        List<Vector2Int> Straighten(List<Vector2Int> route, HashSet<Vector2Int> taken)
+        {
+            var kept = new List<Vector2Int> { route[0] };
+            int i = 0;
+            while (i < route.Count - 1)
+            {
+                int j = route.Count - 1;
+                while (j > i + 1 && !Clear(route[i], route[j], taken)) j--;
+                kept.Add(route[j]);
+                i = j;
+            }
+            return kept;
+        }
+
+        /// May one walk in a straight line between two cells' centres: every cell the walker's body
+        /// (a little either side of the line) passes over is on the board, not blocked, not taken.
+        bool Clear(Vector2Int a, Vector2Int b, HashSet<Vector2Int> taken)
+        {
+            Vector2 p = a, q = b;
+            var d = q - p;
+            var side = new Vector2(-d.y, d.x).normalized * 0.3f;
+            int n = Mathf.CeilToInt(d.magnitude / 0.1f);
+            for (int k = 0; k <= n; k++)
+            {
+                var c = Vector2.Lerp(p, q, k / (float)n) + new Vector2(0.5f, 0.5f);
+                foreach (var o in new[] { c, c + side, c - side })
+                {
+                    var cell = new Vector2Int(Mathf.FloorToInt(o.x), Mathf.FloorToInt(o.y));
+                    if (cell == a || cell == b) continue;
+                    if (cell.x < 0 || cell.y < 0 || cell.x >= Record.Width || cell.y >= Record.Height
+                        || Record.IsBlocked(cell.x, cell.y) || taken.Contains(cell)) return false;
+                }
+            }
+            return true;
+        }
+
         IEnumerator PlayStep(int frame)
         {
+            // a walk over several steps (or several cells in one) runs as one
+            var step0 = Record.StepInto(frame);
+            var walk = WalkOf(frame, step0.actor);
+            if (walk != null)
+            {
+                int last = frame;
+                for (List<Vector2Int> more; (more = WalkOf(last + 1, step0.actor)) != null; last++) walk.AddRange(more);
+                if (walk.Count > 1) { yield return PlayWalk(frame, last, walk); yield break; }
+            }
             Pending = frame;
             var step = Record.StepInto(frame);
             PlaceActive(Record.Frame(frame - 1));
@@ -1388,7 +1484,7 @@ namespace Wayfarer.Battle
             var next = frame < Record.Frames - 1 ? Record.StepInto(frame + 1) : null;
             bool walksOn = Playing && next != null && next.actor == step.actor && next.action.kind == "move";
             Show(frame, walksOn ? step.actor : -1);
-            wait = gap / Speed;
+            wait = walksOn ? 0f : gap / Speed;
         }
 
         float T(float seconds) => seconds / Speed;
