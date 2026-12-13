@@ -77,6 +77,11 @@ namespace Wayfarer.View
             {
                 state = new GameState(w, Lang.Current);
                 hud = new ExploreHud(transform, state, ItemIcon, Portrait, Party(), () => region, () => hero.position);
+                if (view.MapTravel)
+                {
+                    hud.Travel = TravelTo;
+                    hud.TravelRegion = r => view.FootingIn(r) is { } t && TravelTo(t);
+                }
                 hud.Say(state.Line("intro"), 7f);
             }
             if (demoEncounters && state != null)
@@ -124,6 +129,15 @@ namespace Wayfarer.View
             var start = view.StartTile();   // the world file's start, or the place picked in the Inspector
             hero.position = Ground(w.ToWorld(start.x + 0.5f, start.y + 0.5f));
             BuildBanner();
+        }
+
+        /// To a tile picked on the map (in the editor, for work on the look): the nearest one to stand on.
+        bool TravelTo(Vector2Int tile)
+        {
+            var at = view.NearestFooting(tile.x, tile.y);
+            if (at == null) return false;
+            hero.position = Ground(view.World.ToWorld(at.Value.x + 0.5f, at.Value.y + 0.5f));
+            return true;
         }
 
         void Update()
@@ -394,6 +408,8 @@ namespace Wayfarer.View
                         pad != null && (pad.startButton.wasPressedThisFrame || pad.buttonNorth.wasPressedThisFrame);   // triangle: the things
             bool journal = kb != null && kb.jKey.wasPressedThisFrame;
             bool map = kb != null && kb.mKey.wasPressedThisFrame || pad != null && pad.selectButton.wasPressedThisFrame;
+            if (kb != null && kb.lKey.wasPressedThisFrame && Mood() is { } moodLook)   // for work on the look: another light
+                hud.Say(moodLook.NextLook(), 2.5f);
             if (hud.MenuOpen)
             {
                 bool left = kb != null && (kb.qKey.wasPressedThisFrame || kb.leftArrowKey.wasPressedThisFrame) || pad != null && pad.leftShoulder.wasPressedThisFrame;

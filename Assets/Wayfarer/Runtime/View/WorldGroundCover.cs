@@ -57,6 +57,8 @@ namespace Wayfarer.View
             var blooms = Models(PropKind.Flowers, "Flower_3_Group", "Flower_4_Group");
             var clover = Models(PropKind.Flowers, "Clover_1", "Clover_2");
             var stones = Models(PropKind.Rubble);
+            var mushrooms = Models(PropKind.Mushrooms);
+            int mud = w.MaterialId("mud");
 
             // one piece at (px, py) in tile coordinates, `height` tall
             void Put(GameObject[] models, float px, float py, float height, System.Random rng, int shade)
@@ -174,6 +176,25 @@ namespace Wayfarer.View
                         Put(clover, x + R(), y + R(), 0.12f * size, rng, shade);
                     if (R() < coverStones) Put(stones, x + R(), y + R(), 0.12f, rng, 0);
                 }
+                else if (m == mud && mud >= 0 && Swampy(x, y))
+                {
+                    // the bog's ground: sedge in tussocky clumps, moss cushions where it is wet, now and
+                    // then a few mushrooms or a stone (the same noise as the painted moss, BogGround)
+                    float wet = BogMoss(x, y);
+                    float clumps = Mathf.PerlinNoise(x * 0.31f + 5.5f, y * 0.31f + 9.1f);
+                    int sedge = Mathf.FloorToInt(grassPerTile * bogSedge * (0.25f + 1.2f * Mathf.Clamp01(clumps * 1.6f - 0.4f)) + R());
+                    for (int i = 0; i < sedge; i++)
+                        Put(R() < 0.55f ? dryGrass : tallGrass, x + R(), y + R(), (0.3f + 0.25f * R()) * size, rng, R() < 0.5f ? 5 : 6);
+                    int moss = Mathf.FloorToInt(wet * 4f * bogSedge + R() * 0.6f);
+                    for (int i = 0; i < moss; i++) Put(clover, x + R(), y + R(), (0.09f + 0.05f * R()) * size, rng, 7);
+                    if (R() < 0.04f)
+                    {
+                        float cx = x + R(), cy = y + R();
+                        int n = 1 + rng.Next(3);
+                        for (int i = 0; i < n; i++) Put(mushrooms, cx + (R() - 0.5f) * 0.3f, cy + (R() - 0.5f) * 0.3f, (0.16f + 0.08f * R()) * size, rng, 0);
+                    }
+                    if (R() < coverStones) Put(stones, x + R(), y + R(), 0.1f, rng, 0);
+                }
                 else if (m == dirt && R() < coverStones * 1.5f)
                     Put(stones, x + R(), y + R(), 0.1f, rng, 0);
             }
@@ -190,6 +211,9 @@ namespace Wayfarer.View
                 bool leafy = mat != null && mat.renderQueue >= (int)RenderQueue.AlphaTest;
                 var c = shade == 3 ? new Color(0.98f, 0.80f, 0.40f)          // ripe wheat
                       : shade == 4 ? new Color(0.74f, 0.74f, 0.46f)          // barley, turning, a dusty green-gold
+                      : shade == 5 ? new Color(0.62f, 0.60f, 0.33f)          // the bog's sedge, yellowing
+                      : shade == 6 ? new Color(0.45f, 0.52f, 0.28f)          // ... and green
+                      : shade == 7 ? new Color(0.36f, 0.47f, 0.20f)          // moss
                       : tint * (1f + (shade - 1) * grassShades);
                 c.a = 1f;
                 draw.Add(mesh, sub, mat, list, views != null && group >= 0 ? views[group].Full : null, leafy ? c : (Color?)null);

@@ -28,6 +28,11 @@ namespace Wayfarer.View
         readonly Func<int> region;
         readonly Func<Vector3> heroAt;     // the hero's position, for the map
         Texture2D mapTexture;
+        /// In the editor: the map shows the whole world and a click on it takes the hero there
+        /// (true when he could go). Null in the game.
+        public Func<Vector2Int, bool> Travel;
+        /// ... and to a region picked from the list beside the map.
+        public Func<int, bool> TravelRegion;
         RectTransform mapImage, heroMark;
 
         readonly RectTransform canvas;
@@ -571,7 +576,7 @@ namespace Wayfarer.View
             var w = state.W;
             int Known(int r)
             {
-                if (state.Visited.Contains(r)) return 2;
+                if (Travel != null || state.Visited.Contains(r)) return 2;
                 foreach (var d in w.Doors)
                     if (d.A == r && state.Visited.Contains(d.B) || d.B == r && state.Visited.Contains(d.A)) return 1;
                 return 0;
@@ -587,13 +592,21 @@ namespace Wayfarer.View
             mapImage = UiKit.Rect(frame.transform, "World", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), size, Vector2.zero);
             var raw = mapImage.gameObject.AddComponent<RawImage>();
             raw.texture = mapTexture;
-            raw.raycastTarget = false;
+            raw.raycastTarget = Travel != null;
+            if (Travel != null)
+                mapImage.gameObject.AddComponent<MapClick>().Picked = local =>
+                {
+                    // local: from the map's bottom-left, in its own units; tile y runs from the top
+                    var s = mapImage.sizeDelta;
+                    var tile = new Vector2Int(Mathf.FloorToInt(local.x / s.x * w.Width), Mathf.FloorToInt((1f - local.y / s.y) * w.Height));
+                    if (Travel(tile)) CloseMenu();
+                };
 
             foreach (var r in w.Regions)
             {
                 int k = Known(r.Id);
                 if (k == 0) continue;
-                var label = UiKit.Text(mapImage, $"Name {r.Id}", k == 2 ? 22 : 18, k == 2 ? UiKit.Cream : UiKit.Stone,
+                var label = UiKit.Text(mapImage, $"Name {r.Id}", Travel != null ? 15 : k == 2 ? 22 : 18, k == 2 ? UiKit.Cream : UiKit.Stone,
                                        TextAlignmentOptions.Center, bold: k == 2);
                 var rt = label.rectTransform;
                 rt.anchorMin = rt.anchorMax = Vector2.zero;
@@ -603,7 +616,33 @@ namespace Wayfarer.View
                 label.textWrappingMode = TextWrappingModes.NoWrap;
                 label.outlineWidth = 0.25f;
                 label.text = k == 2 ? state.RegionName(r.Id) : state.RegionName(r.Id) + "?";
+                label.raycastTarget = false;
+                if (Travel != null) rt.sizeDelta = new Vector2(200, 30);
             }
+
+            if (Travel != null)   // the people too, so one can find them
+                for (int i = 0; i < w.Npcs.Count; i++)
+                {
+                    var n = w.Npcs[i];
+                    var dot = UiKit.Box(mapImage, $"Npc {i}", UiKit.Dot, Vector2.zero, new Vector2(12, 12), Vector2.zero, new Vector2(0.5f, 0.5f));
+                    dot.type = Image.Type.Simple;
+                    dot.color = UiKit.Gold;
+                    dot.raycastTarget = false;
+                    var at = new Vector2((n.Tile.x + 1f) * scale, (w.Height - n.Tile.y - 1f) * scale);
+                    dot.rectTransform.anchoredPosition = at;
+                    var name = UiKit.Text(mapImage, $"Npc name {i}", 15, UiKit.Gold, TextAlignmentOptions.Center);
+                    var nr = name.rectTransform;
+                    nr.anchorMin = nr.anchorMax = Vector2.zero;
+                    nr.pivot = new Vector2(0.5f, 1f);
+                    nr.sizeDelta = new Vector2(220, 24);
+                    nr.anchoredPosition = at - new Vector2(0, 7);
+                    name.textWrappingMode = TextWrappingModes.NoWrap;
+                    name.outlineWidth = 0.25f;
+                    name.raycastTarget = false;
+                    name.text = state.NpcName(i);
+                }
+
+            if (TravelRegion != null) PlaceList(size.x + 2 * pad, pageW);
 
             var mark = UiKit.Box(mapImage, "You", UiKit.Dot, Vector2.zero, new Vector2(22, 22), Vector2.zero, new Vector2(0.5f, 0.5f));
             mark.type = Image.Type.Simple;
@@ -612,7 +651,8 @@ namespace Wayfarer.View
 
             var legend = UiKit.Text(menuBody, "Hint", 20, UiKit.Stone, TextAlignmentOptions.BottomRight);
             UiKit.Fill(legend.rectTransform, new Vector4(0, 0, 8, 0));
-            legend.text = Lang.T("map.legend", UiKit.Hex(UiKit.Gold));
+            legend.text = Lang.T("map.legend", UiKit.Hex(UiKit.Gold)) +
+                          (Travel == null ? "" : Lang.Current == "en" ? "   ·   click: go there (editor)" : "   ·   клик: перенестись туда (редактор)");
         }
 
         void PlaceHero()
@@ -712,5 +752,86 @@ namespace Wayfarer.View
         }
 
         static string Capital(string s) => string.IsNullOrEmpty(s) ? s : char.ToUpper(s[0]) + s.Substring(1);
+
+        /// Beside the map (editor): every place by its kind, a click takes the hero there.
+        void PlaceList(float mapWidth, float pageWidth)
+        {
+            var w = state.W;
+            string[] order = { "village", "meadow", "forest", "swamp", "lake", "hills", "ruins", "tower" };
+            var lines = new List<(string text, int region, bool head, string biome)>();
+            foreach (var b in order.Concat(w.Regions.Select(r => r.Biome).Distinct().Where(b => !order.Contains(b))))
+            {
+                var of = w.Regions.Where(r => r.Biome == b).OrderBy(r => state.RegionName(r.Id)).ToList();
+                if (of.Count == 0) continue;
+                lines.Add((BiomeName(b), -1, true, b));
+                foreach (var r in of) lines.Add((state.RegionName(r.Id), r.Id, false, b));
+            }
+            // two columns, split between kinds, as even as can be
+            int half = lines.Count / 2, split = 0;
+            for (int i = 0, best = int.MaxValue; i < lines.Count; i++)
+                if (lines[i].head && Math.Abs(i - half) < best) { best = Math.Abs(i - half); split = i; }
+            float colW = (pageWidth - mapWidth) / 2f - 20f, rowH = 21f;
+            for (int c = 0; c < 2; c++)
+            {
+                var col = UiKit.Rect(menuBody, c == 0 ? "Places left" : "Places right", new Vector2(c, 1), new Vector2(c, 1), new Vector2(c, 1),
+                                     new Vector2(colW, 660), new Vector2(c == 0 ? 8 : -8, -6));
+                int from = c == 0 ? 0 : split, to = c == 0 ? split : lines.Count;
+                for (int i = from; i < to; i++)
+                {
+                    var (text, region, head, biome) = lines[i];
+                    float y = -(i - from) * rowH - (head && i > from ? 6 : 0) - CountHeads(lines, from, i) * 6;
+                    var row = UiKit.Box(col, head ? $"Kind {text}" : $"Place {region}", null, new Vector2(0, 1), new Vector2(colW, rowH), new Vector2(0, y), new Vector2(0, 1));
+                    row.color = new Color(1f, 1f, 1f, 0f);
+                    var t = UiKit.Text(row.transform, "Label", head ? 17 : 16,
+                                       head ? UiKit.Gold : biome == "swamp" ? new Color(0.6f, 0.88f, 0.78f) : UiKit.Cream,
+                                       TextAlignmentOptions.MidlineLeft, bold: head);
+                    UiKit.Fill(t.rectTransform, new Vector4(head ? 0 : 14, 0, 0, 0));
+                    t.textWrappingMode = TextWrappingModes.NoWrap;
+                    t.overflowMode = TextOverflowModes.Ellipsis;
+                    t.text = head ? text.ToUpper() : text;
+                    if (head) continue;
+                    int id = region;
+                    UiKit.Clickable(row, () => { if (TravelRegion(id)) CloseMenu(); });
+                }
+            }
+        }
+
+        static int CountHeads(List<(string text, int region, bool head, string biome)> lines, int from, int to)
+        {
+            int n = 0;
+            for (int i = from + 1; i < to; i++) if (lines[i].head) n++;
+            return n;
+        }
+
+        // the land's kinds on the map, for work on the look (Russian and English)
+        static string BiomeName(string biome)
+        {
+            bool en = Lang.Current == "en";
+            return biome switch
+            {
+                "village" => en ? "village" : "деревня",
+                "meadow" => en ? "meadow" : "луг",
+                "forest" => en ? "forest" : "лес",
+                "swamp" => en ? "swamp" : "болото",
+                "lake" => en ? "lake" : "озеро",
+                "hills" => en ? "hills" : "холмы",
+                "ruins" => en ? "ruins" : "руины",
+                "tower" => en ? "tower" : "башня",
+                _ => biome,
+            };
+        }
+    }
+
+    /// A click on the map: where on it, from its bottom-left corner.
+    sealed class MapClick : MonoBehaviour, IPointerClickHandler
+    {
+        public Action<Vector2> Picked;
+
+        public void OnPointerClick(PointerEventData e)
+        {
+            var rt = (RectTransform)transform;
+            if (!RectTransformUtility.ScreenPointToLocalPointInRectangle(rt, e.position, e.pressEventCamera, out var local)) return;
+            Picked?.Invoke(local + rt.rect.size * rt.pivot);
+        }
     }
 }

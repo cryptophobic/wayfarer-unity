@@ -75,6 +75,21 @@ namespace Wayfarer.View
         [SerializeField] Color shallowBed = new(0.55f, 0.62f, 0.45f);
         [Tooltip("Дно на глубине.")]
         [SerializeField] Color deepBed = new(0.10f, 0.22f, 0.30f);
+        [Tooltip("Край воды плавный и круглый, а не по клеткам (на сколько клеток размыт берег).")]
+        [Range(0f, 2f)] [SerializeField] float waterRounding = 1f;
+
+        [Header("Болото")]
+        [Tooltip("Вода в болоте: мутная, тёмная; A — насколько не видно дна.")]
+        [SerializeField] Color swampWater = new(0.21f, 0.25f, 0.13f, 0.86f);
+        [Tooltip("Ряска — зелёные пятна на болотной воде.")]
+        [SerializeField] Color duckweedColor = new(0.30f, 0.38f, 0.15f, 0.95f);
+        [Tooltip("Сколько ряски: 0 — нет, 1 — почти вся вода.")]
+        [Range(0f, 1f)] [SerializeField] float duckweedCover = 0.2f;
+        [Tooltip("Дно болота у берега и в глубине.")]
+        [SerializeField] Color swampShallowBed = new(0.32f, 0.29f, 0.18f);
+        [SerializeField] Color swampDeepBed = new(0.12f, 0.12f, 0.07f);
+        [Tooltip("Берег болота (вместо песчаного пляжа) — грязь.")]
+        [SerializeField] Color swampBank = new(0.33f, 0.29f, 0.19f);
 
         [Header("Постройки")]
         [Tooltip("Дома из набора Medieval Village (стены, окна, черепица) вместо простых коробок.")]
@@ -229,6 +244,10 @@ namespace Wayfarer.View
         [SerializeField] StartPlace startIn = StartPlace.КакВФайлеМира;
         [Tooltip("Какое по счёту из таких мест (болот на карте может быть несколько): 1 — первое; больше, чем есть, — по кругу.")]
         [Min(1)] [SerializeField] int startNumber = 1;
+        [Tooltip("Только в редакторе: карта (клавиша M) показывает весь мир с названиями мест и людьми, " +
+                 "а клик по карте переносит героя туда (минуя двери, только чтобы посмотреть).")]
+        [SerializeField] bool mapTravel = true;
+        public bool MapTravel => mapTravel && Application.isEditor;
 
         [Header("Звери")]
         [Tooltip("Коровы и кони на лугах и у деревни, олени и лисы в лесу, собаки у пастухов.")]
@@ -466,7 +485,8 @@ namespace Wayfarer.View
         float Footing(float tx, float ty)
         {
             int x = Mathf.Clamp((int)tx, 0, World.Width - 1), y = Mathf.Clamp((int)ty, 0, World.Height - 1);
-            float h = styles_ != null ? styles_[World.Tiles[World.Index(x, y)]].height : 0f;
+            int m = World.Tiles[World.Index(x, y)];
+            float h = styles_ != null ? BogLevel(m, x, y, styles_[m].height) : 0f;
             return Surface(tx, ty) + (World.IsWalkable(x, y) && Mathf.Abs(h) < 0.3f ? h : 0f);
         }
 
@@ -518,6 +538,7 @@ namespace Wayfarer.View
 
         void Clear()
         {
+            swampTiles = null;
             foreach (var g in graphs) if (g.IsValid()) g.Destroy();
             graphs.Clear();
             foreach (var o in owned) if (o != null) Destroy(o);
@@ -578,10 +599,11 @@ namespace Wayfarer.View
             float Offset(int x, int y)
             {
                 int m = w.Tiles[w.Index(x, y)];
-                if (model[m] != PropKind.None) return 0f;                       // the model stands on the ground
+                if (model[m] != PropKind.None)                                  // the model stands on the ground
+                    return 0f;
                 if (waterModel && m == water)   // deeper away from the shore; a smooth shore has it in the corners
                     return shore != null ? 0f : -0.16f - 0.09f * depth[w.Index(x, y)];
-                float h = styleOf[m].height;
+                float h = BogLevel(m, x, y, styleOf[m].height);
                 if (variation && h > 0.3f) h *= 0.85f + 0.3f * Hash01(x, y);
                 return h;
             }
@@ -590,7 +612,7 @@ namespace Wayfarer.View
             var beach = StyleColor("sand", new Color(0.86f, 0.8f, 0.55f));
             // land that dips into the water is a strip of sand, whatever it was (no grass under the water)
             bool Beach(int x, int y) => shore != null && sandId >= 0 && shore[w.Index(x, y)];
-            int propId = w.MaterialId("prop");
+            int propId = w.MaterialId("prop"), boardsId = w.MaterialId("boards");
             Color32 Col(int x, int y)
             {
                 Color c;
@@ -604,9 +626,12 @@ namespace Wayfarer.View
                         int n = w.Tiles[w.Index(x + dx, y + dy)];
                         if (n != propId && model[n] == PropKind.None && w.Materials[n].Walkable) { m = n; found = 1; }
                     }
+                if (model[m] != PropKind.None && model[m] is not (PropKind.House or PropKind.Tower or PropKind.StoneWall or PropKind.Fence)
+                    && BogGroundNear(x, y, model) is var bogGround && bogGround >= 0)
+                    m = bogGround;   // at the bog's edge: its own ground under the model, no square of green
                 if (Beach(x, y) && coloring == Coloring.Materials && model[m] == PropKind.None)
                 {
-                    c = beach * (variation ? 0.96f + 0.06f * Hash01(y, x) : 1f);
+                    c = (NearBog(x, y) ? swampBank : beach) * (variation ? 0.96f + 0.06f * Hash01(y, x) : 1f);
                     c.a = 1f;
                     return c;
                 }
@@ -616,7 +641,9 @@ namespace Wayfarer.View
                     c = r == WorldData.Wall ? new Color(0.25f, 0.25f, 0.28f) : RegionColor(r);
                     if (!w.MaterialAt(x, y).Walkable) c *= 0.6f;
                 }
-                else if (waterModel && m == water) c = Color.Lerp(shallowBed, deepBed, depth[w.Index(x, y)] / 4f);
+                else if (waterModel && m == water)
+                    c = Swampy(x, y) ? Color.Lerp(swampShallowBed, swampDeepBed, depth[w.Index(x, y)] / 4f)
+                                     : Color.Lerp(shallowBed, deepBed, depth[w.Index(x, y)] / 4f);
                 else c = model[m] switch   // the ground under a model
                 {
                     PropKind.None => styleOf[m].color,
@@ -625,16 +652,19 @@ namespace Wayfarer.View
                     PropKind.House or PropKind.Barn or PropKind.Byre or PropKind.Shed or PropKind.Smithy => dirt,
                     PropKind.Well or PropKind.Haystack => grass,
                     PropKind.Tower or PropKind.StoneWall => floor,
-                    _ => forestFloor,
+                    _ => Swampy(x, y) ? swampBank : forestFloor,   // under a dead tree in the bog: its mud, no green square
                 };
+                if (coloring == Coloring.Materials && w.Materials[m].Name == "mud" && Swampy(x, y)) c = BogGround(c, x, y);
                 if (rim[w.Index(x, y)]) c = floor;
+                if (m == boardsId && plantModels) c = Swampy(x, y) ? swampBank * 0.7f : dirt * 0.6f;   // in the gaps between the planks (BuildBoardwalk)
                 if (coloring == Coloring.Materials && !(waterModel && m == water))
                 {
                     bool rocky = model[m] is PropKind.Rock or PropKind.Rubble;
                     c = SlopeColor(c, x, y, rocky);
                     if (rocky) c = SnowColor(c, x, y);
                 }
-                if (variation) c *= 0.95f + 0.1f * Mathf.Floor(Hash01(y, x) * 4f) / 3f;   // 4 shades
+                // soft patches of lighter and darker ground (smooth noise: no tile-sized squares of a shade)
+                if (variation) c *= 0.94f + 0.12f * Mathf.PerlinNoise(x * 0.11f + 31.7f, y * 0.11f + 7.3f);
                 c.a = 1f;
                 return c;
             }
@@ -705,6 +735,7 @@ namespace Wayfarer.View
             if (outskirts && coloring == Coloring.Materials) BuildOutskirts(grass);
             Debug.Log($"[Wayfarer] world models in {clock.ElapsedMilliseconds} ms, {root.GetComponentsInChildren<MeshRenderer>(true).Length} renderers");
             if (waterModel) BuildWater(water);
+            if (plantModels && coloring == Coloring.Materials) BuildSwamp(water);
         }
 
         /// Fields, forests and hills around the map up to the haze (Outskirts), with their trees.
@@ -1326,11 +1357,16 @@ namespace Wayfarer.View
             }
             if (parts.Count == 0) return;
             var waterMat = Own(MakeWaterMaterial());
+            waterMat.SetColor(BaseColorId, Color.white);   // the colour, the see-through and the duckweed are in the mask
+            waterMat.SetTexture(BaseMapId, Own(WaterMask(water)));
             foreach (var (key, part) in parts)
             {
                 var mesh = Own(new Mesh { name = $"Water {key}", indexFormat = UnityEngine.Rendering.IndexFormat.UInt32 });
                 mesh.SetVertices(part.verts);
                 mesh.SetTriangles(part.tris, 0);
+                var uv = new Vector2[part.verts.Count];
+                for (int k = 0; k < uv.Length; k++) uv[k] = new Vector2(part.verts[k].x / w.Width, part.verts[k].z / w.Height);
+                mesh.uv = uv;
                 var normals = new Vector3[part.verts.Count];
                 Array.Fill(normals, Vector3.up);
                 mesh.normals = normals;
@@ -1419,7 +1455,7 @@ namespace Wayfarer.View
                 animator.applyRootMotion = false;
                 animator.Rebind();                                         // a Humanoid takes its pose only once bound
                 animator.Update(Hash01(n.Tile.y, n.Tile.x) * 2f);        // not everyone breathes in step
-                Accessorize(person, entry);                               // in the pose, so things sit right
+                Accessorize(person, entry, n.Kind);                       // in the pose, so things sit right
             }
             if (accessoryAtlas != null) accessoryMat.SetTexture(BaseMapId, Own(accessoryAtlas.ToTexture()));
             if (animals) BuildAnimals(markers);
@@ -1624,7 +1660,9 @@ namespace Wayfarer.View
         /// Hats on heads, staffs and nets in the right hand, a basket or a lantern in the left, a
         /// quiver on the back: placed by the person's pose and parts in the world, then attached to
         /// the bone, so they move with it whatever way the bones are turned inside the model.
-        void Accessorize(Transform person, Battle.UnitModels.Entry entry)
+        /// `kind`: who the person is when not the entry's own kind (the herb witch in a villager's looks
+        /// carries herbs, not apples).
+        void Accessorize(Transform person, Battle.UnitModels.Entry entry, string kind = null)
         {
             if (entry.accessories == null || entry.accessories.Length == 0) return;
             if (accessoryAtlas == null)
@@ -1688,8 +1726,9 @@ namespace Wayfarer.View
             }
             var facing = Quaternion.LookRotation(person.forward, Vector3.up);
 
-            foreach (var thing in entry.accessories)
+            foreach (var worn in entry.accessories)
             {
+                var thing = worn == "basket" && kind == "herb witch" ? "herb basket" : worn;
                 Transform bone;
                 Vector3 at;
                 var turn = facing;
@@ -1719,6 +1758,7 @@ namespace Wayfarer.View
                         break;
                     }
                     case "basket":
+                    case "herb basket":
                     case "lantern":
                     {
                         // hanging from the left fist by its handle
@@ -1745,8 +1785,8 @@ namespace Wayfarer.View
                 if (thing == "lantern") go.transform.localScale = Vector3.one * height * 0.28f / 0.33f;   // the item model is 0.33 tall
                 go.AddComponent<MeshFilter>().sharedMesh = Own(mesh);
                 go.AddComponent<MeshRenderer>().sharedMaterial = accessoryMat;
-                bool inHand = thing is "crook" or "pitchfork" or "net" or "basket" or "lantern";
-                if (inHand && Part(thing is "basket" or "lantern" ? "ArmLeft" : "ArmRight") == null && bone != person)
+                bool inHand = thing is "crook" or "pitchfork" or "net" or "basket" or "herb basket" or "lantern";
+                if (inHand && Part(thing is "basket" or "herb basket" or "lantern" ? "ArmLeft" : "ArmRight") == null && bone != person)
                 {
                     // a Humanoid person's hand bone would lay a stick flat: follow the hand, stay upright
                     go.transform.SetParent(person, true);
@@ -1878,6 +1918,7 @@ namespace Wayfarer.View
                     // a garden lies square to the map, a little askew
                     go.transform.rotation = Quaternion.Euler(0f, 90f * Mathf.Floor(Hash01(s.Tile.x, s.Tile.y) * 4f) + (Hash01(s.Tile.y, s.Tile.x) - 0.5f) * 10f, 0f);
                 }
+                else if (WildSpot(s.Name, s.Tile, go.transform, ref top)) { }   // a log, a stump, a sunken cart (WorldSwamp.cs)
                 else if (village != null && village.Get("Prop_Crate") is GameObject kitCrate)
                 {
                     // by the barn's doors: a couple of crates, one on the other now and then
@@ -2035,6 +2076,7 @@ namespace Wayfarer.View
             foreach (var region in w.Regions)
             {
                 if (laidOut && region.Biome == "village") continue;
+                if (region.Biome == "swamp") { SwampBeasts(parent, region, Free); continue; }
                 int f = Array.FindIndex(Fauna, e => e.biome == region.Biome);
                 if (f < 0) continue;
                 var (_, count, mix) = Fauna[f];

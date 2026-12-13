@@ -199,6 +199,33 @@ namespace Wayfarer.View
             }
         }
 
+        /// The next mood to show everywhere (the L key, to see a place in another light); after the
+        /// last, back to each place its own. Returns what is shown now.
+        public string NextLook()
+        {
+            int i = string.IsNullOrEmpty(showOnly) ? -1 : moodList.FindIndex(m => m.name == showOnly);
+            i++;
+            showOnly = i < moodList.Count ? moodList[i].name : "";
+            bool en = Lang.Current == "en";
+            if (string.IsNullOrEmpty(showOnly)) return en ? "light: as meant for each place" : "свет: как задумано для места";
+            return (en ? "light: " : "свет: ") + Shown(showOnly, en);
+        }
+
+        // the moods' names for work on the look, in Russian and English (the list keeps its own names)
+        static readonly Dictionary<string, (string ru, string en)> Names = new()
+        {
+            ["Сонячне село"] = ("Солнечная деревня", "Sunny village"),
+            ["Ясний день"] = ("Ясный день", "Clear day"),
+            ["Лісова тінь"] = ("Лесная тень", "Forest shade"),
+            ["Вітряні пагорби"] = ("Ветреные холмы", "Windy hills"),
+            ["Болото"] = ("Болото", "Swamp"),
+            ["Руїни"] = ("Руины", "Ruins"),
+            ["Святкова ніч"] = ("Праздничная ночь", "Festive night"),
+            ["Надвечір'я"] = ("Предвечерье", "Late afternoon"),
+        };
+
+        static string Shown(string name, bool en) => Names.TryGetValue(name, out var n) ? (en ? n.en : n.ru) : name;
+
         Mood Pick()
         {
             string name = !string.IsNullOrEmpty(showOnly) ? showOnly : biomeMoods.Find(x => x.biome == biome)?.mood;

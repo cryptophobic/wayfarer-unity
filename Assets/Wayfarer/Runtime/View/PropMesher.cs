@@ -12,6 +12,8 @@ namespace Wayfarer.View
         None, Tree, Pine, DeadTree, Bush, Rock, Rubble, Fence, StoneWall, House, Tower, Pebbles, Reeds, Boulder, Grass, Flowers, Mushrooms,
         // a laid-out village's (append only: the nature kit stores kinds as numbers)
         Barn, Byre, Shed, Smithy, Well, Haystack,
+        // the swamp's own (WorldSwamp.cs): a twisted tree standing in the water
+        SwampTree,
     }
 
     /// Colours of the procedural props; WorldView fills it from its Inspector fields.
@@ -1179,8 +1181,20 @@ namespace Wayfarer.View
                     break;
                 }
                 case "basket":
+                case "herb basket":
                     b.Prism(Vector3.zero, id, 10, 0.08f * s, 0.1f * s, 0.1f * s, Straw * 0.85f);
-                    b.Disc(Vector3.up * 0.095f * s, 0.095f * s, 10, new Color(0.85f, 0.2f, 0.15f));   // apples inside
+                    if (kind == "herb basket")   // bunches of herbs sticking out, green and a little heather
+                    {
+                        b.Disc(Vector3.up * 0.095f * s, 0.095f * s, 10, new Color(0.36f, 0.46f, 0.2f));
+                        for (int i = 0; i < 7; i++)
+                        {
+                            float a = i * 2.4f;
+                            var herb = i % 3 == 2 ? new Color(0.55f, 0.38f, 0.52f) : new Color(0.38f + i * 0.02f, 0.5f, 0.22f);
+                            b.Box(new Vector3(Mathf.Cos(a) * 0.05f * s, 0.13f * s, Mathf.Sin(a) * 0.05f * s), new Vector3(0.012f, 0.05f, 0.012f) * s,
+                                  Quaternion.Euler(Mathf.Cos(a) * 20f, 0f, Mathf.Sin(a) * 20f), herb);
+                        }
+                    }
+                    else b.Disc(Vector3.up * 0.095f * s, 0.095f * s, 10, new Color(0.85f, 0.2f, 0.15f));   // apples inside
                     for (int i = 0; i <= 8; i++)
                     {
                         float a = Mathf.PI * i / 8f;

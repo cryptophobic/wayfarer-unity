@@ -39,6 +39,11 @@ namespace Wayfarer.View
                     var person = (kit != null ? kit.PersonFor(p.role) : null) ?? p.model ?? "villager";
                     if (Villager(parent, person, $"Villager {++folk} ({p.role})", at, look, seed) == null) folk--;
                 }
+                else if (p.kind == "herb camp")   // the herb witch's fire, cauldron and herbs (WorldSwamp)
+                {
+                    HerbWitchCamp(at, parent, seed);
+                    things++;
+                }
                 else if (p.kind == "fruit tree")
                 {
                     if (FruitTree(parent, at, seed)) things++; else unknown.Add(p.kind);
@@ -324,7 +329,16 @@ namespace Wayfarer.View
                 return w.Spawn;
             }
             var region = regions[(startNumber - 1) % regions.Count];
-            // outward from its middle, ring by ring, to the first tile of the region one can stand on
+            Debug.Log($"[Wayfarer] start: {biome} {(startNumber - 1) % regions.Count + 1} of {regions.Count} ({region.NameRu})");
+            return FootingIn(region.Id) ?? w.Spawn;
+        }
+
+        /// A tile of the region one can stand on, outward from its middle ring by ring.
+        public Vector2Int? FootingIn(int regionId)
+        {
+            var w = World;
+            if (regionId < 0 || regionId >= w.Regions.Count) return null;
+            var region = w.Regions[regionId];
             var c = region.Center;
             for (int k = 0; k < 60; k++)
             for (int dy = -k; dy <= k; dy++)
@@ -333,10 +347,9 @@ namespace Wayfarer.View
                 if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != k) continue;
                 int x = c.x + dx, y = c.y + dy;
                 if (!w.InBounds(x, y) || w.RegionAt(x, y) != region.Id || !OnFoot(x, y)) continue;
-                Debug.Log($"[Wayfarer] start: {biome} {(startNumber - 1) % regions.Count + 1} of {regions.Count} ({region.NameRu}), tile {x},{y}");
                 return new Vector2Int(x, y);
             }
-            return w.Spawn;
+            return null;
         }
 
         // ---------- beasts that walk about (View/Roamer.cs) ----------
@@ -364,6 +377,20 @@ namespace Wayfarer.View
                 PlaceAnimal(parent, rng.Next(2) == 0 ? "husky" : "shiba", x, y, rng, roam: 7f, roamSpeed: 1.1f);
                 i++;
             }
+        }
+
+        /// The tile one can stand on nearest to (x, y), ring by ring outward (for travel by the map).
+        public Vector2Int? NearestFooting(int x, int y)
+        {
+            var w = World;
+            for (int k = 0; k < 40; k++)
+            for (int dy = -k; dy <= k; dy++)
+            for (int dx = -k; dx <= k; dx++)
+            {
+                if (Mathf.Max(Mathf.Abs(dx), Mathf.Abs(dy)) != k) continue;
+                if (w.InBounds(x + dx, y + dy) && OnFoot(x + dx, y + dy)) return new Vector2Int(x + dx, y + dy);
+            }
+            return null;
         }
 
         // ---------- small birds (View/Critter.cs) ----------
