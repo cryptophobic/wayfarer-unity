@@ -1435,8 +1435,10 @@ namespace Wayfarer.View
             if (obstacleAtlas != null) obstacleMat.SetTexture(BaseMapId, Own(obstacleAtlas.ToTexture()));
             BuildItems(markers);
             BuildSpots(markers);
-            foreach (var n in w.Npcs)
+            npcBodies = new Transform[w.Npcs.Count];
+            for (int ni = 0; ni < w.Npcs.Count; ni++)
             {
+                var n = w.Npcs[ni];
                 var at = w.ToWorld(n.Tile.x + 1, n.Tile.y + 1, Ground(n.Tile));
                 var entry = people != null ? people.For(n.Kind) ?? people.For("villager") : null;
                 if (entry == null)   // no model for this kind: the old capsule
@@ -1456,11 +1458,23 @@ namespace Wayfarer.View
                 animator.Rebind();                                         // a Humanoid takes its pose only once bound
                 animator.Update(Hash01(n.Tile.y, n.Tile.x) * 2f);        // not everyone breathes in step
                 Accessorize(person, entry, n.Kind);                       // in the pose, so things sit right
+                npcBodies[ni] = person;
+                if (n.Kind == "herb witch") HerbWays(person, animator, n, at, Quaternion.Euler(0f, entry.yaw, 0f));   // out for herbs
             }
             if (accessoryAtlas != null) accessoryMat.SetTexture(BaseMapId, Own(accessoryAtlas.ToTexture()));
             if (animals) BuildAnimals(markers);
             BuildVillageLife(markers);
             // no discs at the start and the goal: the hero's feet went through them, and the tower needs no sign
+        }
+
+        Transform[] npcBodies;   // the people as they stand now (the herb witch walks about)
+
+        /// Where the n-th person is now: her model if she has one (she may have walked off), else her place.
+        public Vector3 NpcAt(int i)
+        {
+            if (npcBodies != null && i < npcBodies.Length && npcBodies[i] != null) return npcBodies[i].position;
+            var t = World.Npcs[i].Tile;
+            return World.ToWorld(t.x + 1, t.y + 1);
         }
 
         // ---------- the fog of war ----------

@@ -123,6 +123,7 @@ namespace Wayfarer.View
                 model.localScale = new Vector3(0.4f, 0.4f, 0.4f);
             }
             hero = new GameObject("Hero").transform;
+            HerbGatherer.Hero = hero;
             hero.SetParent(transform, false);
             model.SetParent(hero, false);
             model.localPosition = entry != null ? Vector3.zero : Vector3.up * 0.4f;
@@ -497,8 +498,9 @@ namespace Wayfarer.View
             float best = 1.5f;
             int npc = -1, spot = -1;
             Door door = null;
-            for (int i = 0; i < w.Npcs.Count && !doorsOnly; i++)
-                if (Dist(w.Npcs[i].Tile) < best) { best = Dist(w.Npcs[i].Tile); npc = i; spot = -1; door = null; }
+            float DistTo(Vector3 c) => Vector2.Distance(new Vector2(front.x, front.z), new Vector2(c.x, c.z));
+            for (int i = 0; i < w.Npcs.Count && !doorsOnly; i++)   // where she stands now (she may walk about)
+                if (DistTo(view.NpcAt(i)) < best) { best = DistTo(view.NpcAt(i)); npc = i; spot = -1; door = null; }
             for (int i = 0; i < w.Spots.Count && !doorsOnly; i++)
                 if (Dist(w.Spots[i].Tile) < best) { best = Dist(w.Spots[i].Tile); spot = i; npc = -1; door = null; }
             foreach (var d in w.Doors)

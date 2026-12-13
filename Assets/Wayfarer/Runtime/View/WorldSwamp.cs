@@ -954,5 +954,121 @@ namespace Wayfarer.View
                     break;
             }
         }
+
+        /// The herb witch's ways about her bog (HerbGatherer): places to pick at, where there is
+        /// water or reeds beside the ground, within a dozen tiles of her place in her own region;
+        /// the ways there and back around anything that blocks (her camp included).
+        void HerbWays(Transform person, Animator animator, Npc n, Vector3 at, Quaternion offset)
+        {
+            var w = World;
+            const int Reach = 11;
+            var home = n.Tile;
+            bool Ok(int x, int y) => w.InBounds(x, y) && Mathf.Abs(x - home.x) <= Reach && Mathf.Abs(y - home.y) <= Reach &&
+                                     w.RegionAt(x, y) == n.Region && w.IsWalkable(x, y) &&
+                                     w.MaterialAt(x, y).Name is not ("water" or "door");
+            bool Wet(int x, int y) => w.InBounds(x, y) && w.MaterialAt(x, y).Name is "water" or "reeds";
+
+            Vector2Int? start = null;
+            for (int k = 0; k < 4 && start == null; k++)
+                if (Ok(home.x + (k & 1), home.y + (k >> 1))) start = new Vector2Int(home.x + (k & 1), home.y + (k >> 1));
+            if (start == null) return;
+
+            // the ground she can get to, steps from her place
+            Dictionary<Vector2Int, Vector2Int> Flood(Vector2Int from)
+            {
+                var prev = new Dictionary<Vector2Int, Vector2Int> { [from] = from };
+                var q = new Queue<Vector2Int>();
+                q.Enqueue(from);
+                while (q.Count > 0)
+                {
+                    var c = q.Dequeue();
+                    foreach (var d in new[] { Vector2Int.right, Vector2Int.left, Vector2Int.up, Vector2Int.down })
+                    {
+                        var m = c + d;
+                        if (prev.ContainsKey(m) || !Ok(m.x, m.y)) continue;
+                        prev[m] = c;
+                        q.Enqueue(m);
+                    }
+                }
+                return prev;
+            }
+            var reach = Flood(start.Value);
+
+            // places to pick at: by water or reeds, away from her fire, a few tiles apart
+            var rng = new System.Random(home.x * 7 + home.y * 13 + w.Seed);
+            var candidates = new List<Vector2Int>();
+            foreach (var t in reach.Keys)
+            {
+                if (w.MaterialAt(t.x, t.y).Name == "boards" || (t - start.Value).sqrMagnitude < 16) continue;
+                bool wet = false;
+                for (int dy = -1; dy <= 1 && !wet; dy++)
+                for (int dx = -1; dx <= 1 && !wet; dx++)
+                    if ((dx != 0 || dy != 0) && Wet(t.x + dx, t.y + dy) || dx == 0 && dy == 0 && Wet(t.x, t.y)) wet = true;
+                if (wet) candidates.Add(t);
+            }
+            for (int i = candidates.Count - 1; i > 0; i--) { int j = rng.Next(i + 1); (candidates[i], candidates[j]) = (candidates[j], candidates[i]); }
+            var picks = new List<Vector2Int>();
+            foreach (var c in candidates)
+            {
+                if (picks.Count >= 10) break;
+                if (picks.TrueForAll(p => (p - c).sqrMagnitude >= 9)) picks.Add(c);
+            }
+            if (picks.Count == 0) return;
+
+            Vector3 Point(Vector2 t) => w.ToWorld(t.x, t.y, Footing(t.x, t.y));
+            bool Clear(Vector2 a, Vector2 b)
+            {
+                int steps = Mathf.CeilToInt(Vector2.Distance(a, b) * 4f);
+                for (int i = 1; i < steps; i++)
+                {
+                    var p = Vector2.Lerp(a, b, i / (float)steps);
+                    if (!Ok(Mathf.FloorToInt(p.x), Mathf.FloorToInt(p.y))) return false;
+                }
+                return true;
+            }
+            // the tile way from where she is to a tile, straightened where nothing is in between
+            List<Vector3> WayTo(Vector2Int goal, Vector3? end)
+            {
+                var now = w.ToTile(person.position);
+                if (!Ok(now.x, now.y)) now = start.Value;
+                var prev = Flood(now);
+                if (!prev.ContainsKey(goal)) return null;
+                var tiles = new List<Vector2>();
+                for (var c = goal; ; c = prev[c])
+                {
+                    tiles.Add(new Vector2(c.x + 0.5f, c.y + 0.5f));
+                    if (c == now) break;
+                }
+                tiles.Reverse();
+                var points = new List<Vector3>();
+                int a = 0;
+                while (a < tiles.Count - 1)
+                {
+                    int b = tiles.Count - 1;
+                    while (b > a + 1 && !Clear(tiles[a], tiles[b])) b--;
+                    // a few points along a long straight, so she keeps to the ground's height
+                    int bits = Mathf.Max(1, Mathf.CeilToInt(Vector2.Distance(tiles[a], tiles[b])));
+                    for (int i = 1; i <= bits; i++) points.Add(Point(Vector2.Lerp(tiles[a], tiles[b], i / (float)bits)));
+                    a = b;
+                }
+                if (end.HasValue) points.Add(end.Value);
+                return points;
+            }
+            Vector3 WetBeside(int k)
+            {
+                var t = picks[k];
+                for (int dy = -1; dy <= 1; dy++)
+                for (int dx = -1; dx <= 1; dx++)
+                    if ((dx != 0 || dy != 0) && Wet(t.x + dx, t.y + dy)) return Point(new Vector2(t.x + dx + 0.5f, t.y + dy + 0.5f));
+                return Point(new Vector2(t.x + 0.5f, t.y + 1.5f));
+            }
+
+            Vector3? camp = null;
+            foreach (var p in w.Props)
+                if (p.kind == "herb camp" && Mathf.Abs(p.x - home.x) <= 6 && Mathf.Abs(p.y - home.y) <= 6)
+                    camp = w.ToWorld(p.x + p.w / 2f, p.y + p.h / 2f);
+            person.gameObject.AddComponent<HerbGatherer>().Begin(animator, at, camp, picks.Count,
+                k => k < 0 ? WayTo(start.Value, at) : WayTo(picks[k], null), WetBeside, home.x * 31 + home.y, offset);
+        }
     }
 }
