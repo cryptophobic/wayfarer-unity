@@ -14,10 +14,11 @@ namespace Wayfarer.View
     /// which groups are beaten, the battle, the autosave.
     sealed class DemoEncounters
     {
-        // the line-ups of enemies.md that have units (1 bear, 2 troll, 3-4 watchmen, 5-7 robbers, three wolves)
+        // the line-ups of enemies.md that have units (1 bear, 3-4 watchmen, 5-7 robbers, three wolves);
+        // the troll (2) is left out for now: no model yet, and its placeholder capsule is in the way
         static readonly string[][] LineUps =
         {
-            new[] { "bear" }, new[] { "troll" }, new[] { "watchman" }, new[] { "watchman", "watchman" },
+            new[] { "bear" }, new[] { "watchman" }, new[] { "watchman", "watchman" },
             new[] { "cutthroat" }, new[] { "bowman" }, new[] { "cutthroat", "bowman" }, new[] { "wolf", "wolf", "wolf" },
         };
 

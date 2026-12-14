@@ -44,6 +44,7 @@ namespace Wayfarer.View
                     HerbWitchCamp(at, parent, seed);
                     things++;
                 }
+                else if (RuinProp(parent, p, at, look, seed)) things++;   // the sealed spring, its altar (WorldRuins.cs)
                 else if (p.kind == "fruit tree")
                 {
                     if (FruitTree(parent, at, seed)) things++; else unknown.Add(p.kind);

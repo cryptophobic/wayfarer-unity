@@ -1933,6 +1933,7 @@ namespace Wayfarer.View
                     go.transform.rotation = Quaternion.Euler(0f, 90f * Mathf.Floor(Hash01(s.Tile.x, s.Tile.y) * 4f) + (Hash01(s.Tile.y, s.Tile.x) - 0.5f) * 10f, 0f);
                 }
                 else if (WildSpot(s.Name, s.Tile, go.transform, ref top)) { }   // a log, a stump, a sunken cart (WorldSwamp.cs)
+                else if (RuinSpot(s.Name, s.Tile, go.transform, ref top)) { }   // an altar, a crypt, a dry well (WorldRuins.cs)
                 else if (village != null && village.Get("Prop_Crate") is GameObject kitCrate)
                 {
                     // by the barn's doors: a couple of crates, one on the other now and then

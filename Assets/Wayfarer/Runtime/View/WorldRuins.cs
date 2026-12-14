@@ -1,0 +1,350 @@
+using UnityEngine;
+
+namespace Wayfarer.View
+{
+    /// The ruins' find-spots drawn as what they are: an altar, a crypt, a caved-in cellar, an old
+    /// library, an armoury, a dry well, a heap of rubble, an old chest, what is left of a chapel. Masonry in the ruin walls'
+    /// stone (made here, like the walls), with books, blades, a shield and candles from the village
+    /// kit. Only for the eye: the spot's place and what it hides come from the world file.
+    public sealed partial class WorldView
+    {
+        static readonly string[] RuinSpots =
+            { "altar", "crypt", "collapsed_cellar", "old_library", "armory", "dry_well", "rubble", "chest", "chapel" };
+
+        /// The sanctuary's own things from the world file (ruins.py): the sealed spring, the altar
+        /// that looks at it.
+        bool RuinProp(Transform parent, Wayfarer.World.PropJson prop, Vector3 at, Vector3 look, int seed)
+        {
+            if (prop.kind is not ("sealed spring" or "altar")) return false;
+            var holder = new GameObject(prop.kind).transform;
+            holder.SetParent(parent, false);
+            holder.position = at;
+            float top = 0f;
+            if (prop.kind == "altar") RuinSpot("altar", new Vector2Int(prop.x, prop.y), holder, ref top, Quaternion.LookRotation(look), own: true);
+            else SealedSpring(holder, prop, seed);
+            return true;
+        }
+
+        bool RuinSpot(string name, Vector2Int tile, Transform holder, ref float top, Quaternion? facing = null, bool own = false)
+        {
+            if (System.Array.IndexOf(RuinSpots, name) < 0) return false;
+            var w = World;
+            if (name == "altar" && !own)
+                foreach (var a in w.Props)   // the sanctuary's altar stands here already: the spot is only its name
+                    if (a.kind == "altar" && Mathf.Abs(a.x - tile.x) <= 4 && Mathf.Abs(a.y - tile.y) <= 4) { top = 1.05f; return true; }
+            var m = new SwampMeshes();
+            var p = m.For(-1);
+            var rng = new System.Random(tile.x * 131 + tile.y * 7 + w.Seed);
+            float R() => (float)rng.NextDouble();
+            var turn = facing ?? Quaternion.Euler(0f, 90f * rng.Next(4) + (R() - 0.5f) * 16f, 0f);
+            if (facing != null) R();
+            holder.rotation = Quaternion.identity;
+            var stone = Palette().Wall;
+            Color Stone(float k = 1f) => stone * (k * (0.9f + 0.18f * R()));
+            var dark = new Color(0.10f, 0.09f, 0.08f);
+            var moss = new Color(0.33f, 0.43f, 0.20f);
+            var wood = new Color(0.40f, 0.29f, 0.19f);
+            var iron = new Color(0.25f, 0.25f, 0.27f);
+            var kit = VillageKit.Load();
+            void Block(Vector3 c, Vector3 half, float tiltY = 0f, Color? col = null) =>
+                m.Box(p, turn * c, half, turn * Quaternion.Euler((R() - 0.5f) * 4f, tiltY + (R() - 0.5f) * 6f, (R() - 0.5f) * 4f), col ?? Stone());
+            void Moss(Vector3 c, float r) => m.Box(p, turn * c, new Vector3(r, 0.012f, r * (0.6f + 0.5f * R())),
+                                                    turn * Quaternion.Euler(0f, R() * 90f, 0f), moss * (0.85f + 0.3f * R()));
+            void Stones(int n, float r, float size)   // loose stones about it
+            {
+                for (int k = 0; k < n; k++)
+                {
+                    float a = R() * Mathf.PI * 2f, d = r * (0.7f + 0.5f * R()), s = size * (0.5f + 0.7f * R());
+                    m.Box(p, turn * new Vector3(Mathf.Cos(a) * d, s * 0.4f, Mathf.Sin(a) * d), new Vector3(s, s * 0.7f, s * 0.8f),
+                          Quaternion.Euler(R() * 30f, R() * 180f, R() * 30f), Stone(0.95f));
+                }
+            }
+            Transform Piece(string model, Vector3 local, Vector3 euler, float size)
+            {
+                var src = kit != null ? kit.Get(model) : null;
+                if (src == null) return null;
+                var t = Instantiate(src, holder, false).transform;
+                Battle.HeldItems.Tint(t.gameObject);
+                t.localRotation = turn * Quaternion.Euler(euler);
+                var b = Bounds(t);
+                t.localScale = Vector3.one * (size / Mathf.Max(0.01f, Mathf.Max(b.size.x, b.size.y, b.size.z)));
+                t.position = holder.position + turn * local;
+                b = Bounds(t);
+                t.position += Vector3.up * (holder.position.y + local.y - b.min.y);
+                return t;
+            }
+
+            switch (name)
+            {
+                case "altar":
+                {
+                    // two worn steps, a block, a slab on top; a candle at each end, a book lying open
+                    Block(new Vector3(0f, 0.07f, 0f), new Vector3(0.75f, 0.07f, 0.55f), 0f, Stone(0.9f));
+                    Block(new Vector3(0f, 0.2f, 0.02f), new Vector3(0.62f, 0.07f, 0.44f));
+                    Block(new Vector3(0f, 0.5f, 0.02f), new Vector3(0.45f, 0.24f, 0.28f));
+                    Block(new Vector3(0f, 0.78f, 0.02f), new Vector3(0.58f, 0.05f, 0.36f), 0f, Stone(1.05f));
+                    Block(new Vector3(0.62f, 0.12f, -0.4f), new Vector3(0.1f, 0.07f, 0.08f), 25f);   // a chip off the step
+                    Moss(new Vector3(-0.35f, 0.15f, 0.38f), 0.14f);
+                    Moss(new Vector3(0.3f, 0.84f, 0.12f), 0.08f);
+                    foreach (float x in new[] { -0.44f, 0.44f })
+                    {
+                        m.Box(p, turn * new Vector3(x, 0.89f, 0.12f), new Vector3(0.035f, 0.06f, 0.035f), turn, new Color(0.88f, 0.84f, 0.72f));
+                        m.Box(p, turn * new Vector3(x, 0.97f, 0.12f), new Vector3(0.015f, 0.025f, 0.015f), turn, new Color(1f, 0.78f, 0.35f));
+                    }
+                    Piece("Book_5", new Vector3(0.05f, 0.83f, -0.04f), new Vector3(0f, 18f, 0f), 0.32f);
+                    top = 1.05f;
+                    break;
+                }
+                case "crypt":
+                {
+                    // a low vault in the ground: its stone box, the lid slid half off, the dark mouth, steps down
+                    Block(new Vector3(-0.55f, 0.18f, 0f), new Vector3(0.12f, 0.18f, 0.62f));
+                    Block(new Vector3(0.55f, 0.18f, 0f), new Vector3(0.12f, 0.18f, 0.62f));
+                    Block(new Vector3(0f, 0.18f, 0.55f), new Vector3(0.45f, 0.18f, 0.1f));
+                    m.Box(p, turn * new Vector3(0f, 0.02f, -0.1f), new Vector3(0.44f, 0.02f, 0.5f), turn, dark);
+                    for (int k = 0; k < 3; k++)   // steps going down into the dark
+                        m.Box(p, turn * new Vector3(0f, 0.05f - 0.04f * k, -0.45f + 0.18f * k), new Vector3(0.4f, 0.03f, 0.08f), turn, Stone(0.7f - 0.15f * k));
+                    m.Box(p, turn * new Vector3(0.35f, 0.4f, 0.25f), new Vector3(0.5f, 0.05f, 0.42f), turn * Quaternion.Euler(0f, 14f, -6f), Stone(1.02f));   // the lid, askew
+                    Moss(new Vector3(0.3f, 0.46f, 0.2f), 0.12f);
+                    Stones(5, 0.9f, 0.07f);
+                    top = 0.6f;
+                    break;
+                }
+                case "collapsed_cellar":
+                {
+                    // a cellar's mouth: a dark pit, its broken hatch, the stones that fell in round it
+                    m.Box(p, turn * new Vector3(0f, 0.015f, 0f), new Vector3(0.42f, 0.015f, 0.42f), turn, dark);
+                    for (int k = 0; k < 4; k++)   // the hatch: planks, two broken and sunk
+                        m.Box(p, turn * new Vector3(-0.3f + 0.2f * k, k == 1 ? -0.02f : 0.05f, k == 2 ? 0.25f : 0f),
+                              new Vector3(0.085f, 0.025f, k == 2 ? 0.2f : 0.42f), turn * Quaternion.Euler(k == 1 ? 18f : 0f, (R() - 0.5f) * 8f, k == 2 ? -12f : 0f), wood * (0.8f + 0.3f * R()));
+                    m.Box(p, turn * new Vector3(0f, 0.08f, -0.5f), new Vector3(0.48f, 0.08f, 0.09f), turn, Stone(0.95f));   // the lintel stone
+                    for (int k = 0; k < 4; k++)
+                    {
+                        var dir = Quaternion.Euler(0f, k * 90f + 45f, 0f);
+                        m.Mound(p, turn * (dir * new Vector3(0f, 0f, 0.62f)), 0.24f, 0.14f, Stone(0.85f), rng);
+                    }
+                    Stones(6, 0.7f, 0.08f);
+                    top = 0.4f;
+                    break;
+                }
+                case "old_library":
+                {
+                    // a bookcase fallen on its back among the stones, books spilled from it
+                    Block(new Vector3(0f, 0.1f, 0f), new Vector3(0.36f, 0.1f, 0.62f), 0f, wood * 0.85f);
+                    for (int k = 0; k < 3; k++)   // its shelves, seen from above
+                        m.Box(p, turn * new Vector3(0f, 0.21f, -0.4f + 0.4f * k), new Vector3(0.34f, 0.015f, 0.025f), turn, wood * 1.1f);
+                    m.Box(p, turn * new Vector3(0f, 0.16f, -0.2f), new Vector3(0.3f, 0.04f, 0.17f), turn, new Color(0.45f, 0.18f, 0.14f));   // spines still in it
+                    m.Box(p, turn * new Vector3(0f, 0.16f, 0.2f), new Vector3(0.3f, 0.04f, 0.15f), turn, new Color(0.22f, 0.3f, 0.36f));
+                    Piece("Book_5", new Vector3(0.55f, 0f, -0.3f), new Vector3(0f, 60f, 0f), 0.3f);
+                    Piece("Book_7", new Vector3(0.6f, 0f, 0.25f), new Vector3(0f, -30f, 0f), 0.28f);
+                    Piece("Book_5", new Vector3(-0.55f, 0f, 0.45f), new Vector3(0f, 140f, 0f), 0.26f);
+                    Piece("CandleStick_Stand", new Vector3(-0.6f, 0f, -0.45f), new Vector3(0f, 0f, 80f), 0.5f);   // knocked over
+                    Stones(5, 0.95f, 0.08f);
+                    top = 0.5f;
+                    break;
+                }
+                case "armory":
+                {
+                    // a weapon rack against a broken wall: the posts, the bar, a sword and an axe on it, a shield leaning
+                    Block(new Vector3(0f, 0.35f, 0.35f), new Vector3(0.62f, 0.35f, 0.13f));
+                    Block(new Vector3(0.35f, 0.8f, 0.35f), new Vector3(0.27f, 0.12f, 0.12f));
+                    foreach (float x in new[] { -0.4f, 0.4f })
+                        m.Box(p, turn * new Vector3(x, 0.4f, 0.12f), new Vector3(0.035f, 0.4f, 0.035f), turn, wood);
+                    m.Box(p, turn * new Vector3(0f, 0.62f, 0.12f), new Vector3(0.46f, 0.03f, 0.03f), turn, wood * 0.9f);
+                    m.Box(p, turn * new Vector3(0f, 0.18f, 0.12f), new Vector3(0.46f, 0.03f, 0.03f), turn, wood * 0.9f);
+                    Piece("Sword_Bronze", new Vector3(-0.15f, 0.1f, 0.06f), new Vector3(0f, 0f, 0f), 0.75f);
+                    Piece("Axe_Bronze", new Vector3(0.2f, 0.1f, 0.06f), new Vector3(0f, 0f, 0f), 0.6f);
+                    Piece("Shield_Wooden", new Vector3(-0.55f, 0f, -0.25f), new Vector3(-20f, 30f, 0f), 0.5f);
+                    m.Box(p, turn * new Vector3(0.5f, 0.02f, -0.3f), new Vector3(0.05f, 0.02f, 0.25f), turn * Quaternion.Euler(0f, 40f, 0f), iron);   // a rusty blade on the ground
+                    Stones(4, 0.85f, 0.08f);
+                    top = 1.0f;
+                    break;
+                }
+                case "dry_well":
+                {
+                    // a well with no roof any more: a ring of stones, broken down on one side, dark and dry inside
+                    const int n = 10;
+                    for (int k = 0; k < n; k++)
+                    {
+                        if (k == 3 || k == 4 && R() < 0.5f) continue;   // the broken side
+                        float a = k * Mathf.PI * 2f / n;
+                        int courses = k == 2 || k == 5 ? 1 : 2;
+                        for (int c = 0; c < courses; c++)
+                            m.Box(p, turn * new Vector3(Mathf.Cos(a) * 0.48f, 0.12f + c * 0.22f, Mathf.Sin(a) * 0.48f), new Vector3(0.1f, 0.11f, 0.16f),
+                                  turn * Quaternion.Euler(0f, -a * Mathf.Rad2Deg + (R() - 0.5f) * 8f, 0f), Stone());
+                    }
+                    m.Disc(p, Vector3.up * 0.03f, 0.38f, 0f, 0f, dark, 10);
+                    for (int k = 0; k < 3; k++)   // the fallen stones of the broken side
+                        m.Box(p, turn * new Vector3(Mathf.Cos(1.9f) * (0.7f + 0.15f * k), 0.07f, Mathf.Sin(1.9f) * (0.7f + 0.15f * k)), new Vector3(0.1f, 0.07f, 0.15f),
+                              Quaternion.Euler(R() * 20f, R() * 180f, R() * 20f), Stone(0.95f));
+                    Moss(new Vector3(0.45f, 0.46f, 0f), 0.08f);
+                    m.Box(p, turn * new Vector3(-0.6f, 0.02f, -0.45f), new Vector3(0.03f, 0.02f, 0.35f), turn * Quaternion.Euler(0f, 30f, 0f), wood * 0.8f);   // the old windlass beam, fallen
+                    top = 0.6f;
+                    break;
+                }
+                case "rubble":
+                {
+                    // a heap of fallen blocks, some still in courses
+                    m.Mound(p, Vector3.zero, 0.75f, 0.28f, Stone(0.85f), rng);
+                    for (int k = 0; k < 9; k++)
+                    {
+                        float a = R() * Mathf.PI * 2f, d = 0.55f * R();
+                        m.Box(p, turn * new Vector3(Mathf.Cos(a) * d, 0.22f + (0.55f - d) * 0.35f, Mathf.Sin(a) * d), new Vector3(0.2f, 0.1f, 0.13f),
+                              Quaternion.Euler(R() * 30f - 15f, R() * 180f, R() * 30f - 15f), Stone());
+                    }
+                    Block(new Vector3(0.55f, 0.1f, 0.4f), new Vector3(0.24f, 0.1f, 0.14f), 20f);
+                    Moss(new Vector3(-0.2f, 0.33f, 0.1f), 0.1f);
+                    top = 0.65f;
+                    break;
+                }
+                case "chapel":
+                {
+                    // what is left of a chapel: a piece of its front with the doorway, the arch over it
+                    // half fallen, a stone cross on the higher pier; an old pew before it
+                    for (int c = 0; c < 6; c++)   // the left pier, standing tall
+                        Block(new Vector3(-0.6f, 0.13f + c * 0.25f, 0.35f), new Vector3(0.2f, 0.12f, 0.14f));
+                    for (int c = 0; c < 3; c++)   // the right one, broken lower
+                        Block(new Vector3(0.6f, 0.13f + c * 0.25f, 0.35f), new Vector3(0.2f, 0.12f, 0.14f));
+                    for (int k = 0; k < 3; k++)   // the arch's stones still on the left
+                    {
+                        float a = Mathf.PI * (0.95f - k * 0.17f);
+                        m.Box(p, turn * new Vector3(Mathf.Cos(a) * 0.48f, 1.5f + Mathf.Sin(a) * 0.4f, 0.35f), new Vector3(0.1f, 0.09f, 0.13f),
+                              turn * Quaternion.Euler(0f, 0f, a * Mathf.Rad2Deg - 90f), Stone());
+                    }
+                    m.Box(p, turn * new Vector3(-0.6f, 1.78f, 0.35f), new Vector3(0.035f, 0.2f, 0.035f), turn, Stone(1.05f));   // the cross
+                    m.Box(p, turn * new Vector3(-0.6f, 1.83f, 0.35f), new Vector3(0.12f, 0.03f, 0.035f), turn, Stone(1.05f));
+                    Moss(new Vector3(0.6f, 0.76f, 0.35f), 0.12f);
+                    for (int k = 0; k < 3; k++)   // the arch's fallen stones
+                        m.Box(p, turn * new Vector3(0.75f + 0.12f * k, 0.07f, 0.0f - 0.15f * k), new Vector3(0.1f, 0.07f, 0.13f),
+                              Quaternion.Euler(R() * 20f, R() * 180f, R() * 20f), Stone(0.95f));
+                    Piece("Bench", new Vector3(0f, 0f, -0.45f), new Vector3(0f, 6f, 0f), 0.9f);
+                    top = 2.05f;
+                    break;
+                }
+                case "chest":
+                {
+                    // an old iron-bound chest, its lid ajar, half sunk among the stones
+                    m.Box(p, turn * new Vector3(0f, 0.17f, 0f), new Vector3(0.36f, 0.17f, 0.23f), turn, wood);
+                    m.Box(p, turn * new Vector3(0f, 0.38f, 0.05f), new Vector3(0.37f, 0.05f, 0.24f), turn * Quaternion.Euler(-14f, 0f, 0f), wood * 1.08f);   // the lid
+                    foreach (float x in new[] { -0.24f, 0.24f })
+                    {
+                        m.Box(p, turn * new Vector3(x, 0.17f, 0f), new Vector3(0.025f, 0.18f, 0.245f), turn, iron);
+                        m.Box(p, turn * new Vector3(x, 0.39f, 0.05f), new Vector3(0.025f, 0.055f, 0.25f), turn * Quaternion.Euler(-14f, 0f, 0f), iron);
+                    }
+                    m.Box(p, turn * new Vector3(0f, 0.27f, -0.24f), new Vector3(0.05f, 0.06f, 0.015f), turn, new Color(0.55f, 0.47f, 0.25f));   // the lock
+                    Stones(5, 0.6f, 0.08f);
+                    top = 0.6f;
+                    break;
+                }
+            }
+            Finish(m, p, holder, $"Spot {name}");
+            return true;
+        }
+
+        void Finish(SwampMeshes m, Pieces p, Transform holder, string name)
+        {
+            if (p.v.Count > 0)
+            {
+                var mesh = Own(new Mesh { name = name });
+                mesh.SetVertices(p.v);
+                mesh.SetUVs(0, p.uv);
+                mesh.SetTriangles(p.t, 0);
+                mesh.RecalculateNormals();
+                mesh.RecalculateBounds();
+                var mat = Own(MakeMaterial(Color.white));
+                mat.SetTexture(BaseMapId, Own(m.atlas.ToTexture()));
+                var go = new GameObject("Model");
+                go.transform.SetParent(holder, false);
+                go.AddComponent<MeshFilter>().sharedMesh = mesh;
+                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+            }
+        }
+
+        /// The spring the Church sealed: a round stone basin, its water long gone, the bottom dried
+        /// and cracked with a pale line where the water stood; in the middle a squat stone plug with
+        /// the Church's silver seal on it, chained to iron pegs in the rim; the lip it ran out by.
+        void SealedSpring(Transform holder, Wayfarer.World.PropJson prop, int seed)
+        {
+            var m = new SwampMeshes();
+            var p = m.For(-1);
+            var rng = new System.Random(seed);
+            float R() => (float)rng.NextDouble();
+            var stone = Palette().Wall;
+            Color Stone(float k = 1f) => stone * (k * (0.9f + 0.18f * R()));
+            var mud = new Color(0.44f, 0.37f, 0.27f);
+            var crack = new Color(0.18f, 0.14f, 0.10f);
+            var lime = new Color(0.78f, 0.75f, 0.66f);
+            var silver = new Color(0.74f, 0.76f, 0.80f);
+            var iron = new Color(0.24f, 0.23f, 0.24f);
+            var moss = new Color(0.33f, 0.43f, 0.20f);
+            var reed = new Color(0.58f, 0.50f, 0.33f);
+            float radius = Mathf.Min(prop.w, prop.h) * 0.5f - 0.1f;
+            int outflow = rng.Next(4);   // the side it ran out by
+            var outDir = Quaternion.Euler(0f, outflow * 90f, 0f);
+
+            // the bottom: dried mud, a little sunk, the pale line of the old water round it, cracks
+            m.Disc(p, Vector3.up * 0.04f, radius - 0.25f, 0f, 0f, mud, 14);
+            m.Disc(p, Vector3.up * 0.05f, radius - 0.3f, 0f, 0.9f, lime, 14);
+            m.Disc(p, Vector3.up * 0.055f, radius - 0.42f, 0f, 0f, mud * 1.04f, 14);
+            for (int k = 0; k < 14; k++)
+            {
+                float a = R() * 360f, d = 0.55f + R() * (radius - 1.1f), len = 0.25f + R() * 0.35f;
+                var dir = Quaternion.Euler(0f, a, 0f);
+                m.Box(p, dir * new Vector3(0f, 0.062f, d), new Vector3(0.012f, 0.006f, len * 0.5f), dir * Quaternion.Euler(0f, (R() - 0.5f) * 50f, 0f), crack);
+            }
+            // the rim: a ring of blocks, two courses, broken here and there, moss on it
+            const int n = 16;
+            for (int k = 0; k < n; k++)
+            {
+                float a = (k + 0.5f) * 360f / n;
+                var dir = Quaternion.Euler(0f, a, 0f);
+                bool lip = Mathf.Abs(Mathf.DeltaAngle(a, outflow * 90f)) < 360f / n;   // the outflow: a low notch
+                bool broken = !lip && R() < 0.15f;
+                int courses = lip ? 0 : broken ? 1 : 2;
+                for (int c = 0; c < courses; c++)
+                    m.Box(p, dir * new Vector3(0f, 0.12f + c * 0.22f, radius - 0.12f), new Vector3(radius * 0.21f, 0.11f, 0.15f),
+                          dir * Quaternion.Euler((R() - 0.5f) * 4f, (R() - 0.5f) * 5f, (R() - 0.5f) * 3f), Stone());
+                if (lip) m.Box(p, dir * new Vector3(0f, 0.05f, radius - 0.05f), new Vector3(radius * 0.2f, 0.05f, 0.3f), dir, Stone(0.85f));
+                if (broken && R() < 0.7f)   // its stone fallen in
+                    m.Box(p, dir * new Vector3(0.1f, 0.1f, radius - 0.55f), new Vector3(0.18f, 0.09f, 0.13f), Quaternion.Euler(R() * 25f, R() * 180f, R() * 25f), Stone(0.95f));
+                if (!lip && R() < 0.3f)
+                    m.Box(p, dir * new Vector3(0f, 0.12f + courses * 0.22f + 0.005f, radius - 0.12f), new Vector3(radius * 0.13f, 0.01f, 0.1f), dir, moss * (0.85f + 0.3f * R()));
+            }
+            // the seal: a squat stone plug where the water rose, a silver plate on it with the Church's
+            // star, four chains to iron pegs in the rim
+            m.Log(p, Vector3.zero, Vector3.up * 0.5f, 0.55f, Stone(1.05f), Stone(1.1f));
+            m.Disc(p, Vector3.up * 0.505f, 0.42f, 0f, 0f, silver, 16);
+            m.Disc(p, Vector3.up * 0.51f, 0.35f, 0f, 0f, silver * 0.66f, 16);   // the engraved ring
+            m.Disc(p, Vector3.up * 0.515f, 0.3f, 0f, 0f, silver, 16);
+            for (int k = 0; k < 8; k++)   // the star's eight rays, long and short
+            {
+                var dir = Quaternion.Euler(0f, k * 45f, 0f);
+                float len = k % 2 == 0 ? 0.13f : 0.08f;
+                m.Box(p, dir * new Vector3(0f, 0.52f, len), new Vector3(0.025f, 0.004f, len), dir, silver * 0.6f);
+            }
+            for (int k = 0; k < 4; k++)
+            {
+                var dir = Quaternion.Euler(0f, k * 90f + 45f, 0f);
+                var from = dir * new Vector3(0f, 0.42f, 0.55f);
+                var to = dir * new Vector3(0f, 0.5f, radius - 0.12f);
+                m.Box(p, to + Vector3.up * 0.04f, new Vector3(0.04f, 0.06f, 0.04f), dir, iron);   // the peg
+                for (int l = 0; l < 6; l++)   // the chain's links, sagging between
+                {
+                    float f = (l + 0.5f) / 6f;
+                    var c = Vector3.Lerp(from, to, f) + Vector3.down * Mathf.Sin(f * Mathf.PI) * 0.12f;
+                    m.Box(p, c, new Vector3(0.025f, l % 2 == 0 ? 0.035f : 0.012f, 0.06f), dir, iron * (0.9f + 0.2f * R()));
+                }
+            }
+            // dry reeds where the water's edge was
+            for (int k = 0; k < 10; k++)
+            {
+                float a = R() * 360f, d = radius - 0.45f - R() * 0.2f;
+                var dir = Quaternion.Euler(0f, a, 0f);
+                for (int s = 0; s < 3; s++)
+                    m.Box(p, dir * new Vector3((s - 1) * 0.05f, 0.25f, d), new Vector3(0.012f, 0.22f + R() * 0.08f, 0.012f),
+                          dir * Quaternion.Euler((R() - 0.5f) * 30f, 0f, (R() - 0.5f) * 30f), reed * (0.8f + 0.3f * R()));
+            }
+            Finish(m, p, holder, "Sealed spring");
+        }
+    }
+}
