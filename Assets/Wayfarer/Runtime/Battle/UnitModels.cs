@@ -9,6 +9,18 @@ namespace Wayfarer.Battle
     [CreateAssetMenu(menuName = "Wayfarer/Unit Models", fileName = "UnitModels")]
     public sealed class UnitModels : ScriptableObject
     {
+        /// A clip's own name: "Armature|Walk" -> "Walk"; a model that names its clips after itself
+        /// ("SpiderArmature|Spider_Walk") the same -> "Walk".
+        public static string ClipName(string clip)
+        {
+            var name = clip.Substring(clip.LastIndexOf('|') + 1);
+            foreach (var own in OwnPrefixes)
+                if (name.StartsWith(own)) return name.Substring(own.Length);
+            return name;
+        }
+
+        static readonly string[] OwnPrefixes = { "Spider_" };
+
         [Serializable]
         public sealed class Entry
         {

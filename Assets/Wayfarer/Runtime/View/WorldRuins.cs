@@ -54,12 +54,13 @@ namespace Wayfarer.View
         /// that looks at it.
         bool RuinProp(Transform parent, Wayfarer.World.PropJson prop, Vector3 at, Vector3 look, int seed)
         {
-            if (prop.kind is not ("sealed spring" or "altar")) return false;
+            if (prop.kind is not ("sealed spring" or "altar" or "chapel ruin")) return false;
             var holder = new GameObject(prop.kind).transform;
             holder.SetParent(parent, false);
             holder.position = at;
             float top = 0f;
             if (prop.kind == "altar") RuinSpot("altar", new Vector2Int(prop.x, prop.y), holder, ref top, Quaternion.LookRotation(look), own: true);
+            else if (prop.kind == "chapel ruin") RuinSpot("chapel", new Vector2Int(prop.x, prop.y), holder, ref top, Quaternion.LookRotation(-look), own: true);
             else SealedSpring(holder, prop, seed);
             return true;
         }
@@ -68,9 +69,10 @@ namespace Wayfarer.View
         {
             if (System.Array.IndexOf(RuinSpots, name) < 0) return false;
             var w = World;
-            if (name == "altar" && !own)
-                foreach (var a in w.Props)   // the sanctuary's altar stands here already: the spot is only its name
-                    if (a.kind == "altar" && Mathf.Abs(a.x - tile.x) <= 4 && Mathf.Abs(a.y - tile.y) <= 4) { top = 1.05f; return true; }
+            string laidOut = name switch { "altar" => "altar", "chapel" => "chapel ruin", _ => null };
+            if (laidOut != null && !own)
+                foreach (var a in w.Props)   // the sanctuary's own thing stands here already: the spot is only its name
+                    if (a.kind == laidOut && Mathf.Abs(a.x - tile.x) <= 5 && Mathf.Abs(a.y - tile.y) <= 5) { top = 0.2f; return true; }
             var m = new SwampMeshes();
             var p = m.For(-1);
             var rng = new System.Random(tile.x * 131 + tile.y * 7 + w.Seed);
@@ -87,8 +89,16 @@ namespace Wayfarer.View
             var kit = VillageKit.Load();
             void Block(Vector3 c, Vector3 half, float tiltY = 0f, Color? col = null) =>
                 m.Box(p, turn * c, half, turn * Quaternion.Euler((R() - 0.5f) * 4f, tiltY + (R() - 0.5f) * 6f, (R() - 0.5f) * 4f), col ?? Stone());
-            void Moss(Vector3 c, float r) => m.Box(p, turn * c, new Vector3(r, 0.012f, r * (0.6f + 0.5f * R())),
-                                                    turn * Quaternion.Euler(0f, R() * 90f, 0f), moss * (0.85f + 0.3f * R()));
+            void Moss(Vector3 c, float r)   // a few low cushions of moss, muted, sitting into the stone
+            {
+                for (int q = 0; q < 3; q++)
+                {
+                    float rr = r * (0.35f + 0.35f * R());
+                    var off = new Vector3((R() - 0.5f) * r, -0.006f, (R() - 0.5f) * r);
+                    m.Box(p, turn * (c + off), new Vector3(rr, 0.01f, rr * (0.6f + 0.5f * R())),
+                          turn * Quaternion.Euler(0f, R() * 90f, 0f), Color.Lerp(moss, stone * 0.55f, 0.35f) * (0.85f + 0.3f * R()));
+                }
+            }
             void Stones(int n, float r, float size)   // loose stones about it
             {
                 for (int k = 0; k < n; k++)
@@ -104,9 +114,9 @@ namespace Wayfarer.View
                 if (src == null) return null;
                 var t = Instantiate(src, holder, false).transform;
                 Battle.HeldItems.Tint(t.gameObject);
-                t.localRotation = turn * Quaternion.Euler(euler);
+                t.localRotation = turn * Quaternion.Euler(euler) * src.transform.localRotation;   // the kit's own turn (its files lie Z-up) kept
                 var b = Bounds(t);
-                t.localScale = Vector3.one * (size / Mathf.Max(0.01f, Mathf.Max(b.size.x, b.size.y, b.size.z)));
+                t.localScale *= size / Mathf.Max(0.001f, Mathf.Max(b.size.x, b.size.y, b.size.z));   // the kit's pieces come scaled (x100): keep that
                 t.position = holder.position + turn * local;
                 b = Bounds(t);
                 t.position += Vector3.up * (holder.position.y + local.y - b.min.y);
@@ -238,26 +248,65 @@ namespace Wayfarer.View
                 }
                 case "chapel":
                 {
-                    // what is left of a chapel: a piece of its front with the doorway, the arch over it
-                    // half fallen, a stone cross on the higher pier; an old pew before it
-                    for (int c = 0; c < 6; c++)   // the left pier, standing tall
-                        Block(new Vector3(-0.6f, 0.13f + c * 0.25f, 0.35f), new Vector3(0.2f, 0.12f, 0.14f));
-                    for (int c = 0; c < 3; c++)   // the right one, broken lower
-                        Block(new Vector3(0.6f, 0.13f + c * 0.25f, 0.35f), new Vector3(0.2f, 0.12f, 0.14f));
-                    for (int k = 0; k < 3; k++)   // the arch's stones still on the left
+                    // what is left of the sanctuary's chapel: its east gable standing, a pointed window
+                    // through it, the cross on top; the stubs of the side walls; the bell fallen from its
+                    // cote lying in front, green with age; an old pew. Always the gable at the back
+                    // (north), so the camera sees its face.
+                    if (!own) turn = Quaternion.Euler(0f, (R() - 0.5f) * 10f, 0f);
+                    const float back = 0.72f, half = 1.4f;
+                    float Gable(float y) => y < 2.05f ? half : half * Mathf.Clamp01((3.15f - y) / 1.1f);
+                    float Window(float y) => y < 0.7f || y > 2.45f ? 0f : y < 1.85f ? 0.27f : 0.27f * Mathf.Sqrt(Mathf.Clamp01((2.45f - y) / 0.6f));
+                    for (int row = 0; row < 14; row++)
                     {
-                        float a = Mathf.PI * (0.95f - k * 0.17f);
-                        m.Box(p, turn * new Vector3(Mathf.Cos(a) * 0.48f, 1.5f + Mathf.Sin(a) * 0.4f, 0.35f), new Vector3(0.1f, 0.09f, 0.13f),
-                              turn * Quaternion.Euler(0f, 0f, a * Mathf.Rad2Deg - 90f), Stone());
+                        float y0 = row * 0.23f, yc = y0 + 0.115f;
+                        float hw = Gable(yc), win = Window(yc);
+                        if (hw < 0.1f) break;
+                        float x = -hw;
+                        while (x < hw - 0.05f)
+                        {
+                            float bw = Mathf.Min(0.26f + R() * 0.12f, hw - x);
+                            float cx = x + bw * 0.5f;
+                            bool hole = win > 0f && Mathf.Abs(cx) < win + bw * 0.5f - 0.03f;
+                            bool broken = cx > 0.7f && yc > 1.6f;   // the top right fallen in, all of it (nothing left hanging)
+                            if (!hole && !broken) Block(new Vector3(cx, yc, back), new Vector3(bw * 0.5f - 0.012f, 0.11f, 0.14f));
+                            x += bw;
+                        }
                     }
-                    m.Box(p, turn * new Vector3(-0.6f, 1.78f, 0.35f), new Vector3(0.035f, 0.2f, 0.035f), turn, Stone(1.05f));   // the cross
-                    m.Box(p, turn * new Vector3(-0.6f, 1.83f, 0.35f), new Vector3(0.12f, 0.03f, 0.035f), turn, Stone(1.05f));
-                    Moss(new Vector3(0.6f, 0.76f, 0.35f), 0.12f);
-                    for (int k = 0; k < 3; k++)   // the arch's fallen stones
-                        m.Box(p, turn * new Vector3(0.75f + 0.12f * k, 0.07f, 0.0f - 0.15f * k), new Vector3(0.1f, 0.07f, 0.13f),
+                    // the window's sill and the stones of its pointed head, lighter
+                    Block(new Vector3(0f, 0.68f, back - 0.05f), new Vector3(0.33f, 0.04f, 0.18f), 0f, Stone(1.1f));
+                    // the bell-cote on the apex: two piers and a little gable roof over an empty arch
+                    // (its bell lies below), the cross on top
+                    foreach (float sx in new[] { -0.24f, 0.24f })
+                        for (int c = 0; c < 3; c++)
+                            Block(new Vector3(sx, 3.0f + c * 0.2f, back), new Vector3(0.08f, 0.1f, 0.13f));
+                    Block(new Vector3(0f, 3.64f, back), new Vector3(0.34f, 0.05f, 0.16f), 0f, Stone(1.05f));
+                    foreach (float sd in new[] { -1f, 1f })
+                        m.Box(p, turn * new Vector3(sd * 0.17f, 3.76f, back), new Vector3(0.21f, 0.035f, 0.17f), turn * Quaternion.Euler(0f, 0f, -sd * 32f), Stone(0.8f));
+                    m.Box(p, turn * new Vector3(0f, 4.08f, back), new Vector3(0.04f, 0.2f, 0.04f), turn, Stone(1.1f));   // the cross
+                    m.Box(p, turn * new Vector3(0f, 4.15f, back), new Vector3(0.13f, 0.035f, 0.04f), turn, Stone(1.1f));
+                    // the side walls' stubs, running forward from the gable's ends
+                    for (int sd = -1; sd <= 1; sd += 2)
+                    {
+                        int rows = sd < 0 ? 3 : 2;
+                        for (int row = 0; row < rows; row++)
+                            for (int k = 0; k < 2 - (row == rows - 1 ? 1 : 0); k++)
+                                Block(new Vector3(sd * (half - 0.07f), 0.115f + row * 0.23f, back - 0.3f - k * 0.34f), new Vector3(0.14f, 0.11f, 0.16f));
+                    }
+                    // the bell, fallen: lying on its side, its mouth to the camera, green bronze
+                    {
+                        var bronze = new Color(0.38f, 0.47f, 0.36f);
+                        var bell = new Vector3(0.55f, 0.22f, -0.15f);
+                        var axis = Quaternion.Euler(0f, 35f, 0f) * Vector3.right;
+                        m.Log(p, turn * (bell - axis * 0.2f), turn * (bell + axis * 0.02f), 0.12f, bronze, bronze * 0.8f);
+                        m.Log(p, turn * (bell + axis * 0.02f), turn * (bell + axis * 0.16f), 0.18f, bronze * 0.95f, bronze * 0.8f);
+                        m.Log(p, turn * (bell + axis * 0.16f), turn * (bell + axis * 0.22f), 0.23f, bronze * 1.05f, new Color(0.12f, 0.12f, 0.1f));   // the lip, dark inside
+                        m.Log(p, turn * (bell - axis * 0.28f), turn * (bell - axis * 0.2f), 0.05f, bronze * 0.9f, bronze);   // the crown
+                    }
+                    for (int k = 0; k < 4; k++)   // the gable's fallen stones
+                        m.Box(p, turn * new Vector3(0.35f + 0.18f * k + R() * 0.1f, 0.07f, 0.35f - 0.12f * k), new Vector3(0.12f, 0.07f, 0.1f),
                               Quaternion.Euler(R() * 20f, R() * 180f, R() * 20f), Stone(0.95f));
-                    Piece("Bench", new Vector3(0f, 0f, -0.45f), new Vector3(0f, 6f, 0f), 0.9f);
-                    top = 2.05f;
+                    Piece("Bench", new Vector3(-0.2f, 0f, -0.62f), new Vector3(0f, 4f, 0f), 1.4f);
+                    top = 4.4f;
                     break;
                 }
                 case "chest":

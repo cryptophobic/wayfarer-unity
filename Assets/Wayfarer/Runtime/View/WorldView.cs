@@ -379,7 +379,7 @@ namespace Wayfarer.View
         public void Load(string manifestJson, Func<string, string> read)
         {
             World = WorldLoader.Load(manifestJson, read);
-            springs = null;   // the sealed springs of this world, found again (WorldRuins.cs)
+            springs = null; PropMesher.Fallen.Clear();   // the sealed springs of this world, found again (WorldRuins.cs)
             FillElevation();
             Rebuild();
         }
@@ -1466,6 +1466,9 @@ namespace Wayfarer.View
             if (accessoryAtlas != null) accessoryMat.SetTexture(BaseMapId, Own(accessoryAtlas.ToTexture()));
             if (animals) BuildAnimals(markers);
             BuildVillageLife(markers);
+            RuinWebs(markers);   // cobwebs in the old walls' corners (WorldRuinsFolk.cs)
+            if (animals) RuinSpiders(markers);   // spiders by the webs (WorldRuinsFolk.cs)
+            RuinFloor(markers);   // the ruins' old paving (WorldRuinsFolk.cs)
             // no discs at the start and the goal: the hero's feet went through them, and the tower needs no sign
         }
 
@@ -2234,7 +2237,7 @@ namespace Wayfarer.View
             AnimationClip clip = null;
             foreach (var c in entry.controller.animationClips)
             {
-                var name = c.name.Substring(c.name.LastIndexOf('|') + 1);
+                var name = Battle.UnitModels.ClipName(c.name);
                 if (name == want || want == "Eating" && name == "Idle_Eating") { clip = c; break; }
                 if (name == "Idle" && clip == null) clip = c;
             }
@@ -2246,7 +2249,7 @@ namespace Wayfarer.View
             if (roam > 0f)
                 foreach (var name in new[] { "Walk", "WalkSlow", "Walking_A" })
                 {
-                    walk = Array.Find(entry.controller.animationClips, c => c.name.Substring(c.name.LastIndexOf('|') + 1) == name);
+                    walk = Array.Find(entry.controller.animationClips, c => Battle.UnitModels.ClipName(c.name) == name);
                     if (walk != null) break;
                 }
             var graph = UnityEngine.Playables.PlayableGraph.Create($"Animal {kind}");

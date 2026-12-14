@@ -246,6 +246,7 @@ namespace Wayfarer.Editor
         // (lengths are in battle cells next to the KayKit heroes; the world map scales them down with its people)
         static readonly (string kind, string model, float length, UnitModels.Tint[] coat)[] Beasts =
         {
+            ("spider", "PolyPizza/Spider/Spider", 0.4f, new UnitModels.Tint[0]),   // a big cave spider (Poly Pizza, Quaternius, CC0); its own colours
             ("wolf", "Wolf", 1.45f, new[]   // about waist-high to the KayKit heroes
             {
                 new UnitModels.Tint("Main", new Color(0.5f, 0.46f, 0.41f)),        // grey-brown back

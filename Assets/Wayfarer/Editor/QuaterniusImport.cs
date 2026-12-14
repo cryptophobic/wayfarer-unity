@@ -17,10 +17,10 @@ namespace Wayfarer.Editor
             { "Idle", "Idle_2", "Idle_2_HeadLow", "Idle_Headlow", "Walk", "Gallop", "Eating", "Run", "WalkSlow", "Idle_Eating", "Jump_Loop" };   // (Run, WalkSlow: the farm pack; Idle_Eating: the sheep)
         static readonly string[] HumanPacks = { "UniversalBaseCharacters/Base Characters", "ModularOutfitsFantasy", "UniversalAnimationLibrary" };
 
-        public override uint GetVersion() => 10;
+        public override uint GetVersion() => 11;
         public override int GetPostprocessOrder() => 1000;   // after URP has made its Lit material
 
-        public static string Short(string clip) => clip.Substring(clip.LastIndexOf('|') + 1);
+        public static string Short(string clip) => Wayfarer.Battle.UnitModels.ClipName(clip);
 
         // (the outfits' loose parts, arms or a body without legs, are no whole skeleton: not Humanoid, not used)
         static bool Human(string path) => path.StartsWith(Folder) && HumanPacks.Any(p => path.Substring(Folder.Length).StartsWith(p))

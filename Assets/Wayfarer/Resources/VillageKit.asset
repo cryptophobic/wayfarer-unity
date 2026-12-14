@@ -27,9 +27,14 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 9dbd12ba2d00dd345ba9e0185978688c, type: 3}
   - {fileID: 919132149155446097, guid: 355099062bc53e3418721d1a02d13ea9, type: 3}
   - {fileID: 919132149155446097, guid: 4488106370df5514bb26b830a8a3c02b, type: 3}
+  - {fileID: 919132149155446097, guid: 008335f0ac7566542a0d24fe98ef9d93, type: 3}
+  - {fileID: 919132149155446097, guid: 21f5ed84551751240baf355c493c3fef, type: 3}
   - {fileID: 919132149155446097, guid: babd74743d5541a41987b8593acb55b9, type: 3}
+  - {fileID: 919132149155446097, guid: 9451b89bab63b234295381efae28d926, type: 3}
   - {fileID: 919132149155446097, guid: bab164dce2705ef4fafd7ed5362fcd1b, type: 3}
   - {fileID: 919132149155446097, guid: dfbc20562d7424d48aa0874faba0fbf2, type: 3}
+  - {fileID: 919132149155446097, guid: e6c3fcdea3bd8a24dbbb30e588e1e3c3, type: 3}
+  - {fileID: 919132149155446097, guid: 260a24c6d2b58554aae28d8a0b5c1b16, type: 3}
   - {fileID: 919132149155446097, guid: 2a51127396eb2e44786ff3064aa95634, type: 3}
   - {fileID: 919132149155446097, guid: aae99deeb1cf9e34583285ae4e1c6b7b, type: 3}
   - {fileID: 919132149155446097, guid: 2061b3aff0522c44a939a7bec5eef526, type: 3}
@@ -39,11 +44,16 @@ MonoBehaviour:
   - {fileID: 919132149155446097, guid: 5d41cb3f40a503a4d9585386e38453e9, type: 3}
   - {fileID: 919132149155446097, guid: aa3d662dfb704a045968dc47dae0dce3, type: 3}
   - {fileID: 919132149155446097, guid: a79462d05fc07a5439025c19b93427a8, type: 3}
+  - {fileID: 919132149155446097, guid: b81a313c88138b54090a0d1f3427af91, type: 3}
+  - {fileID: 919132149155446097, guid: 886b4f65baa408d44a914dd5eb133333, type: 3}
   - {fileID: 919132149155446097, guid: 7ba93478e05e86f45a735d85322efe97, type: 3}
   - {fileID: 919132149155446097, guid: 3e426f158c19241468f6403ad6ea2c11, type: 3}
   - {fileID: 919132149155446097, guid: 3939ccaae5fb9c4418c21f2e3a69cd93, type: 3}
+  - {fileID: 919132149155446097, guid: 978c821556c69fd4190018e062e931b0, type: 3}
   - {fileID: 919132149155446097, guid: 861898cb9e1dcd74c88fdea8873b6fa7, type: 3}
   - {fileID: 919132149155446097, guid: c1d5968b2da069345a7509ca95e5215c, type: 3}
+  - {fileID: 919132149155446097, guid: 3fc07bbc2058dc64596f821c927a0e4f, type: 3}
+  - {fileID: 919132149155446097, guid: abda71822d5a42a429578054535b451b, type: 3}
   - {fileID: 919132149155446097, guid: 0505dfec30c0dd14c8c713c6a26eccd2, type: 3}
   - {fileID: 919132149155446097, guid: 6742dd5f31cc41f4a874fc25abfecbd4, type: 3}
   - {fileID: 919132149155446097, guid: a7e97f84b8251f245b44aff40f156d04, type: 3}
@@ -238,6 +248,12 @@ MonoBehaviour:
     person: new villager
   - role: housewife
     person: new villager f
+  - role: church guard
+    person: watchman
+  - role: scholar
+    person: scholar
+  - role: treasure hunter
+    person: treasure hunter
   spots:
   - spot: chicken_coop
     model: 
@@ -247,6 +263,13 @@ MonoBehaviour:
     model: FarmCrate_Carrot
     flock: 
     flockCount: 0
+  loads:
+  - load: sacks
+    pieces: Bag
+  - load: crates
+    pieces: Crate_Wooden,FarmCrate_Apple,FarmCrate_Carrot
+  - load: barrels
+    pieces: Barrel,Barrel_Apples
   pondBirds: MallardDuck,MallardDuck,Duck
   pondCount: 5
   shoreBirds: Goose

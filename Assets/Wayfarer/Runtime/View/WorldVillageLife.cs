@@ -45,6 +45,7 @@ namespace Wayfarer.View
                     things++;
                 }
                 else if (RuinProp(parent, p, at, look, seed)) things++;   // the sealed spring, its altar (WorldRuins.cs)
+                else if (RuinFolkProp(parent, p, at, look, seed)) things++;   // the guard's tent, the scholar's table, pits (WorldRuinsFolk.cs)
                 else if (p.kind == "fruit tree")
                 {
                     if (FruitTree(parent, at, seed)) things++; else unknown.Add(p.kind);

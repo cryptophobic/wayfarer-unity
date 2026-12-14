@@ -87,6 +87,7 @@ namespace Wayfarer.Editor
             ("old woman weeding", "new villager f"), ("gardener", "new villager"), ("gardener's wife", "new villager f"),
             ("ploughman", "farmer"), ("reaper", "farmer"),
             ("grandmother", "new villager f"), ("grandfather", "new villager"), ("housewife", "new villager f"),
+            ("church guard", "watchman"), ("scholar", "scholar"), ("treasure hunter", "treasure hunter"),   // the ruins
         };
     }
 }

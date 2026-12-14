@@ -389,6 +389,9 @@ namespace Wayfarer.View
                 }
         }
 
+        /// Where the blocks fallen off the ruined walls lie (world), so nothing else is put on them.
+        public static readonly List<Vector3> Fallen = new();
+
         static void Ruin(Builder b, Placement p, PropPalette palette, System.Random rng, Quaternion rot)
         {
             float R() => (float)rng.NextDouble();
@@ -415,15 +418,26 @@ namespace Wayfarer.View
                     float loose = top ? 7f : 2.5f;
                     var tilt = Quaternion.Euler((R() - 0.5f) * loose, R() * 10f - 5f, (R() - 0.5f) * loose);
                     b.Box(c, size, tilt, Stone());
-                    if (top && R() < 0.3f)   // moss on what is left on top
-                        b.Box(c + Vector3.up * (hgt / 2f + 0.02f), new Vector3(size.x * 0.7f, 0.04f, size.z * 0.6f), tilt,
-                              Quantize(palette.Moss, (R() * 2f - 1f) * palette.Variation));
+                    if (top && R() < 0.3f)   // moss on what is left on top: a few low cushions toward one edge, muted
+                    {
+                        var moss = Color.Lerp(palette.Moss, palette.Wall * 0.55f, 0.35f);
+                        int n = 2 + rng.Next(2);
+                        var edge = new Vector3((R() - 0.5f) * size.x * 0.6f, 0f, (R() - 0.5f) * size.z * 0.6f);
+                        for (int q = 0; q < n; q++)
+                        {
+                            float r = 0.07f + R() * 0.08f;
+                            var spot = edge + new Vector3((R() - 0.5f) * 0.18f, 0f, (R() - 0.5f) * 0.18f);
+                            b.Blob(c + spot + Vector3.up * (hgt / 2f - 0.005f), new Vector3(r, 0.025f, r * (0.7f + 0.4f * R())),
+                                   Quantize(moss, (R() * 2f - 1f) * palette.Variation), rng, 0.3f);
+                        }
+                    }
                 }
                 y += hgt;
             }
             if (R() < 0.35f)   // a block fallen off, lying askew by the wall
             {
                 var dir = rot * Vector3.forward;
+                Fallen.Add(at + dir * 0.55f);
                 b.Box(at + dir * 0.55f + Vector3.up * 0.12f, new Vector3(0.42f, 0.3f, 0.6f),
                       rot * Quaternion.Euler(R() * 30f - 15f, R() * 40f, 20f + R() * 25f), Stone());
             }
