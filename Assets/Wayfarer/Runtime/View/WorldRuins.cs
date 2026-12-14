@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using UnityEngine;
 
 namespace Wayfarer.View
@@ -10,6 +11,44 @@ namespace Wayfarer.View
     {
         static readonly string[] RuinSpots =
             { "altar", "crypt", "collapsed_cellar", "old_library", "armory", "dry_well", "rubble", "chest", "chapel" };
+
+        [Header("Руины: сухой родник")]
+        [Tooltip("Цвет пересохшей земли вокруг запечатанного родника.")]
+        [SerializeField] Color parchedGround = new(0.66f, 0.6f, 0.5f);
+        [Tooltip("Как далеко (в клетках карты) от родника земля пересохшая.")]
+        [Range(0f, 24f)] [SerializeField] float parchedReach = 12f;
+
+        List<Vector2> springs;
+
+        /// The ground round a sealed spring: drained to a pale dust near it, its own colour back by
+        /// `parchedReach`; grass there dries up too.
+        Color Parched(Color c, int x, int y)
+        {
+            float near = ParchedAmount(x, y);
+            return near <= 0f ? c : Color.Lerp(c, parchedGround * (0.95f + 0.1f * Hash01(x, y)), near * 0.85f);
+        }
+
+        /// How dried out the ground is here by a sealed spring, 0..1.
+        float ParchedAmount(int x, int y)
+        {
+            if (springs == null)
+            {
+                springs = new List<Vector2>();
+                foreach (var p in World.Props)
+                    if (p.kind == "sealed spring") springs.Add(new Vector2(p.x + p.w / 2f, p.y + p.h / 2f));
+            }
+            if (springs.Count == 0 || parchedReach <= 0f) return 0f;
+            float near = 0f;
+            foreach (var s in springs)
+            {
+                float d = Vector2.Distance(s, new Vector2(x + 0.5f, y + 0.5f));
+                if (d > parchedReach + 3f) continue;
+                float n = Mathf.PerlinNoise(x * 0.3f + 5.1f, y * 0.3f + 9.7f) * 2.5f;   // a ragged edge
+                // dead to about half the reach, its own colour back by the whole of it
+                near = Mathf.Max(near, 1f - Mathf.SmoothStep(0f, 1f, (d + n - parchedReach * 0.5f) / (parchedReach * 0.5f)));
+            }
+            return near;
+        }
 
         /// The sanctuary's own things from the world file (ruins.py): the sealed spring, the altar
         /// that looks at it.
@@ -344,7 +383,108 @@ namespace Wayfarer.View
                     m.Box(p, dir * new Vector3((s - 1) * 0.05f, 0.25f, d), new Vector3(0.012f, 0.22f + R() * 0.08f, 0.012f),
                           dir * Quaternion.Euler((R() - 0.5f) * 30f, 0f, (R() - 0.5f) * 30f), reed * (0.8f + 0.3f * R()));
             }
+            DryChannels(m, p, holder, prop, outflow, rng, mud, crack, k => Stone(k));
             Finish(m, p, holder, "Sealed spring");
+        }
+
+        /// The channels the spring once fed, dry now: from the notch in the rim and from two other
+        /// sides, wandering out over the open ground, a strip of cracked mud between low kerbs (stones
+        /// gone here and there), stopping where the ground is not walkable or something stands.
+        /// Also the cracks of the parched ground round the basin.
+        void DryChannels(SwampMeshes m, Pieces p, Transform holder, Wayfarer.World.PropJson prop, int outflow,
+                         System.Random rng, Color mud, Color crack, System.Func<float, Color> stone)
+        {
+            var w = World;
+            float R() => (float)rng.NextDouble();
+            var origin = holder.position;
+            float cx = prop.x + prop.w / 2f, cy = prop.y + prop.h / 2f, radius = Mathf.Min(prop.w, prop.h) * 0.5f;
+            bool Open(float tx, float ty)
+            {
+                int x = Mathf.FloorToInt(tx), y = Mathf.FloorToInt(ty);
+                return w.InBounds(x, y) && w.IsWalkable(x, y);
+            }
+            Vector3 At(float tx, float ty, float lift) => w.ToWorld(tx, ty, Footing(tx, ty) + lift) - origin;
+
+            // a flat strip on the ground between two tile points, `half` wide
+            void Strip(Vector2 a, Vector2 b, float half, float lift, Color col)
+            {
+                var d = (b - a).normalized;
+                var side = new Vector2(-d.y, d.x) * half;
+                var uv = m.UV(col);
+                int i = p.v.Count;
+                p.v.Add(At(a.x - side.x, a.y - side.y, lift)); p.v.Add(At(a.x + side.x, a.y + side.y, lift));
+                p.v.Add(At(b.x + side.x, b.y + side.y, lift)); p.v.Add(At(b.x - side.x, b.y - side.y, lift));
+                for (int k = 0; k < 4; k++) p.uv.Add(uv);
+                // tile y runs south, world z north: this winding faces up
+                p.t.AddRange(new[] { i, i + 2, i + 1, i, i + 3, i + 2 });
+            }
+
+            // tile directions for compass angles (0 north, 90 east, ...)
+            Vector2 Dir(float deg) => new(Mathf.Sin(deg * Mathf.Deg2Rad), -Mathf.Cos(deg * Mathf.Deg2Rad));
+            var sides = new System.Collections.Generic.List<float> { outflow * 90f };
+            int first = rng.Next(4);
+            for (int k = 0; k < 4 && sides.Count < 3; k++)
+                if ((first + k) % 4 != outflow) sides.Add((first + k) % 4 * 90f);
+            for (int c = 0; c < sides.Count; c++)
+            {
+                float heading = sides[c] + (R() - 0.5f) * 30f;
+                // from the rim out over the basin's own tiles (not walkable) to the open ground
+                var rim = new Vector2(cx, cy) + Dir(sides[c]) * (radius - 0.15f);
+                var pos = rim;
+                for (int k = 0; k < 6 && !Open(pos.x, pos.y); k++) pos += Dir(sides[c]) * 0.5f;
+                if (!Open(pos.x, pos.y)) continue;
+                Strip(rim, pos, 0.32f, 0.035f, mud * 0.95f);
+                int steps = c == 0 ? 16 : 8 + rng.Next(6);   // the outflow runs farthest
+                for (int k = 0; k < steps; k++)
+                {
+                    heading += (R() - 0.5f) * 24f;
+                    var next = pos + Dir(heading) * 0.8f;
+                    if (!Open(next.x, next.y) || !Open(pos.x, pos.y)) break;
+                    float fade = 1f - (float)k / steps;
+                    Strip(pos, next, 0.32f, 0.035f, Color.Lerp(mud * 1.12f, mud, fade));
+                    if (R() < 0.6f) Strip(pos + (next - pos) * 0.2f, pos + (next - pos) * 0.8f, 0.02f, 0.04f, crack);
+                    // the kerbs: a low stone each side, now and then missing, more often farther out
+                    var d = (next - pos).normalized;
+                    var side = new Vector2(-d.y, d.x) * 0.42f;
+                    var mid = (pos + next) * 0.5f;
+                    var turn = Quaternion.Euler(0f, Mathf.Atan2(d.x, -d.y) * Mathf.Rad2Deg, 0f);
+                    for (int s2 = -1; s2 <= 1; s2 += 2)
+                        if (R() < 0.85f * fade + 0.1f)
+                        {
+                            var q = mid + side * s2;
+                            m.Box(p, At(q.x, q.y, 0.06f), new Vector3(0.09f, 0.07f, 0.34f),
+                                  turn * Quaternion.Euler((R() - 0.5f) * 8f, (R() - 0.5f) * 10f, (R() - 0.5f) * 8f), stone(0.95f));
+                        }
+                    pos = next;
+                }
+            }
+
+            // the parched ground: patches of crazed earth round the basin, each a net of zigzag
+            // cracks branching from a few centres, a shade darker than the dust (not black lines)
+            var dark = parchedGround * 0.72f;
+            dark.a = 1f;
+            void Zigzag(Vector2 from, float heading, int segs, float len, float width, int depth)
+            {
+                var at = from;
+                for (int k = 0; k < segs; k++)
+                {
+                    heading += (R() - 0.5f) * 70f;
+                    var next = at + Dir(heading) * len * (0.6f + 0.6f * R());
+                    if (!Open(next.x, next.y)) return;
+                    Strip(at, next, width, 0.03f, dark);
+                    if (depth > 0 && R() < 0.45f) Zigzag(next, heading + (R() < 0.5f ? -1f : 1f) * (50f + R() * 40f), 2 + rng.Next(2), len * 0.8f, width * 0.75f, depth - 1);
+                    at = next;
+                }
+            }
+            for (int k = 0; k < 9; k++)
+            {
+                float a = R() * 360f, d = radius + 0.8f + Mathf.Pow(R(), 1.3f) * 5f;
+                var q = new Vector2(cx, cy) + Dir(a) * d;
+                if (!Open(q.x, q.y)) continue;
+                int arms = 3 + rng.Next(2);
+                for (int arm = 0; arm < arms; arm++)
+                    Zigzag(q, arm * 360f / arms + R() * 40f, 3 + rng.Next(2), 0.35f, 0.022f, 2);
+            }
         }
     }
 }

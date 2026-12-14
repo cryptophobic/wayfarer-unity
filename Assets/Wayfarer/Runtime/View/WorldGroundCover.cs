@@ -153,19 +153,23 @@ namespace Wayfarer.View
                     int shade = Mathf.Clamp(Mathf.FloorToInt(Mathf.PerlinNoise(x * 0.06f + 11f, y * 0.06f + 5f) * 3.4f - 0.2f), 0, 2);
                     // trodden thin next to a road
                     if (NextTo(w, x, y, dirt)) thick *= 0.45f;
+                    // by a sealed spring: thin, dry straw, no flowers (WorldRuins.cs)
+                    float parched = ParchedAmount(x, y);
+                    thick *= 1f - parched * 0.7f;
                     int tufts = Mathf.FloorToInt(grassPerTile * thick + R());
                     for (int i = 0; i < tufts; i++)
                     {
                         float px = x + R(), py = y + R();
                         float r = R();
-                        if (r < 0.06f + 0.1f * (1f - n)) Put(dryGrass, px, py, (0.22f + 0.12f * R()) * size, rng, shade);
+                        if (R() < parched) Put(dryGrass, px, py, (0.16f + 0.12f * R()) * size, rng, 8);
+                        else if (r < 0.06f + 0.1f * (1f - n)) Put(dryGrass, px, py, (0.22f + 0.12f * R()) * size, rng, shade);
                         else if (r < 0.22f + 0.25f * thick) Put(tallGrass, px, py, (0.28f + 0.16f * R()) * size, rng, shade);
                         else Put(shortGrass, px, py, (0.16f + 0.1f * R()) * size, rng, shade);
                     }
                     // flowers in clumps where their own noise is high; clover in low wet hollows
                     float bloom = Mathf.PerlinNoise(x * 0.17f + 41f, y * 0.17f + 13f);
                     float cut = 1f - (m == flowers ? Mathf.Max(0.75f, flowerPatches) : flowerPatches) * 0.6f;
-                    if (bloom > cut)
+                    if (bloom > cut && parched < 0.3f)
                     {
                         int count = 2 + (int)((bloom - cut) / (1f - cut) * 6f);
                         float cx = x + R(), cy = y + R();
@@ -214,6 +218,7 @@ namespace Wayfarer.View
                       : shade == 5 ? new Color(0.62f, 0.60f, 0.33f)          // the bog's sedge, yellowing
                       : shade == 6 ? new Color(0.45f, 0.52f, 0.28f)          // ... and green
                       : shade == 7 ? new Color(0.36f, 0.47f, 0.20f)          // moss
+                      : shade == 8 ? new Color(0.66f, 0.58f, 0.42f)          // dead straw by a sealed spring
                       : tint * (1f + (shade - 1) * grassShades);
                 c.a = 1f;
                 draw.Add(mesh, sub, mat, list, views != null && group >= 0 ? views[group].Full : null, leafy ? c : (Color?)null);

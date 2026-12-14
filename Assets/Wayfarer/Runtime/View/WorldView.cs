@@ -379,6 +379,7 @@ namespace Wayfarer.View
         public void Load(string manifestJson, Func<string, string> read)
         {
             World = WorldLoader.Load(manifestJson, read);
+            springs = null;   // the sealed springs of this world, found again (WorldRuins.cs)
             FillElevation();
             Rebuild();
         }
@@ -656,6 +657,7 @@ namespace Wayfarer.View
                 };
                 if (coloring == Coloring.Materials && w.Materials[m].Name == "mud" && Swampy(x, y)) c = BogGround(c, x, y);
                 if (rim[w.Index(x, y)]) c = floor;
+                if (coloring == Coloring.Materials) c = Parched(c, x, y);   // round a sealed spring (WorldRuins.cs)
                 if (m == boardsId && plantModels) c = Swampy(x, y) ? swampBank * 0.7f : dirt * 0.6f;   // in the gaps between the planks (BuildBoardwalk)
                 if (coloring == Coloring.Materials && !(waterModel && m == water))
                 {
