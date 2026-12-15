@@ -39,6 +39,11 @@ namespace Wayfarer.View
                     var person = (kit != null ? kit.PersonFor(p.role) : null) ?? p.model ?? "villager";
                     if (Villager(parent, person, $"Villager {++folk} ({p.role})", at, look, seed) == null) folk--;
                 }
+                else if (p.kind is "outhouse" or "dung heap")   // built in code (WorldYard)
+                {
+                    YardThing(p.kind, at, look, parent, seed);
+                    things++;
+                }
                 else if (p.kind == "herb camp")   // the herb witch's fire, cauldron and herbs (WorldSwamp)
                 {
                     HerbWitchCamp(at, parent, seed);
@@ -84,7 +89,8 @@ namespace Wayfarer.View
                 }
                 else if (people != null && people.For(p.breed ?? p.kind) != null)
                 {
-                    var (roam, pace) = Roaming(p.kind);
+                    var (roam, pace) = p.use == "tethered" ? (0f, 0f) : Roaming(p.kind);   // tied at the byre: stays put
+                    if (p.use == "tethered") Tether(at, look, parent, seed);
                     PlaceAnimal(parent, p.breed ?? p.kind, p.x, p.y, new System.Random(seed),
                                 new Vector2(tx, ty), Mathf.Atan2(look.x, look.z) * Mathf.Rad2Deg, roam, pace);
                 }

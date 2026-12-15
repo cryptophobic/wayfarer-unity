@@ -258,6 +258,8 @@ namespace Wayfarer.View
         [Range(0, 20)] [SerializeField] int sheepCount = 8;
         [Tooltip("Свиней в лесу за воротами деревни (со свинопасом и собакой); 0 — не пасти")]
         [Range(0, 20)] [SerializeField] int pigCount = 6;
+        [Tooltip("Коровы деревни в общем стаде с быком и пастухом на другом лугу за воротами.")]
+        [Range(0, 20)] [SerializeField] int cowCount = 7;
         [Tooltip("Собак, что бегают по улицам деревни (только для глаза); 0 — без них")]
         [Range(0, 6)] [SerializeField] int streetDogs = 2;
         [Tooltip("Размер зверей (как у жителей, чтобы пропорции совпадали).")]
@@ -1995,7 +1997,7 @@ namespace Wayfarer.View
                 {
                     var t = new Vector2Int(cell.x + rng.Next(-3, 5), cell.y + rng.Next(-3, 5));
                     bool onCell = t.x >= cell.x && t.x < cell.x + 2 && t.y >= cell.y && t.y < cell.y + 2;
-                    if (onCell || !OnFoot(t.x, t.y)) continue;
+                    if (onCell || !OnFoot(t.x, t.y) || AgainstSomething(t, cell)) continue;
                     string name = (i > 0 && i < birds.Length ? birds[i] : birds[0]).Trim();
                     Bird(parent, kit, name, w.ToWorld(t.x + 0.5f, t.y + 0.5f), false, t.x * 7 + t.y * 131 + i, rng);
                     i++;
@@ -2013,6 +2015,21 @@ namespace Wayfarer.View
                             new Vector2(t.x + 0.25f + 0.5f * (float)rng.NextDouble(), t.y + 0.25f + 0.5f * (float)rng.NextDouble()));
                 i++;
             }
+        }
+
+        /// True if a tile touches anything one can't walk through (a privy, a wall, a stack) other
+        /// than the coop round the tile `own` (its middle): hens keep a step off such things.
+        bool AgainstSomething(Vector2Int t, Vector2Int own)
+        {
+            var w = World;
+            for (int dy = -1; dy <= 1; dy++)
+            for (int dx = -1; dx <= 1; dx++)
+            {
+                int x = t.x + dx, y = t.y + dy;
+                if (Mathf.Abs(x - own.x) <= 1 && Mathf.Abs(y - own.y) <= 1) continue;   // the coop round its middle
+                if (w.InBounds(x, y) && !w.IsWalkable(x, y)) return true;
+            }
+            return false;
         }
 
         void LateUpdate()
@@ -2132,6 +2149,8 @@ namespace Wayfarer.View
             {
                 Pasture(parent, Free, "meadow", "sheep", sheepCount, 5);
                 Pasture(parent, Free, "forest", "pig", pigCount, 4);   // swine fattened on acorns in the wood
+                // the village's cows with the bull, out all day with their own herdsman on another meadow
+                Pasture(parent, Free, "meadow", "cow", cowCount, 7, skip: 1, herdsman: "cowherd", leader: "bull", roam: 1.2f, apart: 4.8f);
             }
 
             foreach (var npc in w.Npcs)   // a shepherd's dog
@@ -2152,10 +2171,23 @@ namespace Wayfarer.View
         /// A laid-out village's herd out of its gates: in the next region of this biome, just past the
         /// gate, the beasts round a herdsman with his dog (all only for the eye, like the rest of the
         /// fauna: they block nothing).
-        void Pasture(Transform parent, Func<int, int, int, bool> free, string biome, string beast, int count, int spread)
+        /// `skip`: how many of the gates into that kind of land to pass over (each herd its own
+        /// pasture); none left: the first, the herd farther in. `herdsman`: who keeps it (the kit's
+        /// person for that role); `leader`: one beast of another kind among them (the bull).
+        void Pasture(Transform parent, Func<int, int, int, bool> free, string biome, string beast, int count, int spread,
+                     int skip = 0, string herdsman = "shepherd", string leader = null, float roam = 0f, float apart = 1.5f)
         {
             var w = World;
             if (count <= 0) return;
+            int gates = 0;
+            foreach (var d in w.Doors)
+            {
+                int ga = d.A, gb = d.B;
+                if (ga >= 0 && gb >= 0 && ga < w.Regions.Count && gb < w.Regions.Count &&
+                    (w.Regions[ga].Biome == "village" && w.Regions[gb].Biome == biome || w.Regions[gb].Biome == "village" && w.Regions[ga].Biome == biome)) gates++;
+            }
+            int depth = 10;
+            if (skip >= gates) { skip = 0; depth = 22; }   // the same pasture as another herd: farther in
             foreach (var d in w.Doors)
             {
                 int a = d.A, b = d.B;
@@ -2163,6 +2195,7 @@ namespace Wayfarer.View
                 int meadow = w.Regions[a].Biome == "village" && w.Regions[b].Biome == biome ? b
                            : w.Regions[b].Biome == "village" && w.Regions[a].Biome == biome ? a : -1;
                 if (meadow < 0) continue;
+                if (skip-- > 0) continue;
                 // walk out from the gate into the meadow: the flock grazes some ten tiles in
                 var dist = new Dictionary<Vector2Int, int>();
                 var q = new Queue<Vector2Int>();
@@ -2178,27 +2211,38 @@ namespace Wayfarer.View
                         if (dist.ContainsKey(n) || !w.InBounds(n.x, n.y) || !w.IsWalkable(n.x, n.y)) continue;
                         if (w.RegionAt(n.x, n.y) != meadow && w.MaterialAt(n.x, n.y).Name != "door") continue;
                         dist[n] = dist[t] + 1;
-                        if (dist[n] >= 10 && free(n.x, n.y, meadow)) { centre = n; break; }
+                        if (dist[n] >= depth && free(n.x, n.y, meadow)) { centre = n; break; }
                         q.Enqueue(n);
                     }
                 }
                 if (centre.x < 0) continue;
                 var rng = new System.Random(w.Seed * 31 + centre.x * 7 + centre.y);
                 var at = w.ToWorld(centre.x + 0.5f, centre.y + 0.5f, Footing(centre.x + 0.5f, centre.y + 0.5f));
-                var shepherd = Villager(parent, "shepherd", $"Herdsman ({beast})", at, Compass("nesw"[rng.Next(4)].ToString()), centre.x * 13 + centre.y);
+                var keeper = VillageKit.Load()?.PersonFor(herdsman) ?? "shepherd";
+                var shepherd = Villager(parent, keeper, $"Herdsman ({beast})", at, Compass("nesw"[rng.Next(4)].ToString()), centre.x * 13 + centre.y);
+                // each beast far enough from the others (and the herdsman) that, wandering its
+                // little way, it never walks into another
+                var stand = new List<Vector2Int> { centre };
+                bool Clear(int x, int y, float gap)
+                {
+                    foreach (var o in stand)
+                        if ((o - new Vector2Int(x, y)).sqrMagnitude < gap * gap) return false;
+                    return true;
+                }
                 int placed = 0;
-                for (int attempt = 0; attempt < 200 && placed < count; attempt++)
+                for (int attempt = 0; attempt < 400 && placed < count; attempt++)
                 {
                     int x = centre.x + rng.Next(-spread, spread + 1), y = centre.y + rng.Next(-spread, spread + 1);
-                    if ((x == centre.x && y == centre.y) || !free(x, y, meadow)) continue;
-                    PlaceAnimal(parent, beast, x, y, rng);
+                    if (!free(x, y, meadow) || !Clear(x, y, apart)) continue;
+                    PlaceAnimal(parent, placed == 0 && leader != null ? leader : beast, x, y, rng, roam: roam, roamSpeed: 0.4f);
+                    stand.Add(new Vector2Int(x, y));
                     placed++;
                 }
-                for (int attempt = 0; attempt < 20; attempt++)
+                for (int attempt = 0; attempt < 40; attempt++)   // the dog keeps by the herdsman, running about
                 {
-                    int x = centre.x + rng.Next(-2, 3), y = centre.y + rng.Next(-2, 3);
-                    if ((x == centre.x && y == centre.y) || !free(x, y, meadow)) continue;
-                    PlaceAnimal(parent, rng.Next(2) == 0 ? "husky" : "shiba", x, y, rng);
+                    int x = centre.x + rng.Next(-3, 4), y = centre.y + rng.Next(-3, 4);
+                    if (!free(x, y, meadow) || !Clear(x, y, Mathf.Min(apart, 2.5f))) continue;
+                    PlaceAnimal(parent, rng.Next(2) == 0 ? "husky" : "shiba", x, y, rng, roam: roam > 0f ? 1.5f : 0f, roamSpeed: 1f);
                     break;
                 }
                 return;   // one pasture

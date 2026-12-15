@@ -74,7 +74,13 @@ namespace Wayfarer.View
             // toward `face` when it is given
             float yaw = alongX ? 180f : 90f;
             if (face is Vector2 f)
-                yaw = alongX ? (f.y < center.z ? 180f : 0f) : (f.x > center.x ? 90f : -90f);
+            {
+                float dx = f.x - center.x, dz = f.y - center.z;
+                if (ratio < 1.15f)   // a square one (a shed) turns any of the four ways, not only along its length
+                    yaw = Mathf.Abs(dz) >= Mathf.Abs(dx) ? (dz < 0f ? 180f : 0f) : (dx > 0f ? 90f : -90f);
+                else
+                    yaw = alongX ? (dz < 0f ? 180f : 0f) : (dx > 0f ? 90f : -90f);
+            }
             house.rotation = Quaternion.Euler(0f, yaw, 0f);
             // a byre or a shed is a lower, humbler thing than a house
             house.localScale = new Vector3(scale, scale * (style is Style.Byre or Style.Shed ? 0.85f : 1f), scale);
