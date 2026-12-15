@@ -10,5 +10,5 @@ Third-party models used in Wayfarer. Most are public domain (CC0) and need no cr
 
 ## CC0 (no credit required, thanks anyway)
 
-- **Quaternius** — people, animals, nature, village and props kits, the farm animals, the chicken coop.
+- **Quaternius** — people, animals, nature, village and props kits, the farm animals, the chicken coop, the Ultimate Food Pack (market wares).
 - **Kay Lousberg (KayKit)** — Adventurers.

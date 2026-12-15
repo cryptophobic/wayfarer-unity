@@ -26,6 +26,7 @@ namespace Wayfarer.View
             var kit = VillageKit.Load();
             int folk = 0, things = 0;
             var unknown = new System.Collections.Generic.HashSet<string>();
+            var stallTrade = StallTrades(w);
             foreach (var p in w.Props)
             {
                 var look = Compass(p.facing);
@@ -33,6 +34,20 @@ namespace Wayfarer.View
                 float tx = p.x + p.w / 2f, ty = p.y + p.h / 2f;
                 var at = w.ToWorld(tx, ty, Footing(tx, ty));
                 var seed = p.x * 7919 + p.y * 31 + w.Seed;
+                if (p.kind == "wares" && kit != null)   // by a stall: a crate, sack or barrel of what it sells
+                {
+                    int trade = NearestStall(w, p, stallTrade);
+                    var side = Thing(kit, trade >= 0 ? Trades[trade].side : "Crate_Wooden", parent, at, look, 1, 1);
+                    if (side != null)
+                    {
+                        float big = Bounds(side).size.magnitude;   // a crate or barrel by a stall, not a packing case
+                        if (big > 0.9f) side.localScale *= 0.9f / big;
+                        StandOn(side, at.y);
+                        Unsquare(side, seed);
+                        things++;
+                    }
+                    continue;
+                }
                 if (p.kind == "villager")
                 {
                     // the kit says who plays the role; an older file named the model itself
@@ -83,6 +98,7 @@ namespace Wayfarer.View
                     things++;
                     if (p.w == 1 && p.h == 1 && Loose(p.kind)) Unsquare(thing, seed);
                     if (!string.IsNullOrEmpty(row.onTop)) OnTop(kit, row.onTop, thing, parent, look, row.onTopRoll);
+                    if (stallTrade.TryGetValue(p, out var t)) Wares(kit, thing, seed, Trades[t]);
                     if (!string.IsNullOrEmpty(p.load) && p.load != "none") Cargo(kit, p.load, thing, seed);
                     if (!string.IsNullOrEmpty(row.flock))   // the coop's hens about it
                         Flock(parent, row.flock, row.flockCount, new Vector2Int(p.x + p.w / 2, p.y + p.h / 2), new System.Random(seed));
@@ -130,6 +146,292 @@ namespace Wayfarer.View
             float fit = Mathf.Min(1f, Mathf.Min((w + 0.25f) / Mathf.Max(0.01f, b.size.x), (h + 0.25f) / Mathf.Max(0.01f, b.size.z)));
             holder.localScale = Vector3.one * fit;
             StandOn(holder, at.y);
+            return holder;
+        }
+
+        // What a stall sells, one trade a stall (no two stalls of a fair alike while trades last).
+        // A ware: a kit piece, laid flat or not, how many side by side, its size (the longest side,
+        // metres; 0: as big as its place allows, for crates and pots), piled up (a heap of fish) or
+        // side by side. The counter's wares, the
+        // upper shelf's (a cart's: other, smaller things), and what stands by the stall.
+        // "salo" and "kolbasa" (a ring of home-made sausage) are built in code: the kit's sausage
+        // reads as a twig.
+        struct Ware { public string piece; public bool flat, pile; public int count; public float size;
+                      public Ware(string piece, bool flat, int count, float size, bool pile) { this.piece = piece; this.flat = flat; this.count = count; this.size = size; this.pile = pile; } }
+        struct Trade { public Ware[] counter, shelf; public string side; public Color? cloth; }
+        static Ware W(string piece, int count, float size, bool flat = false, bool pile = false) => new(piece, flat, count, size, pile);
+
+        static readonly Trade[] Trades =
+        {
+            new() { counter = new[] { W("FarmCrate_Apple", 1, 0f), W("Pumpkin", 2, 0.32f), W("FarmCrate_Carrot", 1, 0f), W("Turnip", 3, 0.14f) },
+                    shelf = new[] { W("Apple", 4, 0.09f), W("Tomato", 3, 0.09f), W("Pepper_Red", 3, 0.1f) }, side = "FarmCrate_Carrot" },   // greengrocer
+            new() { counter = new[] { W("Bread", 2, 0.3f), W("Croissant", 3, 0.16f), W("Bread", 2, 0.26f) },
+                    shelf = new[] { W("Croissant", 3, 0.13f), W("Jar_Large", 2, 0.14f) }, side = "Bag" },                                 // baker (honey on the shelf)
+            new() { counter = new[] { W("kolbasa", 2, 0.27f), W("salo", 2, 0.28f), W("kolbasa", 2, 0.25f), W("ChickenLeg", 3, 0.16f) },
+                    shelf = new[] { W("eggs", 1, 0.24f), W("Jar_Large", 2, 0.14f) }, side = "Barrel" },                             // sausage rings and salo
+            new() { counter = new[] { W("Bottle1", 3, 0.34f), W("Jar_Large", 1, 0.3f), W("Bottle2", 3, 0.3f) },
+                    shelf = new[] { W("Mug", 4, 0.11f), W("Potion_1", 3, 0.12f) }, side = "Barrel" },                                     // home brew
+            new() { counter = new[] { W("Pot_1", 2, 0f), W("Bucket_Wooden_1", 1, 0f), W("Pot_1", 1, 0f) },
+                    shelf = new[] { W("Mug", 4, 0.11f), W("CandleStick", 2, 0.15f) }, side = "Crate_Wooden" },                         // potter
+            new() { counter = new[] { W("Axe_Bronze", 2, 0.45f, true), W("Sword_Bronze", 1, 0.6f, true), W("Pickaxe_Bronze", 1, 0.5f, true), W("Chain_Coil", 1, 0.25f) },
+                    shelf = new[] { W("Chain_Coil", 1, 0.25f), W("CandleStick", 2, 0.15f) }, side = "Crate_Wooden",
+                    cloth = new Color(0.2f, 0.22f, 0.26f) },   // on a dark cloth: bronze on bare boards is lost                   // smith's wares, laid flat
+            new() { counter = new[] { W("Fish", 8, 0.3f, pile: true), W("eggs", 1, 0.32f), W("Fish", 2, 0.34f) },
+                    shelf = new[] { W("Mushroom", 4, 0.11f) }, side = "Bucket_Wooden_1" },                                                // fish, eggs, mushrooms
+        };
+
+        /// Which trade each stall of the village has: the stalls in the file's order, the trades
+        /// shuffled once by the world's seed and handed out in turn.
+        static Dictionary<PropJson, int> StallTrades(WorldData w)
+        {
+            var order = new System.Random(w.Seed);
+            var trades = Enumerable.Range(0, Trades.Length).OrderBy(_ => order.Next()).ToArray();
+            var map = new Dictionary<PropJson, int>();
+            foreach (var p in w.Props)
+                if (p.kind is "market stall" or "market cart") map[p] = trades[map.Count % trades.Length];
+            return map;
+        }
+
+        static int NearestStall(WorldData w, PropJson p, Dictionary<PropJson, int> trades)
+        {
+            int best = -1, bestD = 9;   // within a few tiles
+            foreach (var (s, t) in trades)
+            {
+                int d = Mathf.Max(Mathf.Abs(s.x - p.x), Mathf.Abs(s.y - p.y)) - Mathf.Max(s.w, s.h);
+                if (d < bestD) { bestD = d; best = t; }
+            }
+            return best;
+        }
+
+        /// Goods laid out on a market stall's counter, and on a cart's upper shelf behind it: rays
+        /// from under the awning find them (the model's own meshes, given colliders for the moment).
+        /// Each heap's pieces stand side by side, never in one another; on the shelf only what
+        /// fits under the awning.
+        void Wares(VillageKit kit, Transform stall, int seed, Trade trade)
+        {
+            var rng = new System.Random(seed);
+            var colliders = new List<MeshCollider>();
+            foreach (var f in stall.GetComponentsInChildren<MeshFilter>())
+                if (f.sharedMesh != null && f.sharedMesh.isReadable) colliders.Add(f.gameObject.AddComponent<MeshCollider>());
+            Physics.SyncTransforms();
+            RaycastHit? Cast(Vector3 from, Vector3 dir, float far)
+            {
+                RaycastHit? best = null;
+                foreach (var hit in Physics.RaycastAll(from, dir, far))
+                    if (hit.collider is MeshCollider mc && colliders.Contains(mc) && (best == null || hit.distance < best.Value.distance))
+                        best = hit;
+                return best;
+            }
+            // a piece sits right: in nothing of the stall (a post, the shelf over it, the rail behind),
+            // and the board under it all along (not half over the edge)
+            bool shelf = false;   // the narrow upper shelf: a rail along its back, so only the middle of a piece counts
+            bool Sits(Transform t, float board)
+            {
+                var pb = Bounds(t);
+                float keep = shelf ? 0.55f : 0.85f;
+                var e = new Vector3(pb.extents.x * keep, Mathf.Max(0.005f, pb.extents.y - 0.015f), pb.extents.z * keep);
+                foreach (var c in Physics.OverlapBox(pb.center + Vector3.up * 0.015f, e))
+                    if (c is MeshCollider mc && colliders.Contains(mc)) return false;
+                foreach (var (dx, dz) in shelf ? new[] { (0f, 0f) } : new[] { (0f, 0f), (0.7f, 0.7f), (-0.7f, 0.7f), (0.7f, -0.7f), (-0.7f, -0.7f) })
+                {
+                    var from = new Vector3(pb.center.x + dx * pb.extents.x, board + 0.03f, pb.center.z + dz * pb.extents.z);
+                    if (Cast(from, Vector3.down, 0.06f) is not { } under || Mathf.Abs(under.point.y - board) > 0.025f) return false;
+                }
+                return true;
+            }
+            var b = Bounds(stall);
+            bool alongX = b.size.x >= b.size.z;
+            var axis = alongX ? Vector3.right : Vector3.forward;
+            float length = alongX ? b.size.x : b.size.z;
+            float scale = stall.lossyScale.x;
+            int n = Mathf.Clamp(Mathf.RoundToInt(length * 0.8f / (0.42f * scale)), 3, 6);
+            float depth = alongX ? b.size.z : b.size.x;
+            var back = -stall.forward;   // away from the buyers: a cart's upper shelf
+            float lift = 0f;
+            if (trade.cloth is { } cloth)   // a cloth spread along the counter, the wares on it
+            {
+                var mid = b.center + back * (-0.1f * depth);
+                mid.y = b.min.y + b.size.y * 0.55f;
+                if (Cast(mid, Vector3.down, b.size.y * 0.55f) is { } board && board.point.y > b.min.y + 0.3f * scale)
+                {
+                    var m = new SwampMeshes();
+                    var p = m.For(-1);
+                    m.Box(p, Vector3.zero, new Vector3(depth * 0.24f, 0.006f, length * 0.39f), Quaternion.identity, cloth);
+                    m.Box(p, new Vector3(0f, 0.0005f, 0f), new Vector3(depth * 0.24f - 0.02f, 0.006f, length * 0.39f - 0.02f), Quaternion.identity, cloth * 1.25f);
+                    var holder = new GameObject("Cloth").transform;
+                    Emit(holder, m, p, "cloth");
+                    holder.SetParent(stall, true);
+                    holder.SetPositionAndRotation(board.point + Vector3.up * 0.006f, Quaternion.LookRotation(axis));
+                    lift = 0.012f;
+                }
+            }
+            for (int row = 0; row < 2; row++)
+            {
+                var wares = row == 0 ? trade.counter : trade.shelf;
+                shelf = row == 1;
+                int k = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    var from = b.center + axis * (((i + 0.5f) / n - 0.5f) * length * 0.8f) + back * (row == 0 ? -0.1f : 0.32f) * depth;
+                    from.y = b.min.y + b.size.y * 0.55f;   // under the awning
+                    if (Cast(from, Vector3.down, b.size.y * 0.55f) is not { } top || top.point.y < b.min.y + 0.3f * scale) continue;   // the ground
+                    if (row == 1 && top.point.y < b.min.y + 1.05f * scale) continue;   // no shelf above the counter there
+                    // the room above: up to the awning or the beam over the shelf
+                    float above = Cast(top.point + Vector3.up * 0.02f, Vector3.up, b.size.y) is { } roof ? roof.distance : b.size.y;
+                    var ware = wares[k++ % wares.Length];
+                    float room = 0.8f * length / n;
+                    float cap = ware.size > 0f ? ware.size * 1.25f : Mathf.Min(room, 0.42f * scale);   // a little larger than life, to read
+                    Heap(kit, ware, stall, top.point + Vector3.up * (row == 0 ? lift : 0f), axis, back, room, row == 0 ? depth * 0.35f : 0f, cap, above * 0.8f, rng, Sits);
+                }
+            }
+            foreach (var c in colliders) Destroy(c);
+        }
+
+        /// One heap of a ware on a counter at `at`: its pieces side by side along the counter (and
+        /// in two rows if there's depth for it), as many as fit in `room`, none taller than `high`;
+        /// or, a pile, one over another. A piece that doesn't sit right (`sits`) is left out.
+        void Heap(VillageKit kit, Ware ware, Transform stall, Vector3 at, Vector3 axis, Vector3 back, float room, float deep,
+                  float cap, float high, System.Random rng, System.Func<Transform, float, bool> sits)
+        {
+            var pieces = new List<(Transform t, Vector3 size)>();
+            for (int c = 0; c < ware.count; c++)
+            {
+                var holder = ware.piece switch
+                {
+                    "salo" => Salo(rng),
+                    "kolbasa" => Kolbasa(rng),
+                    "eggs" => EggBox(rng),
+                    _ => PieceOf(kit, ware.piece, ware.flat),
+                };
+                if (holder == null) return;
+                holder.SetParent(stall, true);
+                // long tools along the counter, not across it into the rail; the rest a little askew or turned
+                float yaw = ware.flat ? (float)rng.NextDouble() * 16f - 8f : (float)rng.NextDouble() * 50f - 25f + 90f * rng.Next(2);
+                if (ware.pile) yaw = (float)rng.NextDouble() * 360f;
+                holder.rotation = Quaternion.LookRotation(axis) * Quaternion.Euler(0f, yaw, 0f);
+                var sz = Bounds(holder).size;
+                float fit = Mathf.Min(cap / Mathf.Max(0.01f, Mathf.Max(sz.x, Mathf.Max(sz.y, sz.z))), high / Mathf.Max(0.01f, sz.y));
+                holder.localScale = Vector3.one * Mathf.Min(1f, fit) / stall.lossyScale.x;
+                pieces.Add((holder, Bounds(holder).size));
+            }
+            if (ware.pile)
+            {
+                // a heap: the first few on the board in a ring, the rest on top of them, each a little higher
+                float spread = Mathf.Min(room, 0.4f) * 0.3f;
+                for (int c = 0; c < pieces.Count; c++)
+                {
+                    var (t, sz) = pieces[c];
+                    float a = (float)rng.NextDouble() * Mathf.PI * 2f, r = spread * (c < 4 ? 1f : 0.45f) * (0.6f + 0.4f * (float)rng.NextDouble());
+                    t.position = at + new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a)) * r;
+                    StandOn(t, at.y + (c < 4 ? 0f : sz.y * 0.55f * (1 + (c - 4) / 3)));
+                    if (c < 4 && !sits(t, at.y)) Destroy(t.gameObject);
+                }
+                return;
+            }
+            float step = 0f;
+            foreach (var (_, sz) in pieces) step = Mathf.Max(step, Mathf.Max(sz.x, sz.z) * 1.08f);
+            int across = Mathf.Max(1, Mathf.FloorToInt(room / step));
+            int rows = deep > step ? 2 : 1;
+            for (int c = 0; c < pieces.Count; c++)
+            {
+                var (t, _) = pieces[c];
+                if (c >= across * rows) { Destroy(t.gameObject); continue; }   // no room: fewer of them
+                int col = c % across, line = c / across;
+                int inRow = Mathf.Min(across, pieces.Count - line * across);
+                var place = at + axis * ((col - (inRow - 1) / 2f) * step)
+                               + back * (rows == 2 ? (line - 0.5f) * step : 0f);
+                t.position = place;
+                StandOn(t, at.y);
+                if (!sits(t, at.y)) Destroy(t.gameObject);
+            }
+        }
+
+        Transform PieceOf(VillageKit kit, string name, bool lying)
+        {
+            var prefab = kit.Get(name);
+            if (prefab == null) return null;
+            var holder = new GameObject(name).transform;
+            var piece = Instantiate(prefab, holder, false).transform;
+            Battle.HeldItems.Tint(piece.gameObject);
+            if (lying)   // laid flat: whichever turn leaves it lowest (the kits' models stand various ways)
+            {
+                var start = piece.localRotation;
+                Quaternion best = start;
+                float low = float.MaxValue;
+                foreach (var turn in new[] { Quaternion.identity, Quaternion.Euler(90f, 0f, 0f), Quaternion.Euler(0f, 0f, 90f) })
+                {
+                    piece.localRotation = turn * start;
+                    float h = Bounds(holder).size.y;
+                    if (h < low - 0.001f) { low = h; best = piece.localRotation; }
+                }
+                piece.localRotation = best;
+            }
+            return holder;
+        }
+
+        /// A ring of home-made sausage lying flat: a thick dark horseshoe, its two ends tied with twine.
+        Transform Kolbasa(System.Random rng)
+        {
+            var holder = new GameObject("Kolbasa").transform;
+            var m = new SwampMeshes();
+            var p = m.For(-1);
+            float R = 0.085f, r = 0.022f;
+            var skin = Color.Lerp(new Color(0.42f, 0.16f, 0.11f), new Color(0.55f, 0.27f, 0.16f), (float)rng.NextDouble());
+            const int parts = 12;
+            float gap = 0.5f;   // radians left open between the ends
+            Vector3 At(int k) { float a = gap / 2f + (Mathf.PI * 2f - gap) * k / parts; return new Vector3(Mathf.Cos(a) * R, r, Mathf.Sin(a) * R); }
+            for (int k = 0; k < parts; k++)
+                m.Log(p, At(k), At(k + 1), r, skin, skin * 0.85f);
+            var twine = new Color(0.82f, 0.74f, 0.55f);
+            m.Log(p, At(0), At(parts), 0.006f, twine, twine);
+            Emit(holder, m, p, "kolbasa");
+            return holder;
+        }
+
+        /// A little wooden box of eggs bedded in straw.
+        Transform EggBox(System.Random rng)
+        {
+            var holder = new GameObject("Eggs").transform;
+            var m = new SwampMeshes();
+            var p = m.For(-1);
+            float l = 0.3f, w = 0.2f, h = 0.07f, t = 0.012f;
+            var wood = new Color(0.58f, 0.42f, 0.26f);
+            m.Box(p, new Vector3(0f, t / 2f, 0f), new Vector3(l / 2f, t / 2f, w / 2f), Quaternion.identity, wood * 0.9f);
+            m.Box(p, new Vector3(0f, h / 2f, w / 2f - t / 2f), new Vector3(l / 2f, h / 2f, t / 2f), Quaternion.identity, wood);
+            m.Box(p, new Vector3(0f, h / 2f, -w / 2f + t / 2f), new Vector3(l / 2f, h / 2f, t / 2f), Quaternion.identity, wood);
+            m.Box(p, new Vector3(l / 2f - t / 2f, h / 2f, 0f), new Vector3(t / 2f, h / 2f, w / 2f), Quaternion.identity, wood * 0.95f);
+            m.Box(p, new Vector3(-l / 2f + t / 2f, h / 2f, 0f), new Vector3(t / 2f, h / 2f, w / 2f), Quaternion.identity, wood * 0.95f);
+            float straw = h * 0.55f;
+            m.Box(p, new Vector3(0f, straw / 2f, 0f), new Vector3(l / 2f - t, straw / 2f, w / 2f - t), Quaternion.identity, new Color(0.86f, 0.74f, 0.42f));
+            for (int i = 0; i < 4; i++)   // a few wisps sticking out
+                m.Box(p, new Vector3(((float)rng.NextDouble() - 0.5f) * l * 0.7f, straw + 0.003f, ((float)rng.NextDouble() - 0.5f) * w * 0.6f),
+                      new Vector3(0.03f, 0.002f, 0.004f), Quaternion.Euler(0f, (float)rng.NextDouble() * 180f, 0f), new Color(0.9f, 0.8f, 0.5f));
+            for (int i = 0; i < 3; i++)
+                for (int j = 0; j < 2; j++)
+                {
+                    if (rng.NextDouble() < 0.12) continue;   // one already sold
+                    var shell = rng.NextDouble() < 0.4 ? new Color(0.96f, 0.94f, 0.88f) : new Color(0.88f, 0.72f, 0.54f);
+                    var c = new Vector3((i - 1f) * 0.085f + ((float)rng.NextDouble() - 0.5f) * 0.01f, straw + 0.012f, (j - 0.5f) * 0.075f);
+                    m.Egg(p, c, new Vector3(0.03f, 0.04f, 0.03f), shell);
+                }
+            Emit(holder, m, p, "eggs");
+            return holder;
+        }
+
+        /// A slab of salo: white fat with a pink streak of meat through it and a brown rind on top.
+        Transform Salo(System.Random rng)
+        {
+            var holder = new GameObject("Salo").transform;
+            var m = new SwampMeshes();
+            var p = m.For(-1);
+            float l = 0.24f, w = 0.13f, h = 0.09f;
+            var fat = new Color(0.95f, 0.92f, 0.86f);
+            m.Box(p, new Vector3(0f, h * 0.5f, 0f), new Vector3(l / 2f, h / 2f, w / 2f), Quaternion.identity, fat);
+            m.Box(p, new Vector3(0f, h * 0.42f, 0f), new Vector3(l / 2f + 0.002f, h * 0.09f, w / 2f + 0.002f), Quaternion.identity, new Color(0.86f, 0.55f, 0.52f));
+            m.Box(p, new Vector3(0f, h + 0.006f, 0f), new Vector3(l / 2f, 0.007f, w / 2f), Quaternion.identity, new Color(0.62f, 0.42f, 0.24f));
+            if (rng.NextDouble() < 0.5)   // salted: a dusting of salt and pepper on the cut
+                m.Box(p, new Vector3(l / 2f + 0.003f, h * 0.5f, 0f), new Vector3(0.002f, h / 2f, w / 2f), Quaternion.identity, new Color(0.9f, 0.9f, 0.88f));
+            Emit(holder, m, p, "salo");
             return holder;
         }
 
@@ -427,11 +729,17 @@ namespace Wayfarer.View
             critter.swims = swims;
             critter.speed = swims ? 0.3f : 0.45f;
             critter.range = swims ? 6f : 2.5f;
+            // the tilt goes on a pivot of its own: the model keeps the turn its file came with
+            var pivot = new GameObject("Pivot").transform;
+            pivot.SetParent(holder, false);
+            var model = Instantiate(prefab, pivot, false);
             if (swims)
             {
-                // sitting in the water, feet under (WorldView.BuildWater: the surface is the bed's height less 0.07)
+                // sitting in the water (WorldView.BuildWater: the surface is the bed's height less
+                // 0.07), its feet taken off and sunk till the cut is a little under the surface
+                float sink = NoFeet(model.transform, holder) + 0.02f;
                 critter.may = p => { var t = TileOf(p); return OnWater(t.x, t.y); };
-                critter.height = p => { var t = TileOf(p); return World.ElevationAt(t.x, t.y) - 0.07f - 0.12f; };   // deep enough to hide the feet
+                critter.height = p => { var t = TileOf(p); return World.ElevationAt(t.x, t.y) - 0.07f - sink; };
             }
             else
             {
@@ -440,11 +748,87 @@ namespace Wayfarer.View
             }
             at.y = critter.height(at);
             holder.SetPositionAndRotation(at, Quaternion.Euler(0f, (float)rng.NextDouble() * 360f, 0f));
-            // the tilt goes on a pivot of its own: the model keeps the turn its file came with
-            var pivot = new GameObject("Pivot").transform;
-            pivot.SetParent(holder, false);
-            Instantiate(prefab, pivot, false);
             critter.Begin(pivot, seed);
+        }
+
+        readonly Dictionary<Mesh, Mesh> footless = new();   // one cut copy per model (Own: gone with the world)
+
+        /// A swimming bird's legs and feet taken off its mesh: the clear water would show them
+        /// dangling under it. Where the legs are pieces of their own (not stitched to the body)
+        /// every small piece that stays low goes; and every triangle with its middle below the
+        /// cut (a third up), for a bird made all in one piece. Returns the cut's height over the
+        /// holder, to sink the bird by.
+        float NoFeet(Transform model, Transform holder)
+        {
+            var filters = model.GetComponentsInChildren<MeshFilter>();
+            float lo = float.MaxValue, hi = float.MinValue;
+            foreach (var f in filters)
+            {
+                var toHolder = holder.worldToLocalMatrix * f.transform.localToWorldMatrix;
+                foreach (var v in f.sharedMesh.vertices)
+                {
+                    float y = toHolder.MultiplyPoint3x4(v).y;
+                    lo = Mathf.Min(lo, y); hi = Mathf.Max(hi, y);
+                }
+            }
+            if (lo > hi) return 0.06f;   // a mesh that can't be read (Read/Write off in its import): left whole
+            float low = lo + (hi - lo) * 0.35f, cut = lo + (hi - lo) * 0.3f;
+            foreach (var f in filters)
+            {
+                var src = f.sharedMesh;
+                if (!footless.TryGetValue(src, out var mesh) || mesh == null)
+                {
+                    var toHolder = holder.worldToLocalMatrix * f.transform.localToWorldMatrix;
+                    var verts = src.vertices;
+                    // the pieces: vertices joined by triangles, and those at one place (split for flat shading)
+                    var parent = new int[verts.Length];
+                    for (int i = 0; i < parent.Length; i++) parent[i] = i;
+                    int Root(int a) { while (parent[a] != a) a = parent[a] = parent[parent[a]]; return a; }
+                    void Join(int a, int b) { a = Root(a); b = Root(b); if (a != b) parent[a] = b; }
+                    var at = new Dictionary<Vector3Int, int>();
+                    for (int i = 0; i < verts.Length; i++)
+                    {
+                        var key = Vector3Int.RoundToInt(verts[i] * 10000f);
+                        if (at.TryGetValue(key, out var other)) Join(i, other); else at[key] = i;
+                    }
+                    for (int sm = 0; sm < src.subMeshCount; sm++)
+                    {
+                        var tris = src.GetTriangles(sm);
+                        for (int t = 0; t < tris.Length; t += 3) { Join(tris[t], tris[t + 1]); Join(tris[t], tris[t + 2]); }
+                    }
+                    var top = new Dictionary<int, float>();
+                    var size = new Dictionary<int, int>();
+                    for (int i = 0; i < verts.Length; i++)
+                    {
+                        int r = Root(i);
+                        float y = toHolder.MultiplyPoint3x4(verts[i]).y;
+                        top[r] = top.TryGetValue(r, out var tp) ? Mathf.Max(tp, y) : y;
+                        size[r] = size.TryGetValue(r, out var n) ? n + 1 : 1;
+                    }
+                    var gone = new bool[verts.Length];
+                    var heights = new float[verts.Length];
+                    for (int i = 0; i < verts.Length; i++) heights[i] = toHolder.MultiplyPoint3x4(verts[i]).y;
+                    for (int i = 0; i < verts.Length; i++)
+                    {
+                        int r = Root(i);
+                        gone[i] = top[r] < low && size[r] < verts.Length / 6;
+                    }
+                    mesh = Instantiate(src);
+                    mesh.name = src.name + " (swimming)";
+                    for (int sm = 0; sm < src.subMeshCount; sm++)
+                    {
+                        var tris = src.GetTriangles(sm);
+                        var kept = new List<int>(tris.Length);
+                        for (int t = 0; t < tris.Length; t += 3)
+                            if (!gone[tris[t]] && (heights[tris[t]] + heights[tris[t + 1]] + heights[tris[t + 2]]) / 3f >= cut)
+                                kept.AddRange(new[] { tris[t], tris[t + 1], tris[t + 2] });
+                        mesh.SetTriangles(kept, sm);
+                    }
+                    footless[src] = Own(mesh);
+                }
+                f.sharedMesh = mesh;
+            }
+            return cut;
         }
 
         /// The village's pond: ducks on it, geese about its shore. Its water is the village's own

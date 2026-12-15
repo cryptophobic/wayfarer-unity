@@ -24,7 +24,7 @@ namespace Wayfarer.Editor
         public static void Build()
         {
             // the village's walls and roofs, and the Fantasy Props' barrels, benches and buckets for its yards
-            var pieces = AssetDatabase.FindAssets("t:Model", new[] { QuaterniusImport.Village.TrimEnd('/'), QuaterniusImport.Props.TrimEnd('/'), Buildings, Birds })
+            var pieces = AssetDatabase.FindAssets("t:Model", new[] { QuaterniusImport.Village.TrimEnd('/'), QuaterniusImport.Props.TrimEnd('/'), QuaterniusImport.Food.TrimEnd('/'), Buildings, Birds })
                                       .Select(AssetDatabase.GUIDToAssetPath)
                                       .OrderBy(p => p)
                                       .Select(AssetDatabase.LoadAssetAtPath<GameObject>)
@@ -66,6 +66,7 @@ namespace Wayfarer.Editor
             ("table", "smithy", "Table_Large", "Pickaxe_Bronze", 90f, 0f),
             ("wagon", "", "Prop_Wagon", "", 0f, 0f), ("cauldron", "", "Cauldron", "", 0f, 0f),
             ("lantern", "", "Lantern_Wall", "", 0f, 2.1f), ("chicken coop", "", "ChickenCoop", "", 0f, 0f),
+            ("market stall", "", "Stall_Empty", "", 0f, 0f), ("market cart", "", "Stall_Cart_Empty", "", 0f, 0f),   // the fair
         };
 
         // single buildings (Poly Pizza, Quaternius): the chicken coop
@@ -87,6 +88,7 @@ namespace Wayfarer.Editor
             ("old woman weeding", "new villager f"), ("gardener", "new villager"), ("gardener's wife", "new villager f"),
             ("ploughman", "farmer"), ("reaper", "farmer"),
             ("grandmother", "new villager f"), ("grandfather", "new villager"), ("housewife", "new villager f"),
+            ("stallholder", "new villager"), ("stallholder's wife", "new villager f"), ("buyer", "villager"), ("buyer woman", "new villager f"),   // the fair
             ("church guard", "watchman"), ("scholar", "scholar"), ("treasure hunter", "treasure hunter"),   // the ruins
         };
     }

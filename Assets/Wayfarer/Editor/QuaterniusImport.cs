@@ -29,6 +29,7 @@ namespace Wayfarer.Editor
         public const string Nature = Folder + "StylizedNatureMegaKit/";
         public const string Props = Folder + "FantasyPropsMegaKit/";
         public const string Village = Folder + "MedievalVillageMegaKit/";
+        public const string Food = Folder + "UltimateFoodPack/";   // the fair's wares (CC0)
 
         void OnPreprocessModel()
         {

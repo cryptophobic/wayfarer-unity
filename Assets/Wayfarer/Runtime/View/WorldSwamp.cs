@@ -256,6 +256,36 @@ namespace Wayfarer.View
                 Face(P(-1, -1, -1), P(-1, -1, 1), P(-1, 1, 1), P(-1, 1, -1)); // -x
             }
 
+            /// An egg (or any rounded lump): an ellipsoid of `radii`, a little narrower at the top.
+            public void Egg(Pieces p, Vector3 c, Vector3 radii, Color col, int sides = 8, int rings = 6)
+            {
+                var uv = UV(col);
+                int start = p.v.Count;
+                for (int i = 0; i <= rings; i++)
+                {
+                    float lat = Mathf.PI * i / rings, y = Mathf.Cos(lat), ring = Mathf.Sin(lat) * (1f - 0.12f * y);
+                    for (int k = 0; k < sides; k++)
+                    {
+                        float a = Mathf.PI * 2f * k / sides;
+                        p.v.Add(c + new Vector3(Mathf.Cos(a) * ring * radii.x, y * radii.y, Mathf.Sin(a) * ring * radii.z)); p.uv.Add(uv);
+                    }
+                }
+                void Tri(int i0, int i1, int i2)
+                {
+                    Vector3 A = p.v[i0], B = p.v[i1], C = p.v[i2];
+                    if (Vector3.Dot(Vector3.Cross(B - A, C - A), (A + B + C) / 3f - c) < 0f) p.t.AddRange(new[] { i0, i2, i1 });
+                    else p.t.AddRange(new[] { i0, i1, i2 });
+                }
+                for (int i = 0; i < rings; i++)
+                    for (int k = 0; k < sides; k++)
+                    {
+                        int a0 = start + i * sides + k, a1 = start + i * sides + (k + 1) % sides;
+                        int b0 = a0 + sides, b1 = a1 + sides;
+                        if (i > 0) Tri(a0, a1, b0);
+                        if (i < rings - 1) Tri(a1, b1, b0);
+                    }
+            }
+
             /// A flat disc lying on the water, `cut` radians missing (a lily pad's notch).
             public void Disc(Pieces p, Vector3 c, float r, float turn, float cut, Color col, int sides = 9)
             {
