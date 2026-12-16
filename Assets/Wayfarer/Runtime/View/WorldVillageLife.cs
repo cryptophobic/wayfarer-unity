@@ -98,7 +98,13 @@ namespace Wayfarer.View
                     things++;
                     if (p.w == 1 && p.h == 1 && Loose(p.kind)) Unsquare(thing, seed);
                     if (!string.IsNullOrEmpty(row.onTop)) OnTop(kit, row.onTop, thing, parent, look, row.onTopRoll);
-                    if (p.kind == "water barrel") WaterIn(thing);   // the smith's quench: open, full of water
+                    if (p.kind == "water barrel") WaterIn(thing);
+                    if (p.kind == "anvil")   // the kit's is a giant's: its face at a smith's knuckles (~0.8 m)
+                    {
+                        float floor = Bounds(thing).min.y;
+                        thing.localScale *= 0.8f;
+                        thing.position += Vector3.up * (floor - Bounds(thing).min.y);
+                    }   // the smith's quench: open, full of water
                     if (stallTrade.TryGetValue(p, out var t)) Wares(kit, thing, seed, Trades[t]);
                     if (!string.IsNullOrEmpty(p.load) && p.load != "none") Cargo(kit, p.load, thing, seed);
                     if (!string.IsNullOrEmpty(row.flock))   // the coop's hens about it

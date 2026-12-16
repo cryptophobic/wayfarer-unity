@@ -844,6 +844,7 @@ namespace Wayfarer.View
             const int n = 12;
             const float outer = 0.74f, inner = 0.52f;
             Vector3 Dir(int i) => new(Mathf.Cos(i * Mathf.PI * 2f / n), 0f, Mathf.Sin(i * Mathf.PI * 2f / n));
+            Vector3 Dir8(int i) => new(Mathf.Cos(i * Mathf.PI / 4f), 0f, Mathf.Sin(i * Mathf.PI / 4f));
             for (int i = 0; i < n; i++)
             {
                 Vector3 d0 = Dir(i), d1 = Dir(i + 1), mid = (d0 + d1).normalized;
@@ -869,8 +870,26 @@ namespace Wayfarer.View
             foreach (float side in new[] { -1f, 1f })
                 b.Box(c + new Vector3(side * 0.66f, (1.7f + lift) / 2f + 0.3f, 0f), new Vector3(0.11f, 1.7f + lift - 0.6f, 0.11f), id, DarkWood);
             b.Prism(c + new Vector3(-0.66f, 1.3f + lift, 0f), Quaternion.Euler(0f, 0f, -90f), 6, 0.06f, 0.06f, 1.32f, Wood);   // the windlass
-            b.Prism(c + new Vector3(0f, 0.55f + lift, 0f), id, 4, 0.012f, 0.012f, 0.75f, RopeColor);
-            b.Prism(c + new Vector3(0f, 0.42f + lift, 0f), id, 8, 0.11f, 0.13f, 0.15f, Wood);   // the bucket, half way down
+            b.Prism(c + new Vector3(0f, 0.67f + lift, 0f), id, 4, 0.012f, 0.012f, 0.63f, RopeColor);
+            // the bucket, half way down: open at the top, so its far wall shows from inside too
+            var pail = c + new Vector3(0f, 0.42f + lift, 0f);
+            b.Prism(pail, id, 8, 0.11f, 0.13f, 0.15f, Wood);
+            for (int i = 0; i < 8; i++)
+            {
+                Vector3 d0 = Dir8(i), d1 = Dir8(i + 1);
+                b.Quad(pail + d0 * 0.105f + Vector3.up * 0.01f, pail + d0 * 0.125f + Vector3.up * 0.15f, pail + d1 * 0.125f + Vector3.up * 0.15f,
+                       pail + d1 * 0.105f + Vector3.up * 0.01f, pail + Vector3.up * 0.08f + (d0 + d1) * 2f, Wood * 0.7f);
+            }
+            b.Disc(pail + Vector3.up * 0.11f, 0.118f, 8, Color.Lerp(DeepWater, WaterTop, 0.35f));   // water drawn up in it
+            b.Prism(pail + Vector3.up * 0.04f, id, 8, 0.133f, 0.133f, 0.025f, DarkWood);   // its hoops
+            b.Prism(pail + Vector3.up * 0.115f, id, 8, 0.128f, 0.128f, 0.02f, DarkWood);
+            for (int i = 0; i < 6; i++)   // the bail, an arc from side to side up to the rope
+            {
+                float a0 = Mathf.PI * i / 6f, a1 = Mathf.PI * (i + 1) / 6f;
+                Vector3 p0 = pail + new Vector3(Mathf.Cos(a0) * 0.125f, 0.15f + Mathf.Sin(a0) * 0.1f, 0f);
+                Vector3 p1 = pail + new Vector3(Mathf.Cos(a1) * 0.125f, 0.15f + Mathf.Sin(a1) * 0.1f, 0f);
+                b.Box((p0 + p1) / 2f, new Vector3((p1 - p0).magnitude, 0.012f, 0.012f), Quaternion.FromToRotation(Vector3.right, p1 - p0), DarkWood);
+            }
             var roof = new Color(0.42f, 0.34f, 0.26f);   // weathered grey-brown boards, not tiles
             foreach (float side in new[] { -1f, 1f })   // two pitches over the windlass
                 b.Box(c + new Vector3(0f, 1.86f + lift, side * 0.32f), new Vector3(1.6f, 0.05f, 0.76f), Quaternion.Euler(side * 30f, 0f, 0f),
