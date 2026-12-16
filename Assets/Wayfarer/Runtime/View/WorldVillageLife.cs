@@ -98,6 +98,7 @@ namespace Wayfarer.View
                     things++;
                     if (p.w == 1 && p.h == 1 && Loose(p.kind)) Unsquare(thing, seed);
                     if (!string.IsNullOrEmpty(row.onTop)) OnTop(kit, row.onTop, thing, parent, look, row.onTopRoll);
+                    if (p.kind == "water barrel") WaterIn(thing);   // the smith's quench: open, full of water
                     if (stallTrade.TryGetValue(p, out var t)) Wares(kit, thing, seed, Trades[t]);
                     if (!string.IsNullOrEmpty(p.load) && p.load != "none") Cargo(kit, p.load, thing, seed);
                     if (!string.IsNullOrEmpty(row.flock))   // the coop's hens about it
@@ -564,6 +565,28 @@ namespace Wayfarer.View
         }
 
         /// A small thing lying on top of a table: `roll` 90 lays a tool on its side.
+        static Material quench;
+
+        /// Water to the brim of a barrel: a dark still disc over its lid, a little inside its staves.
+        static void WaterIn(Transform barrel)
+        {
+            var b = Bounds(barrel);
+            var disc = GameObject.CreatePrimitive(PrimitiveType.Cylinder);
+            Destroy(disc.GetComponent<Collider>());
+            disc.name = "Water";
+            disc.transform.SetParent(barrel, true);
+            disc.transform.position = new Vector3(b.center.x, b.max.y - 0.012f, b.center.z);   // a finger below the staves' rim
+            disc.transform.localScale = Vector3.one;
+            disc.transform.localScale = new Vector3(b.size.x * 0.7f / barrel.lossyScale.x, 0.004f / barrel.lossyScale.y, b.size.z * 0.7f / barrel.lossyScale.z);
+            if (quench == null)
+            {
+                quench = new Material(Shader.Find("Universal Render Pipeline/Lit")) { name = "Quench water" };
+                quench.SetColor("_BaseColor", new Color(0.2f, 0.3f, 0.33f));
+                quench.SetFloat("_Smoothness", 0.92f);
+            }
+            disc.GetComponent<Renderer>().sharedMaterial = quench;
+        }
+
         void OnTop(VillageKit kit, string name, Transform table, Transform parent, Vector3 look, float roll)
         {
             var prefab = kit.Get(name);
