@@ -64,7 +64,7 @@ namespace Wayfarer.Editor
             ("apple crate", "", "FarmCrate_Apple", "", 0f, 0f), ("sack", "", "Bag", "", 0f, 0f),
             ("table", "", "Table_Large", "", 0f, 0f), ("table", "inn", "Table_Large", "Mug", 0f, 0f),
             ("table", "smithy", "Table_Large", "Pickaxe_Bronze", 90f, 0f),
-            ("wagon", "", "Prop_Wagon", "", 0f, 0f), ("cauldron", "", "Cauldron", "", 0f, 0f), ("anvil", "", "Anvil_Log", "", 0f, 0f), ("water barrel", "", "Barrel", "", 0f, 0f),
+            ("wagon", "", "Prop_Wagon", "", 0f, 0f), ("cauldron", "", "Cauldron", "", 0f, 0f), ("anvil", "", "Anvil_Log", "", 0f, 0f), ("water barrel", "", "Barrel", "", 0f, 0f), ("windmill", "", "TowerWindmill", "", 0f, 0f),
             ("lantern", "", "Lantern_Wall", "", 0f, 2.1f), ("chicken coop", "", "ChickenCoop", "", 0f, 0f),
             ("market stall", "", "Stall_Empty", "", 0f, 0f), ("market cart", "", "Stall_Cart_Empty", "", 0f, 0f),   // the fair
         };

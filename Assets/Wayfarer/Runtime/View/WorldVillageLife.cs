@@ -52,7 +52,10 @@ namespace Wayfarer.View
                 {
                     // the kit says who plays the role; an older file named the model itself
                     var person = (kit != null ? kit.PersonFor(p.role) : null) ?? p.model ?? "villager";
-                    if (Villager(parent, person, $"Villager {++folk} ({p.role})", at, look, seed) == null) folk--;
+                    if (p.role == "miller") person = seed % 2 == 0 ? "new villager" : "new villager f";   // a man or a woman: the mill is theirs
+                    var made = Villager(parent, person, $"Villager {++folk} ({p.role})", at, look, seed);
+                    if (made == null) folk--;
+                    else if (p.role == "miller") MillerDress(made, look);
                 }
                 else if (p.kind is "outhouse" or "dung heap")   // built in code (WorldYard)
                 {
@@ -93,6 +96,12 @@ namespace Wayfarer.View
                         things++;
                         continue;
                     }
+                    if (p.kind == "windmill")
+                    {
+                        if (Windmill(kit, row.model, parent, at, look, p.w, seed)) things++;
+                        else unknown.Add(row.model);
+                        continue;
+                    }
                     var thing = Thing(kit, row.model, parent, at, look, p.w, p.h);
                     if (thing == null) { unknown.Add(row.model); continue; }
                     things++;
@@ -126,6 +135,42 @@ namespace Wayfarer.View
             if (unknown.Count > 0)
                 Debug.LogWarning($"[Wayfarer] village: nothing to draw for {string.Join(", ", unknown)} " +
                                  "(add it to Resources/VillageKit: Things, or to the unit models)");
+        }
+
+        /// The windmill: its tower as wide as its tiles (the sails reach out past them, high over
+        /// the ground), its sails to `look` and turning slowly in the wind.
+        bool Windmill(VillageKit kit, string name, Transform parent, Vector3 at, Vector3 look, int n, int seed)
+        {
+            var prefab = kit.Get(name);
+            if (prefab == null) return false;
+            var holder = new GameObject(name).transform;
+            holder.SetParent(parent, false);
+            holder.SetPositionAndRotation(at, Quaternion.LookRotation(look));
+            var model = Instantiate(prefab, holder, false).transform;
+            Battle.HeldItems.Tint(model.gameObject);
+            Transform sails = null, tower = null;
+            foreach (var t in model.GetComponentsInChildren<Transform>())
+                if (t.GetComponent<Renderer>() != null) { if (t.name.EndsWith("Blades")) sails = t; else tower = t; }
+            if (tower == null) { Destroy(holder.gameObject); return false; }
+            var tb = tower.GetComponent<Renderer>().bounds;
+            holder.localScale = Vector3.one * (n * 0.95f / Mathf.Max(0.01f, Mathf.Max(tb.size.x, tb.size.z)));
+            StandOn(holder, at.y - 0.05f);   // its foot a little into the knoll
+            if (sails != null)
+            {
+                var spin = sails.gameObject.AddComponent<Spin>();
+                spin.axis = holder.forward;
+                spin.speed = 22f + 8f * Hash01(seed, 5);   // degrees a second: a steady breeze
+                sails.Rotate(holder.forward, Hash01(seed, 7) * 45f, Space.World);
+            }
+            return true;
+        }
+
+        /// Turns its object round a world axis through its own middle (a windmill's sails).
+        sealed class Spin : MonoBehaviour
+        {
+            public Vector3 axis = Vector3.forward;
+            public float speed = 20f;
+            void Update() => transform.Rotate(axis, speed * Time.deltaTime, Space.World);
         }
 
         /// A kit model on its tiles: turned so its front looks `look` and its long side lies along
@@ -629,6 +674,44 @@ namespace Wayfarer.View
             return person;
         }
 
+        Material flour, flourDark;   // per world view: none kept from an earlier Play
+
+        /// The miller: a soft cap pale with flour (made in code, on the head so it moves with it).
+        /// An apron was tried: over these clothes it stood off them or went through them.
+        void MillerDress(Transform person, Vector3 facing)
+        {
+            Transform Bone(string name)
+            {
+                foreach (var t in person.GetComponentsInChildren<Transform>()) if (t.name == name) return t;
+                return null;
+            }
+            var head = Bone("Head");
+            if (head == null) return;
+            if (flour == null)
+            {
+                flour = MakeMaterial(new Color(0.86f, 0.83f, 0.76f));
+                flourDark = MakeMaterial(new Color(0.7f, 0.66f, 0.58f));
+            }
+            float tall = Mathf.Max(0.5f, head.position.y - GroundAt(person.position));
+            var fwd = new Vector3(facing.x, 0f, facing.z).normalized;   // the way they face (the model's own axis is turned)
+            GameObject Part(PrimitiveType type, Transform bone, Vector3 at, Vector3 size, Quaternion turn, Material mat)
+            {
+                var go = GameObject.CreatePrimitive(type);
+                Destroy(go.GetComponent<Collider>());
+                go.name = "Miller's " + type;
+                go.transform.SetPositionAndRotation(at, turn);
+                go.transform.localScale = size;
+                go.transform.SetParent(bone, true);
+                go.GetComponent<Renderer>().sharedMaterial = mat;
+                return go;
+            }
+            var look = Quaternion.LookRotation(fwd, Vector3.up);
+            // the cap: a soft flat crown over the top of the head, a little back, and its band
+            var top = head.position + Vector3.up * tall * 0.115f - fwd * tall * 0.012f;
+            Part(PrimitiveType.Sphere, head, top, new Vector3(tall * 0.135f, tall * 0.06f, tall * 0.145f), look * Quaternion.Euler(-10f, 0f, 0f), flour);
+            Part(PrimitiveType.Cylinder, head, top - Vector3.up * tall * 0.022f, new Vector3(tall * 0.118f, tall * 0.016f, tall * 0.125f), look * Quaternion.Euler(-10f, 0f, 0f), flourDark);
+        }
+
         // ---------- an orchard's trees ----------
 
         /// A fruit tree: one of the forest's broadleaf trees, smaller, its crown hung with apples.
@@ -726,6 +809,39 @@ namespace Wayfarer.View
             var centre = wagon.position + wagon.rotation * new Vector3((x0 + x1) / 2f, 0f, (z0 + z1) / 2f);
             centre.y = bed;
 
+            // feeling down from above: the wagon's own floor under a point, not a wheel, a side board or a gap
+            List<MeshCollider> feel = null;   // made at the first feel (only loads of pieces need it)
+            bool Floor(Vector3 p) => FloorAt(p) != null;
+            RaycastHit? FloorAt(Vector3 p)
+            {
+                if (feel == null)
+                {
+                    feel = new List<MeshCollider>();
+                    foreach (var mf in wagon.GetComponentsInChildren<MeshFilter>())
+                        if (mf.sharedMesh != null && !IsLoad(mf.transform))
+                        { var c = mf.gameObject.AddComponent<MeshCollider>(); c.sharedMesh = mf.sharedMesh; feel.Add(c); }
+                    Physics.SyncTransforms();
+                }
+                foreach (var h in Physics.RaycastAll(new Vector3(p.x, box.max.y + 0.5f, p.z), Vector3.down, box.size.y + 1f).OrderBy(h => h.distance))
+                {
+                    if (!feel.Contains(h.collider as MeshCollider)) continue;
+                    // the floor slopes with the wagon (it rests on its shafts); the side boards' tops
+                    // and the wheels stand higher than any of it
+                    return h.normal.y > 0.8f && h.point.y < box.min.y + box.size.y * 0.6f ? h : null;
+                }
+                return null;
+            }
+            bool IsLoad(Transform t)   // a piece of the load (under the "Load ..." holder), not the wagon
+            {
+                for (; t != null && t != wagon; t = t.parent) if (t.name.StartsWith("Load ")) return true;
+                return false;
+            }
+            bool OnBed(Vector3 p)   // the boards have gaps: a little either way will do
+            {
+                foreach (var (ex, ez) in new[] { (0f, 0f), (0.05f, 0f), (-0.05f, 0f), (0f, 0.05f), (0f, -0.05f) })
+                    if (Floor(new Vector3(p.x + ex, 0f, p.z + ez))) return true;
+                return false;
+            }
             var holder = new GameObject($"Load {load}").transform;
             holder.SetParent(wagon, true);
             holder.SetPositionAndRotation(centre, wagon.rotation);
@@ -758,10 +874,23 @@ namespace Wayfarer.View
                     piece.localRotation = Quaternion.Euler(0f, (float)rng.NextDouble() * 30f - 15f + (rng.Next(2) == 0 ? 0f : 90f), 0f);
                     var size = Bounds(piece).size;
                     float fit = Mathf.Min(1f, cell * 0.92f / Mathf.Max(0.01f, Mathf.Max(size.x, size.z)));
-                    piece.localScale = Vector3.one * fit;
+                    piece.localScale *= fit;   // the sack's own model comes at x100: keep it
                     piece.localPosition = new Vector3((side - 0.5f) * cell, 0f, (i + 0.5f) / along * length - length / 2f);
                     StandOn(piece, bed);
+                    // lying on the floor where it is, tilted with it
+                    if (FloorAt(Bounds(piece).center) is { } under)
+                    {
+                        piece.rotation = Quaternion.FromToRotation(Vector3.up, under.normal) * piece.rotation;
+                        StandOn(piece, under.point.y);
+                    }
+                    // all of it over the wagon's bed (a narrow end by the wheel would leave it in the wheel)
+                    var pb = Bounds(piece);
+                    bool over = true;
+                    foreach (var (dx, dz) in new[] { (0f, 0f), (0.32f, 0.32f), (-0.32f, 0.32f), (0.32f, -0.32f), (-0.32f, -0.32f) })
+                        if (!OnBed(new Vector3(pb.center.x + dx * pb.size.x, 0f, pb.center.z + dz * pb.size.z))) { over = false; break; }
+                    if (!over) DestroyImmediate(piece.gameObject);
                 }
+            if (feel != null) foreach (var c in feel) Destroy(c);
         }
 
         /// Small things people set down by hand: never quite square to the wall.

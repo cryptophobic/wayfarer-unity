@@ -42,7 +42,30 @@ namespace Wayfarer.View
             Mountain(w, s, ox, oy);
             Ridges(w, s, rockId, ox, oy, ridge);
             Valleys(w, waterId, s.ValleyWidth, Plateau(w, 2));
+            Knolls(w);
             FlattenWater(w, waterId);
+        }
+
+        /// A windmill stands on a knoll, open to the wind: the ground rises gently to a flat top
+        /// under it (the world file says where it stands; how the ground lies is ours).
+        static void Knolls(WorldData w)
+        {
+            const float height = 2.5f, top = 1.5f, foot = 10f;   // metres up; tiles of flat top past its walls; tiles to the foot
+            foreach (var p in w.Props)
+            {
+                if (p.kind != "windmill") continue;
+                float cx = p.x + p.w / 2f, cy = p.y + p.h / 2f, r0 = Mathf.Max(p.w, p.h) / 2f + top, r1 = r0 + foot;
+                for (int y = Mathf.FloorToInt(cy - r1); y <= Mathf.CeilToInt(cy + r1); y++)
+                for (int x = Mathf.FloorToInt(cx - r1); x <= Mathf.CeilToInt(cx + r1); x++)
+                {
+                    if (x < 0 || y < 0 || x >= w.Width || y >= w.Height) continue;
+                    float d = Mathf.Sqrt((x + 0.5f - cx) * (x + 0.5f - cx) + (y + 0.5f - cy) * (y + 0.5f - cy));
+                    if (d >= r1) continue;
+                    float k = d <= r0 ? 1f : Mathf.SmoothStep(1f, 0f, (d - r0) / foot);
+                    int i = w.Index(x, y);
+                    w.Elevation[i] = Mathf.Max(w.Elevation[i], w.Elevation[i] + height * k);
+                }
+            }
         }
 
         /// Masses of rock become mountains: the ground under them rises with the distance in from
