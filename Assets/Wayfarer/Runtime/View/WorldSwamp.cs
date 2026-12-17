@@ -705,7 +705,7 @@ namespace Wayfarer.View
         /// for the name over it.
         bool WildSpot(string name, Vector2Int tile, Transform holder, ref float top)
         {
-            if (name is not ("rotten_log" or "stump" or "sunken_cart" or "mushroom_ring" or "reed_bed" or "walkway" or "pier" or "witch_hut")) return false;
+            if (name is not ("rotten_log" or "stump" or "tussock" or "sunken_cart" or "mushroom_ring" or "reed_bed" or "walkway" or "pier" or "witch_hut")) return false;
             var w = World;
             holder.rotation = Quaternion.identity;
             if (name == "pier") { top = 0.2f; return true; }
@@ -744,6 +744,33 @@ namespace Wayfarer.View
                         for (int k = 0; k < 4; k++)
                             kit.Place(PropKind.Mushrooms, Vector3.Lerp(a, b, 0.15f + R() * 0.7f) + turn * new Vector3((R() < 0.5f ? -1 : 1) * r * 1.1f, -r * 0.7f, 0f), tile.x * 31 + k, holder, 1.1f);
                     top = r * 2.2f;
+                    break;
+                }
+                case "tussock":
+                {
+                    // a big hummock of the bog: a mound of peat grown over with old and new sedge,
+                    // a smaller one leaning on it, dry blades lying over the top
+                    var peat = new Color(0.25f, 0.22f, 0.14f);
+                    var sedge = new Color(0.36f, 0.37f, 0.17f);
+                    m.Mound(p, Vector3.zero, 0.62f, 0.42f, Color.Lerp(peat, sedge, 0.55f), rng);
+                    var side = Quaternion.Euler(0f, R() * 360f, 0f) * new Vector3(0.55f, 0f, 0f);
+                    m.Mound(p, side, 0.34f, 0.22f, Color.Lerp(peat, sedge, 0.3f), rng);
+                    for (int k = 0; k < 40; k++)   // dry blades drooping from the top over its sides
+                    {
+                        float a = R() * Mathf.PI * 2f, from = R() * 0.25f;
+                        var dir = new Vector3(Mathf.Cos(a), 0f, Mathf.Sin(a));
+                        var root = dir * from + Vector3.up * 0.38f;
+                        var tip = dir * (from + 0.3f + R() * 0.2f) + Vector3.up * (0.2f + R() * 0.25f);
+                        var dry = Color.Lerp(new Color(0.68f, 0.6f, 0.34f), new Color(0.5f, 0.5f, 0.24f), R());
+                        m.Log(p, root, tip, 0.016f, dry, dry);
+                    }
+                    if (kit != null)
+                        for (int k = 0; k < 5; k++)
+                        {
+                            var at = Quaternion.Euler(0f, k * 72f + R() * 40f, 0f) * new Vector3(0.18f, 0.34f, 0f);
+                            kit.Place(PropKind.Grass, at, tile.y * 31 + tile.x + k, holder, 1.3f);
+                        }
+                    top = 0.9f;
                     break;
                 }
                 case "stump":
