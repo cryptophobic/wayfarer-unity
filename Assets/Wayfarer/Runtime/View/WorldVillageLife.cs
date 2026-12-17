@@ -56,6 +56,7 @@ namespace Wayfarer.View
                     var made = Villager(parent, person, $"Villager {++folk} ({p.role})", at, look, seed);
                     if (made == null) folk--;
                     else if (p.role == "miller") MillerDress(made, look);
+                    else if (p.role == "woodcutter") InHand(made, "Axe_Bronze", new Vector3(0f, -0.25f, 0f));   // his axe (WorldWoodland.cs)
                 }
                 else if (p.kind is "outhouse" or "dung heap")   // built in code (WorldYard)
                 {
@@ -69,6 +70,7 @@ namespace Wayfarer.View
                 }
                 else if (RuinProp(parent, p, at, look, seed)) things++;   // the sealed spring, its altar (WorldRuins.cs)
                 else if (RuinFolkProp(parent, p, at, look, seed)) things++;   // the guard's tent, the scholar's table, pits (WorldRuinsFolk.cs)
+                else if (WoodlandProp(parent, p, at, look, seed)) things++;   // stumps, woodpiles, the charcoal pit (WorldWoodland.cs)
                 else if (p.kind == "fruit tree")
                 {
                     if (FruitTree(parent, at, seed)) things++; else unknown.Add(p.kind);

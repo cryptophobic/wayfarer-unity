@@ -24,7 +24,7 @@ namespace Wayfarer.Editor
         public static void Build()
         {
             // the village's walls and roofs, and the Fantasy Props' barrels, benches and buckets for its yards
-            var pieces = AssetDatabase.FindAssets("t:Model", new[] { QuaterniusImport.Village.TrimEnd('/'), QuaterniusImport.Props.TrimEnd('/'), QuaterniusImport.Food.TrimEnd('/'), Buildings, Birds })
+            var pieces = AssetDatabase.FindAssets("t:Model", new[] { QuaterniusImport.Village.TrimEnd('/'), QuaterniusImport.Props.TrimEnd('/'), QuaterniusImport.Food.TrimEnd('/'), Buildings, Birds, Woods })
                                       .Select(AssetDatabase.GUIDToAssetPath)
                                       .OrderBy(p => p)
                                       .Select(AssetDatabase.LoadAssetAtPath<GameObject>)
@@ -73,6 +73,7 @@ namespace Wayfarer.Editor
         const string Buildings = QuaterniusImport.Folder + "PolyPizza/Buildings";
         // small birds without animations (Poly by Google, CC BY: credited), made alive by View/Critter.cs
         const string Birds = "Assets/ThirdParty/PolyByGoogle";
+        const string Woods = QuaterniusImport.Folder + "UltimateNature";   // stumps and logs of the working wood
 
         // find-spots (the world's spots, by name) that get a piece of their own instead of the crate
         static readonly (string spot, string model, string flock, int count)[] Spots =
@@ -89,6 +90,7 @@ namespace Wayfarer.Editor
             ("ploughman", "farmer"), ("reaper", "farmer"),
             ("grandmother", "new villager f"), ("grandfather", "new villager"), ("housewife", "new villager f"),
             ("stallholder", "new villager"), ("stallholder's wife", "new villager f"), ("buyer", "villager"), ("buyer woman", "new villager f"),   // the fair
+            ("woodcutter", "new villager"), ("charcoal burner", "villager"),   // the working wood
             ("church guard", "watchman"), ("scholar", "scholar"), ("treasure hunter", "treasure hunter"),   // the ruins
         };
     }

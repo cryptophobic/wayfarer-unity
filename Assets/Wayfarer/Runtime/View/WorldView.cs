@@ -1007,9 +1007,8 @@ namespace Wayfarer.View
                     }
                     else if (kind != PropKind.StoneWall)
                     {
-                        // a little off the tile centre, so a forest does not look planted in rows
-                        jx = (Hash01(x, y) - 0.5f) * 0.4f;
-                        jy = (Hash01(y + 7, x + 3) - 0.5f) * 0.4f;
+                        // well off the tile centre, so a forest does not look planted in rows
+                        (jx, jy) = Jitter(x, y);
                         if (kind == PropKind.Rock)
                         {
                             for (int dy = -1; dy <= 1; dy++)
@@ -1940,6 +1939,7 @@ namespace Wayfarer.View
                     // a garden lies square to the map, a little askew
                     go.transform.rotation = Quaternion.Euler(0f, 90f * Mathf.Floor(Hash01(s.Tile.x, s.Tile.y) * 4f) + (Hash01(s.Tile.y, s.Tile.x) - 0.5f) * 10f, 0f);
                 }
+                else if (NestSpot(s.Name, s.Tile, go.transform, ref top)) { }   // a bird's nest up in the nearest tree (WorldWoodland.cs)
                 else if (WildSpot(s.Name, s.Tile, go.transform, ref top)) { }   // a log, a stump, a sunken cart (WorldSwamp.cs)
                 else if (RuinSpot(s.Name, s.Tile, go.transform, ref top)) { }   // an altar, a crypt, a dry well (WorldRuins.cs)
                 else if (village != null && village.Get("Prop_Crate") is GameObject kitCrate)
@@ -2221,6 +2221,7 @@ namespace Wayfarer.View
                 var at = w.ToWorld(centre.x + 0.5f, centre.y + 0.5f, Footing(centre.x + 0.5f, centre.y + 0.5f));
                 var keeper = VillageKit.Load()?.PersonFor(herdsman) ?? "shepherd";
                 var shepherd = Villager(parent, keeper, $"Herdsman ({beast})", at, Compass("nesw"[rng.Next(4)].ToString()), centre.x * 13 + centre.y);
+                Roamer.Body(shepherd);   // the beasts walk round him
                 // each beast far enough from the others (and the herdsman) that, wandering its
                 // little way, it never walks into another
                 var stand = new List<Vector2Int> { centre };
@@ -2297,6 +2298,7 @@ namespace Wayfarer.View
                     walk = Array.Find(entry.controller.animationClips, c => Battle.UnitModels.ClipName(c.name) == name);
                     if (walk != null) break;
                 }
+            float pace = walk != null ? WalkPace(kind, a, walk) : 0f;   // before the graph takes over its pose
             var graph = UnityEngine.Playables.PlayableGraph.Create($"Animal {kind}");
             var play = UnityEngine.Animations.AnimationClipPlayable.Create(graph, clip);
             play.SetTime(rng.NextDouble() * clip.length);   // out of step with the rest of the herd
@@ -2307,7 +2309,11 @@ namespace Wayfarer.View
                 // the resting clip and the walk on a mixer, for a Roamer to blend between
                 mixer = UnityEngine.Animations.AnimationMixerPlayable.Create(graph, 2);
                 graph.Connect(play, 0, mixer, 0);
-                graph.Connect(UnityEngine.Animations.AnimationClipPlayable.Create(graph, walk), 0, mixer, 1);
+                var stride = UnityEngine.Animations.AnimationClipPlayable.Create(graph, walk);
+                // a walk too slow to see it go anywhere (the pig's): played faster, the beast going as fast
+                const float slowest = 0.3f;
+                if (pace > 0.05f && pace < slowest) { stride.SetSpeed(slowest / pace); pace = slowest; }
+                graph.Connect(stride, 0, mixer, 1);
                 mixer.SetInputWeight(0, 1f);
                 mixer.SetInputWeight(1, 0f);
                 output.SetSourcePlayable(mixer);
@@ -2322,11 +2328,59 @@ namespace Wayfarer.View
                 var own = TileOf(a.position);
                 var roamer = a.gameObject.AddComponent<Roamer>();
                 roamer.range = roam;
-                roamer.speed = roamSpeed;
+                roamer.speed = pace > 0.05f ? pace : roamSpeed;   // as fast as its feet go, else they slide
                 roamer.may = p => { var t = TileOf(p); return t == own || OnFoot(t.x, t.y); };
                 roamer.height = GroundAt;
                 roamer.Begin(mixer, turn, x * 7919 + y);
             }
+        }
+
+        readonly Dictionary<string, float> paces = new();
+
+        /// How fast a beast's walk clip carries it (metres a second, at its size): the clip walks on
+        /// the spot, so its feet, while down on the ground, move back as fast as the beast should go.
+        /// 0 when that can't be read off it.
+        float WalkPace(string kind, Transform a, AnimationClip walk)
+        {
+            if (paces.TryGetValue(kind, out var known)) return known;
+            var leaves = new List<Transform>();
+            foreach (var t in a.GetComponentsInChildren<Transform>())
+                if (t.childCount == 0 && t.GetComponent<Renderer>() == null) leaves.Add(t);
+            const int n = 60;
+            float step = walk.length / n;
+            var at = new Vector3[leaves.Count, n];
+            for (int i = 0; i < n; i++)
+            {
+                walk.SampleAnimation(a.gameObject, i * step);
+                for (int j = 0; j < leaves.Count; j++) at[j, i] = leaves[j].position - a.position;
+            }
+            float low = float.MaxValue, high = float.MinValue;
+            var lows = new float[leaves.Count];
+            for (int j = 0; j < leaves.Count; j++)
+            {
+                lows[j] = float.MaxValue;
+                for (int i = 0; i < n; i++) { lows[j] = Mathf.Min(lows[j], at[j, i].y); high = Mathf.Max(high, at[j, i].y); }
+                low = Mathf.Min(low, lows[j]);
+            }
+            float tall = Mathf.Max(0.1f, high - low);
+            var speeds = new List<float>();
+            for (int j = 0; j < leaves.Count; j++)
+            {
+                if (lows[j] > low + tall * 0.06f) continue;   // not a foot: a tail, an ear
+                float sum = 0f; int count = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    var p = at[j, i]; var q = at[j, (i + 1) % n];
+                    if (p.y > lows[j] + tall * 0.02f || q.y > lows[j] + tall * 0.02f) continue;   // in the air
+                    var d = q - p; d.y = 0f;
+                    sum += d.magnitude / step; count++;
+                }
+                if (count >= 3) speeds.Add(sum / count);
+            }
+            speeds.Sort();
+            float pace = speeds.Count > 0 ? speeds[speeds.Count / 2] : 0f;
+            paces[kind] = pace;
+            return pace;
         }
 
         static Transform Primitive(PrimitiveType type, string name, Transform parent, Vector3 pos, Vector3 scale, Material mat)
@@ -2401,6 +2455,10 @@ namespace Wayfarer.View
             float hue = (r * 0.618034f) % 1f;   // golden ratio spreads neighbouring ids apart
             return Color.HSVToRGB(hue, 0.55f, 0.85f);
         }
+
+        /// How far off its tile's middle a tree or a stone stands (tiles): anywhere within the tile,
+        /// so a wood never reads as planted in rows.
+        static (float, float) Jitter(int x, int y) => ((Hash01(x, y) - 0.5f) * 0.8f, (Hash01(y + 7, x + 3) - 0.5f) * 0.8f);
 
         static float Hash01(int x, int y)
         {

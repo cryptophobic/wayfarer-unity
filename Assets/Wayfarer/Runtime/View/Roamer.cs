@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.Animations;
 using UnityEngine.Playables;
@@ -13,6 +14,39 @@ namespace Wayfarer.View
     public sealed class Roamer : MonoBehaviour
     {
         public float range = 1.5f;
+        [Tooltip("How near (metres, middle to middle) it comes to another beast or person")] public float keep = 1.1f;
+
+        // everyone a roamer keeps clear of: the other roamers, herdsmen, the hero (no domain reload: cleared each Play)
+        static readonly List<Transform> bodies = new();
+        [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+        static void Forget() => bodies.Clear();
+
+        /// Someone the roaming beasts walk round (they themselves are added by Begin).
+        public static void Body(Transform t)
+        {
+            if (t != null && !bodies.Contains(t)) bodies.Add(t);
+        }
+
+        Transform hero;
+
+        /// Would standing at `p` bring it nearer than `keep` to someone else, coming from `from`
+        /// (moving away from someone already that near is let be)?
+        bool Crowded(Vector3 from, Vector3 p)
+        {
+            if (hero == null) { var e = FindAnyObjectByType<Explorer>(); if (e != null && e.Hero != null) Body(hero = e.Hero); }
+            for (int i = bodies.Count - 1; i >= 0; i--)
+            {
+                var b = bodies[i];
+                if (b == null) { bodies.RemoveAt(i); continue; }
+                if (b == transform) continue;
+                var o = b.position; o.y = 0f;
+                var at = p; at.y = 0f;
+                var was = from; was.y = 0f;
+                float d = (at - o).sqrMagnitude;
+                if (d < keep * keep && d < (was - o).sqrMagnitude) return true;
+            }
+            return false;
+        }
         public float speed = 0.5f;
         public Func<Vector3, bool> may;          // may it stand at this point (world)?
         public Func<Vector3, float> height;      // the ground's height at a point
@@ -33,6 +67,7 @@ namespace Wayfarer.View
             home = transform.position;
             footing = height != null ? transform.position.y - height(transform.position) : 0f;
             rng = new System.Random(seed);
+            Body(transform);
             wait = 2f + (float)rng.NextDouble() * 8f;   // not all set off at once
         }
 
@@ -65,7 +100,7 @@ namespace Wayfarer.View
                     if (Quaternion.Angle(transform.rotation, face) < 35f)
                     {
                         var next = transform.position + dir * Mathf.Min(to.magnitude, speed * walkWeight * dt);
-                        if (may != null && !may(next)) Stop();
+                        if (may != null && !may(next) || Crowded(transform.position, next)) Stop();
                         else
                         {
                             if (height != null) next.y = height(next) + footing;
@@ -104,8 +139,13 @@ namespace Wayfarer.View
         {
             if (may == null) return true;
             int n = Mathf.CeilToInt(Vector3.Distance(from, to) / 0.3f);
+            var last = from;
             for (int i = 1; i <= n; i++)
-                if (!may(Vector3.Lerp(from, to, i / (float)n))) return false;
+            {
+                var p = Vector3.Lerp(from, to, i / (float)n);
+                if (!may(p) || Crowded(last, p)) return false;
+                last = p;
+            }
             return true;
         }
     }
