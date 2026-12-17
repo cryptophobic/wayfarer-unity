@@ -363,6 +363,52 @@ namespace Wayfarer.View
                     }
                 }
             }
+
+            /// A small flat-bottomed boat's hull, pointed at both ends: `half` = half its length,
+            /// `beam` = half its width, `depth` below the rim at the middle. Its own space: z along,
+            /// the rim's middle at y 0; turned by `rot` and set at `c`. The outside, the inside a
+            /// shade darker, a lighter rim on top.
+            public void Hull(Pieces p, Vector3 c, Quaternion rot, float half, float beam, float depth, Color outside, Color inside, Color rim)
+            {
+                const int n = 10;   // sections along
+                float[] across = { -1f, -0.82f, 0f, 0.82f, 1f };
+                float[] down = { 0f, -0.7f, -1f, -0.7f, 0f };
+                Vector3 Point(int i, int j, bool inner)
+                {
+                    float s = -1f + 2f * i / n;
+                    float hw = beam * Mathf.Pow(Mathf.Max(0f, 1f - s * s), 0.5f) * (inner ? 0.86f : 1f);
+                    float rimY = 0.12f * s * s;                                   // the ends rise
+                    float d = depth * (1f - 0.45f * s * s) * (inner ? 0.8f : 1f);  // and the bottom with them
+                    return new Vector3(across[j] * hw, rimY + down[j] * d, s * half);
+                }
+                void Quad(Vector3 a, Vector3 b, Vector3 cc, Vector3 d, Color col, System.Func<Vector3, Vector3, bool> outward)
+                {
+                    var uv = UV(col);
+                    foreach (var (A, B, C) in new[] { (a, b, cc), (a, cc, d) })
+                    {
+                        if ((B - A).sqrMagnitude < 1e-8f || (C - A).sqrMagnitude < 1e-8f || (C - B).sqrMagnitude < 1e-8f) continue;
+                        var nrm = Vector3.Cross(B - A, C - A);
+                        int i0 = p.v.Count;
+                        p.v.Add(c + rot * A); p.v.Add(c + rot * B); p.v.Add(c + rot * C);
+                        p.uv.Add(uv); p.uv.Add(uv); p.uv.Add(uv);
+                        if (outward(nrm, (A + B + C) / 3f)) p.t.AddRange(new[] { i0, i0 + 1, i0 + 2 });
+                        else p.t.AddRange(new[] { i0, i0 + 2, i0 + 1 });
+                    }
+                }
+                // away from the hull's middle line for the outside, towards it for the inside
+                bool Out(Vector3 nrm, Vector3 at) => Vector3.Dot(nrm, at - new Vector3(0f, -depth * 0.3f, at.z * 0.5f)) > 0f;
+                bool In(Vector3 nrm, Vector3 at) => !Out(nrm, at);
+                for (int i = 0; i < n; i++)
+                {
+                    for (int j = 0; j < across.Length - 1; j++)
+                    {
+                        Quad(Point(i, j, false), Point(i + 1, j, false), Point(i + 1, j + 1, false), Point(i, j + 1, false), outside, Out);
+                        Quad(Point(i, j, true), Point(i + 1, j, true), Point(i + 1, j + 1, true), Point(i, j + 1, true), inside, In);
+                    }
+                    foreach (int j in new[] { 0, across.Length - 1 })   // the rim: outer edge to inner edge, facing up
+                        Quad(Point(i, j, false), Point(i + 1, j, false), Point(i + 1, j, true), Point(i, j, true), rim, (nrm, _) => nrm.y > 0f);
+                }
+            }
         }
 
         static readonly Color[] Wood =
@@ -705,7 +751,7 @@ namespace Wayfarer.View
         /// for the name over it.
         bool WildSpot(string name, Vector2Int tile, Transform holder, ref float top)
         {
-            if (name is not ("rotten_log" or "stump" or "tussock" or "sunken_cart" or "mushroom_ring" or "reed_bed" or "walkway" or "pier" or "witch_hut")) return false;
+            if (name is not ("rotten_log" or "stump" or "tussock" or "sunken_cart" or "mushroom_ring" or "reed_bed" or "walkway" or "pier" or "witch_hut" or "boat")) return false;
             var w = World;
             holder.rotation = Quaternion.identity;
             if (name == "pier") { top = 0.2f; return true; }
@@ -818,8 +864,120 @@ namespace Wayfarer.View
                     top = 0.3f;
                     break;
                 }
+                case "boat":
+                {
+                    // moored in the water beside the spot: on the side with the most water just past
+                    // it, lying along that side; with no water by it, pulled up on the bank
+                    int water = w.MaterialId("water");
+                    bool Wt(int x, int y) => w.InBounds(x, y) && w.Tiles[w.Index(x, y)] == water;
+                    int best = 0;
+                    Vector2Int way = Vector2Int.zero;
+                    foreach (var d in new[] { Vector2Int.up, Vector2Int.down, Vector2Int.left, Vector2Int.right })
+                    {
+                        int n = 0;
+                        for (int i = 0; i < 2; i++)
+                        for (int k = 0; k < 2; k++)
+                        {
+                            int x = tile.x + (d.x > 0 ? 2 + k : d.x < 0 ? -1 - k : i);
+                            int y = tile.y + (d.y > 0 ? 2 + k : d.y < 0 ? -1 - k : i);
+                            if (Wt(x, y)) n++;
+                        }
+                        if (n > best) { best = n; way = d; }
+                    }
+                    float cx = tile.x + 1f, cy = tile.y + 1f, lift = 0f;
+                    float boatYaw = yaw;
+                    if (best >= 3)
+                    {
+                        cx += way.x * 2f; cy += way.y * 2f;
+                        boatYaw = (way.x != 0 ? 0f : 90f) + (R() - 0.5f) * 16f;   // along the side it lies by
+                    }
+                    else lift = 0.03f;   // on dry ground: the keel on it
+                    int bx = Mathf.Clamp((int)cx, 0, w.Width - 1), by = Mathf.Clamp((int)cy, 0, w.Height - 1);
+                    float level = Wt(bx, by) ? w.ElevationAt(bx, by) - 0.07f : Footing(cx, cy);
+                    var at = holder.InverseTransformPoint(w.ToWorld(cx, cy, level));
+                    var rot = Quaternion.Euler(lift > 0f ? 4f : 0f, boatYaw, lift > 0f ? 6f : 0f);   // ashore it lists a little
+                    float half = 1.15f, beam = 0.42f, depth = 0.3f;
+                    var hullAt = at + Vector3.up * (0.27f + lift);   // the rim this high: the bottom inside clear of the water (a sound boat)
+                    var outside = new Color(0.30f, 0.24f, 0.17f);
+                    m.Hull(p, hullAt, rot, half, beam, depth, outside, new Color(0.38f, 0.30f, 0.20f), new Color(0.47f, 0.38f, 0.26f));
+                    // two seats across, two oars lying in the bottom
+                    foreach (float z in new[] { -0.42f, 0.38f })
+                    {
+                        float s = z / half, hw = beam * Mathf.Sqrt(1f - s * s) * 0.86f;
+                        m.Box(p, hullAt + rot * new Vector3(0f, -0.06f + 0.12f * s * s, z), new Vector3(hw, 0.018f, 0.09f), rot, Wood[2]);
+                    }
+                    foreach (float side in new[] { -0.14f, 0.16f })
+                    {
+                        var a = hullAt + rot * new Vector3(side, -0.03f, -0.85f);
+                        var b = hullAt + rot * new Vector3(side * 0.6f, -0.02f, 0.55f);
+                        m.Log(p, a, b, 0.022f, Wood[3], Wood[3]);
+                        m.Box(p, b + rot * new Vector3(0f, 0f, 0.22f), new Vector3(0.07f, 0.012f, 0.22f), rot * Quaternion.Euler(0f, 0f, side * 60f), Wood[0]);   // the blade
+                    }
+                    if (best >= 3)
+                    {
+                        // tied by the bow to a post stuck in the water by the spot
+                        var bow = hullAt + rot * new Vector3(0f, 0.1f, half - 0.05f);
+                        var post = at + rot * new Vector3(beam * -1.6f * (way.x + way.y >= 0 ? 1f : -1f), 0f, half - 0.25f);
+                        m.Box(p, post + Vector3.up * 0.05f, new Vector3(0.05f, 0.35f, 0.05f), Quaternion.Euler(4f, R() * 90f, -3f), Wood[4]);
+                        m.Log(p, bow, post + Vector3.up * 0.3f, 0.012f, new Color(0.55f, 0.48f, 0.34f), new Color(0.55f, 0.48f, 0.34f));
+                    }
+                    top = at.y + 0.6f + lift;
+                    break;
+                }
                 case "walkway":
                 {
+                    // a footway of planks over the mud out to the nearest water, ending on posts in it,
+                    // the last planks over the water; with no water near, a short one over the mud
+                    int water = w.MaterialId("water");
+                    bool Wt(int x, int y) => w.InBounds(x, y) && w.Tiles[w.Index(x, y)] == water;
+                    Vector2 from = new(tile.x + 1f, tile.y + 1f), to = from;
+                    float bestD = float.MaxValue;
+                    for (int y = tile.y - 6; y <= tile.y + 7; y++)
+                    for (int x = tile.x - 6; x <= tile.x + 7; x++)
+                    {
+                        if (!Wt(x, y)) continue;
+                        float dd = (new Vector2(x + 0.5f, y + 0.5f) - from).sqrMagnitude;
+                        if (dd < bestD) { bestD = dd; to = new Vector2(x + 0.5f, y + 0.5f); }
+                    }
+                    if (bestD < float.MaxValue)
+                    {
+                        var dir = (to - from).normalized;
+                        float reach = (to - from).magnitude + 0.7f;   // past the bank into the water
+                        var look = Quaternion.LookRotation(new Vector3(dir.x, 0f, -dir.y));
+                        float lastY = 0f;
+                        Vector3 last = Vector3.zero;
+                        int count = Mathf.CeilToInt((reach + 0.6f) / 0.27f);
+                        bool wet = false;
+                        for (int k = 0; k < count; k++)
+                        {
+                            float s = -0.6f + k * 0.27f;
+                            var q = from + dir * s;
+                            int qx = (int)q.x, qy = (int)q.y;
+                            bool overWater = Wt(qx, qy);
+                            float y = overWater ? lastY : Footing(q.x, q.y) + 0.04f;
+                            if (overWater && !wet) { wet = true; y = lastY = Mathf.Max(lastY, w.ElevationAt(qx, qy) - 0.07f + 0.12f); }
+                            if (!overWater) lastY = y;
+                            var c = holder.InverseTransformPoint(w.ToWorld(q.x, q.y, y));
+                            c += look * new Vector3((R() - 0.5f) * 0.05f, k % 4 == 2 && !wet ? -0.015f : 0f, 0f);
+                            var tone = Color.Lerp(new Color(0.36f, 0.29f, 0.2f), new Color(0.48f, 0.4f, 0.28f), R());
+                            m.Box(p, c, new Vector3(0.36f + R() * 0.1f, 0.022f, 0.11f), look * Quaternion.Euler(0f, (R() - 0.5f) * 8f, (R() - 0.5f) * 4f), tone);
+                            if (k > 0)   // the runners under them
+                                foreach (float side in new[] { -0.2f, 0.2f })
+                                {
+                                    var a = last + look * new Vector3(side, -0.04f, 0f);
+                                    var b = c + look * new Vector3(side, -0.04f, 0f);
+                                    m.Box(p, (a + b) * 0.5f, new Vector3(0.03f, 0.02f, (b - a).magnitude * 0.5f + 0.02f), Quaternion.LookRotation(b - a), bark);
+                                }
+                            last = c;
+                        }
+                        foreach (float side in new[] { -0.3f, 0.3f })   // posts at the far end, deep in the water
+                        {
+                            var post = last + look * new Vector3(side, 0f, -0.05f);
+                            m.Box(p, post + Vector3.up * -0.2f, new Vector3(0.05f, 0.33f, 0.05f), Quaternion.Euler((R() - 0.5f) * 8f, R() * 90f, (R() - 0.5f) * 8f), Wood[4]);
+                        }
+                        top = 0.3f;
+                        break;
+                    }
                     // a short footway of planks laid over the mud, a little askew, two of them sunk
                     float foot = 0.02f;
                     for (int k = 0; k < 7; k++)
