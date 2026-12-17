@@ -37,7 +37,7 @@
 
 ## 3. Хозяйство вокруг
 
-- Луг: ульи пасечника у края, косари и копны.
+- [x] Луг: сенокос и пасека (18.12): `worldgen/meadow.py` + `data/meadow.json` (материал `hayfield`), вид — `View/WorldMeadow.cs`. Дальше — холмы.
 - [x] Лес: делянка дровосека (пни, поленницы), дымящая яма углежога (17.12): поляна в тёмном лесу за дубравой,
       `worldgen/woodland.py` + `data/woodland.json` (группы как у руин, `plan_groups`); модели пней и брёвен —
       Quaternius *Ultimate Nature* (CC0), поленница, колода с топором и яма — кодом (`View/WorldWoodland.cs`).
