@@ -44,6 +44,33 @@ namespace Wayfarer.View
                         if (big > 0.9f) side.localScale *= 0.9f / big;
                         StandOn(side, at.y);
                         Unsquare(side, seed);
+                        if (trade >= 0 && Trades[trade].onSide is { } onTop && PieceOf(kit, onTop, true) is { } lying)
+                        {
+                            // tossed on top, a little askew and off its middle
+                            var sb = Bounds(side);
+                            lying.rotation = Quaternion.Euler(0f, 25f + seed % 40, 0f) * lying.rotation;
+                            float sz = Mathf.Max(Bounds(lying).size.x, Bounds(lying).size.z);
+                            if (sz > 1e-3f) lying.localScale = Vector3.one * 0.5f / sz;
+                            // its face painted (a plain wooden one is lost on the crate's boards)
+                            foreach (var r in lying.GetComponentsInChildren<Renderer>())
+                                foreach (var m in r.materials)
+                                    if (m.HasProperty(SteelColorId) && m.GetColor(SteelColorId).r > 0.4f)
+                                        m.SetColor(SteelColorId, m.GetColor(SteelColorId) * new Color(0.75f, 0.32f, 0.26f));
+                            // down on the lid, not over it: the crate's top is found by a ray, not its bounds
+                            float lid = float.MinValue;
+                            var probe = new Vector3(sb.center.x, sb.max.y + 0.5f, sb.center.z);
+                            var cols = new List<MeshCollider>();
+                            foreach (var f in side.GetComponentsInChildren<MeshFilter>())
+                                if (f.sharedMesh != null && f.sharedMesh.isReadable) cols.Add(f.gameObject.AddComponent<MeshCollider>());
+                            Physics.SyncTransforms();
+                            foreach (var hit in Physics.RaycastAll(probe, Vector3.down, 1.5f))
+                                if (hit.collider is MeshCollider mc && cols.Contains(mc)) lid = Mathf.Max(lid, hit.point.y);
+                            foreach (var c in cols) Destroy(c);
+                            if (lid == float.MinValue) lid = sb.max.y - 0.03f;   // no mesh to look at: a little under its bounds (the corner irons)
+                            lying.position = new Vector3(sb.center.x + 0.05f, lid, sb.center.z - 0.04f);
+                            StandOn(lying, lid - 0.01f);
+                            lying.SetParent(side, true);
+                        }
                         things++;
                     }
                     continue;
@@ -212,10 +239,13 @@ namespace Wayfarer.View
         // upper shelf's (a cart's: other, smaller things), and what stands by the stall.
         // "salo" and "kolbasa" (a ring of home-made sausage) are built in code: the kit's sausage
         // reads as a twig.
-        struct Ware { public string piece; public bool flat, pile; public int count; public float size;
-                      public Ware(string piece, bool flat, int count, float size, bool pile) { this.piece = piece; this.flat = flat; this.count = count; this.size = size; this.pile = pile; } }
-        struct Trade { public Ware[] counter, shelf, middle; public string side; public Color? cloth; }   // middle: a cart's step between the two (else its shelf's wares)
-        static Ware W(string piece, int count, float size, bool flat = false, bool pile = false) => new(piece, flat, count, size, pile);
+        struct Ware { public string piece; public bool flat, pile; public int count; public float size; public Color? tint;
+                      public Ware(string piece, bool flat, int count, float size, bool pile, Color? tint) { this.piece = piece; this.flat = flat; this.count = count; this.size = size; this.pile = pile; this.tint = tint; } }
+        // middle: a cart's step between the two (else its shelf's wares); behind: a second row on the
+        // counter, nearer the trader; leaning: a piece stood on the ground against the stall's front;
+        // onSide: one lying on top of what stands by the stall
+        struct Trade { public Ware[] counter, shelf, middle, behind; public string side, leaning, onSide; public Color? cloth; }
+        static Ware W(string piece, int count, float size, bool flat = false, bool pile = false, Color? tint = null) => new(piece, flat, count, size, pile, tint);
 
         static readonly Trade[] Trades =
         {
@@ -232,8 +262,10 @@ namespace Wayfarer.View
                     shelf = new[] { W("Mug", 4, 0.11f), W("CandleStick", 2, 0.15f) }, side = "Crate_Wooden" },                         // potter
             new() { counter = new[] { W("Axe_Bronze", 1, 0.45f, true), W("Sword_Bronze", 1, 0.6f, true), W("Pickaxe_Bronze", 1, 0.5f, true), W("Axe_Bronze", 1, 0.42f, true) },
                     shelf = new[] { W("Chain_Coil", 1, 0.25f), W("CandleStick", 2, 0.15f) }, side = "Crate_Wooden",
+                    leaning = "Shield_Wooden", onSide = "Shield_Wooden",   // a shield against the stall, another on the crate
                     cloth = new Color(0.2f, 0.22f, 0.26f) },   // on a dark cloth: bronze on bare boards is lost                   // smith's wares, laid flat
             new() { counter = new[] { W("Fish", 8, 0.3f, pile: true), W("eggs", 1, 0.32f), W("Fish", 2, 0.34f) },
+                    behind = new[] { W("Fish", 5, 0.32f, pile: true, tint: new Color(0.32f, 0.46f, 0.36f)), W("Fish", 6, 0.32f, pile: true, tint: new Color(0.95f, 0.7f, 0.35f)) },   // perch and carp nearer him
                     shelf = new[] { W("Mushroom", 4, 0.11f) }, side = "Bucket_Wooden_1" },                                                // fish, eggs, mushrooms
         };
 
@@ -350,6 +382,33 @@ namespace Wayfarer.View
                          row == 0 ? clothWidth : 0f);
                 }
             }
+            // a second row on the counter nearer the trader, clear of what lies in front already
+            if (trade.behind != null && !float.IsNaN(counterY))
+            {
+                shelf = false;
+                var laid = new List<Bounds>();
+                foreach (Transform c in stall)
+                    if (c.GetComponentInChildren<Renderer>() != null && c.name != "Cloth" && Bounds(c).max.y > counterY) laid.Add(Bounds(c));
+                bool Clear(Transform t, float board)
+                {
+                    var tb = Bounds(t);
+                    tb.Expand(new Vector3(0.03f, 0f, 0.03f));
+                    return Sits(t, board) && !laid.Any(l => l.Intersects(tb) && l.min.y > board - 0.05f && l.size.magnitude < 0.9f);
+                }
+                int k = 0;
+                for (int i = 0; i < n; i++)
+                {
+                    var from = b.center + axis * (((i + 0.5f) / n - 0.5f) * length * 0.8f) + back * 0.3f * depth;
+                    from.y = b.min.y + b.size.y * 0.55f;
+                    if (Cast(from, Vector3.down, b.size.y * 0.55f) is not { } top || Mathf.Abs(top.point.y - counterY) > 0.03f) continue;
+                    float above = Cast(top.point + Vector3.up * 0.02f, Vector3.up, b.size.y) is { } roof ? roof.distance : b.size.y;
+                    var ware = trade.behind[k++ % trade.behind.Length];
+                    float room = 0.8f * length / n;
+                    Heap(kit, ware, stall, top.point, axis, back, room, 0f, ware.size * 1.25f, above * 0.8f, rng, Clear);
+                }
+            }
+            if (trade.leaning != null && kit.Get(trade.leaning) is { } leanPrefab)
+                Lean(leanPrefab, stall, b, axis, length, rng, Cast);
             // a cart's middle step, between the counter and the upper shelf: found by looking down from
             // just under the upper shelf, a little way back from the counter's front
             if (!float.IsNaN(counterY) && !float.IsNaN(upperY) && upperY - counterY > 0.25f * scale)
@@ -410,6 +469,55 @@ namespace Wayfarer.View
             foreach (var c in colliders) Destroy(c);
         }
 
+        /// A piece (a shield) stood on the ground against the stall's front at one end, leaning back on it.
+        void Lean(GameObject prefab, Transform stall, Bounds b, Vector3 axis, float length, System.Random rng,
+                  System.Func<Vector3, Vector3, float, RaycastHit?> cast)
+        {
+            var holder = new GameObject(prefab.name + " leaning").transform;
+            var piece = Instantiate(prefab, holder, false).transform;
+            Battle.HeldItems.Tint(piece.gameObject);
+            var front = stall.forward;
+            // its face to the buyers: the turn that leaves it thinnest along the front
+            Quaternion best = Quaternion.identity;
+            float thin = float.MaxValue;
+            foreach (var turn in new[] { Quaternion.identity, Quaternion.Euler(0f, 90f, 0f), Quaternion.Euler(90f, 0f, 0f) })
+            {
+                holder.rotation = turn;
+                float d = Mathf.Abs(Vector3.Dot(Bounds(holder).size, new Vector3(Mathf.Abs(front.x), Mathf.Abs(front.y), Mathf.Abs(front.z))));
+                if (d < thin) { thin = d; best = turn; }
+            }
+            holder.rotation = Quaternion.AngleAxis(-16f, axis * (Vector3.Dot(Vector3.Cross(axis, Vector3.up), front) > 0f ? 1f : -1f)) * best;   // its top back against the stall
+            float size = Bounds(holder).size.y;
+            if (size > 1e-3f) holder.localScale = Vector3.one * 0.55f / size;
+            // what it leans on: a leg or a rail of the stall itself (its awning reaches further out
+            // than its legs), found by rays from the buyers' side at the height of its top
+            var across = new Vector3(Mathf.Abs(front.x), 0f, Mathf.Abs(front.z));
+            float reach = Vector3.Dot(b.extents, across);
+            float side = rng.Next(2) == 0 ? -1f : 1f;
+            RaycastHit? rest = null;
+            float restAlong = 0f;
+            foreach (float sd in new[] { side, -side })
+            {
+                for (float f = 0.45f; f >= 0.1f && rest == null; f -= 0.05f)
+                {
+                    float along = sd * length * f;
+                    var from = b.center + axis * along + front * (reach + 0.3f);
+                    from.y = b.min.y + 0.42f;
+                    if (cast(from, -front, reach * 2f + 0.3f) is { } hit) { rest = hit; restAlong = along; }
+                }
+                if (rest != null) break;
+            }
+            var foot = b.center + axis * (rest != null ? restAlong : side * length * 0.36f) + front * (reach + 0.02f);
+            holder.position = new Vector3(foot.x, b.min.y, foot.z);
+            StandOn(holder, b.min.y);
+            // back against it: the shield's back edge (its top, leaning) just touching
+            var hb = Bounds(holder);
+            float wall = rest != null ? Vector3.Dot(rest.Value.point, front) : Vector3.Dot(b.center, front) + reach;
+            float backEdge = Vector3.Dot(hb.center, front) - Vector3.Dot(hb.extents, across);
+            holder.position -= front * (backEdge - wall - 0.005f);
+            holder.SetParent(stall, true);
+        }
+
         /// One heap of a ware on a counter at `at`: its pieces side by side along the counter (and
         /// in two rows if there's depth for it), as many as fit in `room`, none taller than `high`;
         /// or, a pile, one over another. A piece that doesn't sit right (`sits`) is left out.
@@ -428,6 +536,10 @@ namespace Wayfarer.View
                 };
                 if (holder == null) return;
                 if (ware.piece.EndsWith("_Bronze")) Steel(holder.gameObject);   // a smith's wares: steel
+                if (ware.tint is { } tint)   // another fish, another colour
+                    foreach (var r in holder.GetComponentsInChildren<Renderer>())
+                        foreach (var m in r.materials)
+                            if (m.HasProperty(SteelColorId)) m.SetColor(SteelColorId, m.GetColor(SteelColorId) * tint);
                 holder.SetParent(stall, true);
                 // long tools along the counter, not across it into the rail; the rest a little askew or turned
                 // flat tools on a deep counter lie across it, side by side like a smith lays them out

@@ -1787,7 +1787,8 @@ namespace Wayfarer.View
                         if (fist == null) continue;
                         bone = NearestHand(fist.Value);
                         mesh = thing == "lantern" ? PropMesher.BuildItem("lantern", 0, accessoryAtlas)
-                                                  : PropMesher.BuildAccessory(thing, height, accessoryAtlas);
+                                                  : PropMesher.BuildAccessory(thing, height, accessoryAtlas,
+                                                                              Mathf.RoundToInt(person.position.x * 7f + person.position.z * 13f));   // what is in a basket: by whose it is
                         at = fist.Value - Vector3.up * height * (thing == "lantern" ? 0.27f : 0.2f);
                         if (thing != "lantern")   // out from the hip, the way the hand is from the body: not into the leg
                         {

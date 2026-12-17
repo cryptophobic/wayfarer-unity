@@ -1159,7 +1159,7 @@ namespace Wayfarer.View
         /// Something a person wears or carries (see UnitModels.Entry.accessories), built at the
         /// origin, its front toward +z. size: for hats the width of the head, for the rest the height
         /// of the person; held things stand on y = 0 and go up, a hat's brim lies on y = 0.
-        public static Mesh BuildAccessory(string kind, float size, ColorAtlas atlas)
+        public static Mesh BuildAccessory(string kind, float size, ColorAtlas atlas, int variant = 0)
         {
             var b = new Builder(atlas);
             var rng = new System.Random(kind.GetHashCode());
@@ -1232,7 +1232,57 @@ namespace Wayfarer.View
                                   Quaternion.Euler(Mathf.Cos(a) * 20f, 0f, Mathf.Sin(a) * 20f), herb);
                         }
                     }
-                    else b.Disc(Vector3.up * 0.095f * s, 0.095f * s, 10, new Color(0.74f, 0.68f, 0.56f));   // a linen cloth over what is in it
+                    else
+                    {
+                        // what is in it, by whose it is: under a cloth, apples, bread, eggs, greens
+                        var top = Vector3.up * 0.095f * s;
+                        var vr = new System.Random(variant);
+                        float V() => (float)vr.NextDouble();
+                        switch ((variant & 0x7fffffff) % 5)
+                        {
+                            case 0:
+                                b.Disc(top, 0.095f * s, 10, new Color(0.74f, 0.68f, 0.56f));   // a linen cloth over it
+                                break;
+                            case 1:   // apples heaped, red and a few green
+                                b.Disc(top - Vector3.up * 0.01f * s, 0.095f * s, 10, new Color(0.45f, 0.36f, 0.22f));
+                                for (int i = 0; i < 7; i++)
+                                {
+                                    float a = i * 2.4f, r = i == 0 ? 0f : 0.055f;
+                                    var c = i % 4 == 3 ? new Color(0.55f, 0.66f, 0.25f) : new Color(0.68f + V() * 0.1f, 0.16f, 0.12f);
+                                    b.Prism(top + new Vector3(Mathf.Cos(a) * r, (i == 0 ? 0.015f : -0.005f), Mathf.Sin(a) * r) * s, id, 6, 0.024f * s, 0.024f * s, 0.035f * s, c);
+                                }
+                                break;
+                            case 2:   // two loaves on a cloth
+                                b.Disc(top, 0.095f * s, 10, new Color(0.74f, 0.68f, 0.56f));
+                                for (int i = 0; i < 2; i++)
+                                    b.Box(top + new Vector3((i - 0.5f) * 0.07f, 0.012f, 0f) * s, new Vector3(0.06f, 0.04f, 0.13f) * s,
+                                          Quaternion.Euler(0f, 15f + i * 20f, 0f), new Color(0.66f, 0.45f, 0.24f) * (0.9f + i * 0.1f));
+                                break;
+                            case 3:   // eggs in straw
+                                b.Disc(top - Vector3.up * 0.005f * s, 0.095f * s, 10, new Color(0.78f, 0.68f, 0.38f));
+                                for (int i = 0; i < 6; i++)
+                                {
+                                    float a = i * 1.05f + V() * 0.3f, r = 0.045f;
+                                    b.Prism(top + new Vector3(Mathf.Cos(a) * r, 0f, Mathf.Sin(a) * r) * s, Quaternion.Euler(V() * 30f, 0f, 0f), 6, 0.016f * s, 0.012f * s, 0.03f * s,
+                                            i % 3 == 0 ? new Color(0.8f, 0.62f, 0.45f) : new Color(0.92f, 0.88f, 0.8f));
+                                }
+                                break;
+                            default:   // greens: a bunch of spring onions and carrots, their tops out
+                                b.Disc(top, 0.095f * s, 10, new Color(0.36f, 0.5f, 0.24f));
+                                for (int i = 0; i < 3; i++)   // carrots lying aslant, their ends and tops out
+                                {
+                                    var at = top + new Vector3(-0.045f + i * 0.02f, 0.012f, -0.03f + i * 0.03f) * s;
+                                    b.Prism(at, Quaternion.Euler(0f, 0f, 70f + i * 8f), 6, 0.016f * s, 0.004f * s, 0.09f * s, new Color(0.9f, 0.45f, 0.12f));
+                                    for (int k = 0; k < 3; k++)
+                                        b.Box(at + new Vector3(-0.01f, 0.03f, (k - 1) * 0.008f) * s, new Vector3(0.006f, 0.07f, 0.006f) * s,
+                                              Quaternion.Euler((k - 1) * 18f, 0f, 25f), new Color(0.35f, 0.58f, 0.22f));
+                                }
+                                for (int i = 0; i < 3; i++)   // the onions upright
+                                    b.Box(top + new Vector3(0.04f, 0.04f, (i - 1) * 0.025f) * s, new Vector3(0.012f, 0.1f, 0.012f) * s,
+                                          Quaternion.Euler((i - 1) * 12f, 0f, -20f), new Color(0.42f, 0.62f, 0.3f));
+                                break;
+                        }
+                    }
                     for (int i = 0; i <= 8; i++)
                     {
                         float a = Mathf.PI * i / 8f;
