@@ -1168,7 +1168,7 @@ namespace Wayfarer.Battle
             {
                 float share = p.Kind switch
                 {
-                    View.PropKind.Tree or View.PropKind.Pine or View.PropKind.DeadTree => treeShare,
+                    View.PropKind.Tree or View.PropKind.Oak or View.PropKind.Pine or View.PropKind.DeadTree => treeShare,
                     View.PropKind.Rock or View.PropKind.Rubble => rockShare,
                     View.PropKind.Bush => bushShare,
                     _ => 1f,
@@ -1184,7 +1184,7 @@ namespace Wayfarer.Battle
             ShapeGround();
             shade.Clear();
             foreach (var p in props)
-                if (p.Kind is View.PropKind.Tree or View.PropKind.Pine) shade.Add(p.Position);
+                if (p.Kind is View.PropKind.Tree or View.PropKind.Oak or View.PropKind.Pine) shade.Add(p.Position);
             var kit = Nature;
             if (kit != null)   // trees, bushes, rocks as models; the rest (fences, walls, houses) stays drawn by code
             {

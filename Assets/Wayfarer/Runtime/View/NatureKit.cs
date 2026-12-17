@@ -19,6 +19,8 @@ namespace Wayfarer.View
             [Tooltip("Высота в клетках (человек — около 1.5)")] public float height = 1f;
             [Tooltip("Насколько высота гуляет (0.2 = ±20%)")] [Range(0f, 0.6f)] public float sizeVariation = 0.2f;
             [Tooltip("Сколько штук кучкой на одно место (камешки)")] [Range(1, 6)] public int cluster = 1;
+            [Tooltip("Во сколько раз шире, чем нарисовано (дуб раскидистый); 0 — как нарисовано")] public float widen;
+            [Tooltip("Оттенок листвы только этого вида (белый — общий)")] public Color tint = Color.white;
         }
 
         public List<Set> sets = new();
@@ -60,10 +62,11 @@ namespace Wayfarer.View
                     float across = Mathf.Max(size.x, size.z);
                     if (across > 0.001f) s.x = s.z = footprint / across;
                 }
+                if (set.widen > 0f) { s.x *= set.widen; s.z *= set.widen; }
                 go.transform.localScale = s;
                 // standing on the ground whatever the model's pivot, a little sunk in (no gap at the edge)
                 go.transform.localPosition = spot + Vector3.up * (-box.min.y * s.y - height * 0.04f);
-                if (leafTint != Color.white) Tint(go);
+                if (leafTint != Color.white || set.tint != Color.white && set.tint.a > 0f) Tint(go, set.tint);
                 first ??= go;
             }
             return first;
@@ -91,8 +94,9 @@ namespace Wayfarer.View
             return sizes[prefab] = all ?? new Bounds(Vector3.up * 0.5f, Vector3.one);
         }
 
-        void Tint(GameObject go)
+        void Tint(GameObject go, Color own)
         {
+            var tint = own != Color.white && own.a > 0f ? leafTint * own : leafTint;
             var block = new MaterialPropertyBlock();
             foreach (var r in go.GetComponentsInChildren<Renderer>())
             {
@@ -101,7 +105,7 @@ namespace Wayfarer.View
                 {
                     if (mats[i] == null || mats[i].renderQueue < (int)RenderQueue.AlphaTest) continue;   // leaves and grass are cut out
                     r.GetPropertyBlock(block, i);
-                    block.SetColor(BaseColorId, leafTint);
+                    block.SetColor(BaseColorId, tint);
                     r.SetPropertyBlock(block, i);
                 }
             }

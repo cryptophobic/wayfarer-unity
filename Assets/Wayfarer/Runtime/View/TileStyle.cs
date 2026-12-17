@@ -37,6 +37,7 @@ namespace Wayfarer.View
             new("water",      C(0x3573bf), -0.3f),
             new("tree",       C(0x2e6b2e), 1.4f),
             new("pine",       C(0x1a5233), 1.8f),
+            new("oak",        C(0x2a5f2a), 1.8f),
             new("dead tree",  C(0x66543f), 1.0f),
             new("bush",       C(0x3f8038), 0.6f),
             new("rock",       C(0x7f7f85), 1.2f),

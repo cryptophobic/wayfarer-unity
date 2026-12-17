@@ -14,6 +14,8 @@ namespace Wayfarer.View
         Barn, Byre, Shed, Smithy, Well, Haystack,
         // the swamp's own (WorldSwamp.cs): a twisted tree standing in the water
         SwampTree,
+        // the oak wood at a fat village's gate (Python: TerrainBuilder._oakwood)
+        Oak,
     }
 
     /// Colours of the procedural props; WorldView fills it from its Inspector fields.
@@ -155,6 +157,7 @@ namespace Wayfarer.View
         {
             "tree" => PropKind.Tree,
             "pine" => PropKind.Pine,
+            "oak" => PropKind.Oak,
             "dead tree" => PropKind.DeadTree,
             "bush" => PropKind.Bush,
             "rock" => PropKind.Rock,
@@ -208,7 +211,9 @@ namespace Wayfarer.View
             switch (p.Kind)
             {
                 case PropKind.Tree:
+                case PropKind.Oak:   // without the nature kit: a bigger tree
                 {
+                    if (p.Kind == PropKind.Oak) s *= 1.6f;
                     var leaves = Shade(palette.Leaves);
                     b.Prism(at, rot, 6, 0.09f * s, 0.06f * s, 0.55f * s, palette.Trunk);
                     b.Blob(at + rot * new Vector3(0f, 0.95f, 0f) * s, new Vector3(0.55f, 0.5f, 0.55f) * s, leaves, rng);

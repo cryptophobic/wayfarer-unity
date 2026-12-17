@@ -740,6 +740,7 @@ namespace Wayfarer.View
             Debug.Log($"[Wayfarer] world models in {clock.ElapsedMilliseconds} ms, {root.GetComponentsInChildren<MeshRenderer>(true).Length} renderers");
             if (waterModel) BuildWater(water);
             if (plantModels && coloring == Coloring.Materials) BuildSwamp(water);
+            if (plantModels) BuildOakwood();
         }
 
         /// Fields, forests and hills around the map up to the haze (Outskirts), with their trees.
@@ -2148,7 +2149,7 @@ namespace Wayfarer.View
             if (laidOut)
             {
                 Pasture(parent, Free, "meadow", "sheep", sheepCount, 5);
-                Pasture(parent, Free, "forest", "pig", pigCount, 4);   // swine fattened on acorns in the wood
+                Pasture(parent, Free, "forest", "pig", pigCount, 5, herdsman: "swineherd", roam: 4.5f, apart: 2.5f);   // swine fattened on acorns in the oak wood, wandering wide
                 // the village's cows with the bull, out all day with their own herdsman on another meadow
                 Pasture(parent, Free, "meadow", "cow", cowCount, 7, skip: 1, herdsman: "cowherd", leader: "bull", roam: 1.2f, apart: 4.8f);
             }

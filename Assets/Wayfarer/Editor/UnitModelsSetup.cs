@@ -455,6 +455,8 @@ namespace Wayfarer.Editor
             (Wayfarer.View.PropKind.Flowers, new[] { "Flower_3_Group", "Flower_4_Group", "Clover_1", "Clover_2" }, 0.3f, 0.3f, 1),
             (Wayfarer.View.PropKind.Mushrooms, new[] { "Mushroom_Common", "Mushroom_Common", "Mushroom_Laetiporus" }, 0.18f, 0.3f, 2),
             (Wayfarer.View.PropKind.SwampTree, new[] { "TwistedTree_1", "TwistedTree_2", "TwistedTree_3", "TwistedTree_4", "TwistedTree_5" }, 2.6f, 0.3f, 1),
+            // the oak wood's oaks: the common trees, taller, much broader, their leaves darker
+            (Wayfarer.View.PropKind.Oak, new[] { "CommonTree_1", "CommonTree_2", "CommonTree_3", "CommonTree_4", "CommonTree_5" }, 4.4f, 0.15f, 1),
         };
 
         /// The nature kit: made once, then only empty sets are filled (Inspector edits stay).
@@ -474,7 +476,11 @@ namespace Wayfarer.Editor
                 var models = names.Select(n => AssetDatabase.LoadAssetAtPath<GameObject>(QuaterniusImport.Nature + "FBX/" + n + ".fbx"))
                                   .Where(m => m != null).ToArray();
                 if (models.Length == 0) { Debug.LogWarning($"[Wayfarer] no nature models for {kind}"); continue; }
-                if (set == null) kit.sets.Add(set = new Wayfarer.View.NatureKit.Set { kind = kind, height = height, sizeVariation = spread, cluster = cluster });
+                if (set == null)
+                {
+                    kit.sets.Add(set = new Wayfarer.View.NatureKit.Set { kind = kind, height = height, sizeVariation = spread, cluster = cluster });
+                    if (kind == Wayfarer.View.PropKind.Oak) { set.widen = 2.1f; set.tint = new Color(0.78f, 0.86f, 0.72f); }
+                }
                 set.models = models;
             }
             EditorUtility.SetDirty(kit);

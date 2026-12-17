@@ -20,6 +20,7 @@ namespace Wayfarer.View
             ["door"] = new(0.77f, 0.67f, 0.49f), ["tower door"] = new(0.77f, 0.67f, 0.49f),
             ["water"] = new(0.38f, 0.54f, 0.60f),
             ["tree"] = new(0.33f, 0.45f, 0.28f), ["pine"] = new(0.26f, 0.38f, 0.28f),
+            ["oak"] = new(0.30f, 0.42f, 0.25f),
             ["dead tree"] = new(0.45f, 0.42f, 0.32f), ["bush"] = new(0.41f, 0.52f, 0.31f),
             ["rock"] = new(0.58f, 0.57f, 0.52f), ["stone wall"] = new(0.52f, 0.50f, 0.46f),
             ["rubble"] = new(0.57f, 0.54f, 0.48f), ["fence"] = new(0.58f, 0.47f, 0.33f),
