@@ -489,31 +489,71 @@ namespace Wayfarer.View
             holder.rotation = Quaternion.AngleAxis(-16f, axis * (Vector3.Dot(Vector3.Cross(axis, Vector3.up), front) > 0f ? 1f : -1f)) * best;   // its top back against the stall
             float size = Bounds(holder).size.y;
             if (size > 1e-3f) holder.localScale = Vector3.one * 0.55f / size;
-            // what it leans on: a leg or a rail of the stall itself (its awning reaches further out
-            // than its legs), found by rays from the buyers' side at the height of its top
+            // what it leans on: a leg of the stall itself (its awning and a cart's axle reach further
+            // out than its legs). A leg is what rays from the buyers' side hit both low and at the
+            // height of the shield's top, at the same depth; the shield stands on the middle of it.
             var across = new Vector3(Mathf.Abs(front.x), 0f, Mathf.Abs(front.z));
             float reach = Vector3.Dot(b.extents, across);
             float side = rng.Next(2) == 0 ? -1f : 1f;
-            RaycastHit? rest = null;
-            float restAlong = 0f;
-            foreach (float sd in new[] { side, -side })
+            RaycastHit? Probe(float along, float height)
             {
-                for (float f = 0.45f; f >= 0.1f && rest == null; f -= 0.05f)
+                var from = b.center + axis * along + front * (reach + 0.3f);
+                from.y = b.min.y + height;
+                return cast(from, -front, reach * 2f + 0.3f);
+            }
+            var legs = new List<(float along, float half, RaycastHit hit)>();   // middles of the legs seen from the front
+            float runStart = float.NaN, runDepth = 0f;
+            RaycastHit runHit = default;
+            const float step = 0.02f;
+            for (float along = -length * 0.55f; along <= length * 0.55f + step; along += step)
+            {
+                bool leg = false;
+                if (Probe(along, 0.48f) is { } hi && Probe(along, 0.2f) is { } lo
+                    && Mathf.Abs(Vector3.Dot(hi.point - lo.point, front)) < 0.04f)
                 {
-                    float along = sd * length * f;
-                    var from = b.center + axis * along + front * (reach + 0.3f);
-                    from.y = b.min.y + 0.42f;
-                    if (cast(from, -front, reach * 2f + 0.3f) is { } hit) { rest = hit; restAlong = along; }
+                    float depth = Vector3.Dot(hi.point, front);
+                    leg = float.IsNaN(runStart) || Mathf.Abs(depth - runDepth) < 0.03f;
+                    if (leg && float.IsNaN(runStart)) { runStart = along; runDepth = depth; runHit = hi; }
                 }
-                if (rest != null) break;
+                if (!leg && !float.IsNaN(runStart))
+                {
+                    float width = along - runStart;
+                    if (width > 0.05f && width < 0.4f) legs.Add(((runStart + along - step) / 2f, width / 2f, runHit));
+                    runStart = float.NaN;
+                }
+            }
+            RaycastHit? rest = null;
+            float restAlong = 0f, legHalf = 0f;
+            if (legs.Count > 0)
+            {
+                var pick = legs.OrderByDescending(l => l.along * side).First();   // the end leg on its side
+                rest = pick.hit;
+                legHalf = pick.half;
+                // a little in from it: its handle at the back goes past the leg, its rim rests on it
+                restAlong = pick.along - side * 0.13f;
             }
             var foot = b.center + axis * (rest != null ? restAlong : side * length * 0.36f) + front * (reach + 0.02f);
             holder.position = new Vector3(foot.x, b.min.y, foot.z);
             StandOn(holder, b.min.y);
-            // back against it: the shield's back edge (its top, leaning) just touching
+            // back against it: what of the shield is in front of the leg (its rim) just touching it
             var hb = Bounds(holder);
             float wall = rest != null ? Vector3.Dot(rest.Value.point, front) : Vector3.Dot(b.center, front) + reach;
-            float backEdge = Vector3.Dot(hb.center, front) - Vector3.Dot(hb.extents, across);
+            float backEdge = float.MaxValue;
+            if (rest != null)
+            {
+                float legAlong = Vector3.Dot(b.center + axis * (restAlong + side * 0.13f), axis);
+                foreach (var mf in holder.GetComponentsInChildren<MeshFilter>())
+                {
+                    if (mf.sharedMesh == null || !mf.sharedMesh.isReadable) continue;
+                    foreach (var v in mf.sharedMesh.vertices)
+                    {
+                        var w = mf.transform.TransformPoint(v);
+                        if (w.y > b.min.y + 0.12f && Mathf.Abs(Vector3.Dot(w, axis) - legAlong) < legHalf + 0.01f)
+                            backEdge = Mathf.Min(backEdge, Vector3.Dot(w, front));
+                    }
+                }
+            }
+            if (backEdge == float.MaxValue) backEdge = Vector3.Dot(hb.center, front) - Vector3.Dot(hb.extents, across);
             holder.position -= front * (backEdge - wall - 0.005f);
             holder.SetParent(stall, true);
         }
