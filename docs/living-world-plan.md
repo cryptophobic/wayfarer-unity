@@ -41,7 +41,7 @@
 - [x] Лес: делянка дровосека (пни, поленницы), дымящая яма углежога (17.12): поляна в тёмном лесу за дубравой,
       `worldgen/woodland.py` + `data/woodland.json` (группы как у руин, `plan_groups`); модели пней и брёвен —
       Quaternius *Ultimate Nature* (CC0), поленница, колода с топором и яма — кодом (`View/WorldWoodland.cs`).
-- Вода: рыбак с лодкой и сетями на мостках.
+- [x] Вода: рыбак с лодкой и сетями на мостках (18.12): `worldgen/fishery.py` + `data/fishery.json`, вид — `View/WorldFishery.cs`.
 - Холмы: козы с козопасом, межевой камень у дороги.
 - Ветряная мельница за полями на холме (сделано 17.12): `_windmill` в `worldgen/village.py`, холм — `Knolls` в `Relief.cs`.
 
