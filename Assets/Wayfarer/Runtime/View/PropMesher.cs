@@ -1232,7 +1232,7 @@ namespace Wayfarer.View
                                   Quaternion.Euler(Mathf.Cos(a) * 20f, 0f, Mathf.Sin(a) * 20f), herb);
                         }
                     }
-                    else b.Disc(Vector3.up * 0.095f * s, 0.095f * s, 10, new Color(0.85f, 0.2f, 0.15f));   // apples inside
+                    else b.Disc(Vector3.up * 0.095f * s, 0.095f * s, 10, new Color(0.74f, 0.68f, 0.56f));   // a linen cloth over what is in it
                     for (int i = 0; i <= 8; i++)
                     {
                         float a = Mathf.PI * i / 8f;

@@ -896,23 +896,9 @@ namespace Wayfarer.View
                     float level = Wt(bx, by) ? w.ElevationAt(bx, by) - 0.07f : Footing(cx, cy);
                     var at = holder.InverseTransformPoint(w.ToWorld(cx, cy, level));
                     var rot = Quaternion.Euler(lift > 0f ? 4f : 0f, boatYaw, lift > 0f ? 6f : 0f);   // ashore it lists a little
-                    float half = 1.15f, beam = 0.42f, depth = 0.3f;
+                    const float half = 1.15f, beam = 0.42f;
                     var hullAt = at + Vector3.up * (0.27f + lift);   // the rim this high: the bottom inside clear of the water (a sound boat)
-                    var outside = new Color(0.30f, 0.24f, 0.17f);
-                    m.Hull(p, hullAt, rot, half, beam, depth, outside, new Color(0.38f, 0.30f, 0.20f), new Color(0.47f, 0.38f, 0.26f));
-                    // two seats across, two oars lying in the bottom
-                    foreach (float z in new[] { -0.42f, 0.38f })
-                    {
-                        float s = z / half, hw = beam * Mathf.Sqrt(1f - s * s) * 0.86f;
-                        m.Box(p, hullAt + rot * new Vector3(0f, -0.06f + 0.12f * s * s, z), new Vector3(hw, 0.018f, 0.09f), rot, Wood[2]);
-                    }
-                    foreach (float side in new[] { -0.14f, 0.16f })
-                    {
-                        var a = hullAt + rot * new Vector3(side, -0.03f, -0.85f);
-                        var b = hullAt + rot * new Vector3(side * 0.6f, -0.02f, 0.55f);
-                        m.Log(p, a, b, 0.022f, Wood[3], Wood[3]);
-                        m.Box(p, b + rot * new Vector3(0f, 0f, 0.22f), new Vector3(0.07f, 0.012f, 0.22f), rot * Quaternion.Euler(0f, 0f, side * 60f), Wood[0]);   // the blade
-                    }
+                    Rowboat(m, p, hullAt, rot);
                     if (best >= 3)
                     {
                         // tied by the bow to a post stuck in the water by the spot
@@ -1094,6 +1080,26 @@ namespace Wayfarer.View
                     var fan = Quaternion.Euler((R() - 0.5f) * 30f, R() * 180f, (R() - 0.5f) * 30f);
                     m.Box(p, hang - Vector3.up * 0.1f + fan * Vector3.down * 0.06f, new Vector3(0.012f, 0.07f + R() * 0.02f, 0.012f), fan, herb * (0.9f + R() * 0.2f));
                 }
+            }
+        }
+
+        /// A rowboat: the hull, two seats across, two oars lying in the bottom. `rim` = the middle of
+        /// its rim (0.27 over the water keeps the bottom inside dry), `rot` turns its length (z).
+        void Rowboat(SwampMeshes m, Pieces p, Vector3 rim, Quaternion rot)
+        {
+            const float half = 1.15f, beam = 0.42f, depth = 0.3f;
+            m.Hull(p, rim, rot, half, beam, depth, new Color(0.30f, 0.24f, 0.17f), new Color(0.38f, 0.30f, 0.20f), new Color(0.47f, 0.38f, 0.26f));
+            foreach (float z in new[] { -0.42f, 0.38f })
+            {
+                float s = z / half, hw = beam * Mathf.Sqrt(1f - s * s) * 0.86f;
+                m.Box(p, rim + rot * new Vector3(0f, -0.06f + 0.12f * s * s, z), new Vector3(hw, 0.018f, 0.09f), rot, Wood[2]);
+            }
+            foreach (float side in new[] { -0.14f, 0.16f })
+            {
+                var a = rim + rot * new Vector3(side, -0.03f, -0.85f);
+                var b = rim + rot * new Vector3(side * 0.6f, -0.02f, 0.55f);
+                m.Log(p, a, b, 0.022f, Wood[3], Wood[3]);
+                m.Box(p, b + rot * new Vector3(0f, 0f, 0.22f), new Vector3(0.07f, 0.012f, 0.22f), rot * Quaternion.Euler(0f, 0f, side * 60f), Wood[0]);   // the blade
             }
         }
 

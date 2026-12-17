@@ -1789,6 +1789,12 @@ namespace Wayfarer.View
                         mesh = thing == "lantern" ? PropMesher.BuildItem("lantern", 0, accessoryAtlas)
                                                   : PropMesher.BuildAccessory(thing, height, accessoryAtlas);
                         at = fist.Value - Vector3.up * height * (thing == "lantern" ? 0.27f : 0.2f);
+                        if (thing != "lantern")   // out from the hip, the way the hand is from the body: not into the leg
+                        {
+                            var outward = Vector3.ProjectOnPlane(fist.Value - person.position, Vector3.up);
+                            outward = Vector3.ProjectOnPlane(outward, person.forward);
+                            if (outward.sqrMagnitude > 1e-6f) at += outward.normalized * height * 0.04f;
+                        }
                         break;
                     }
                     case "quiver":

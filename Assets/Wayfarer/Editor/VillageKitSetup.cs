@@ -91,6 +91,7 @@ namespace Wayfarer.Editor
             ("grandmother", "new villager f"), ("grandfather", "new villager"), ("housewife", "new villager f"),
             ("stallholder", "new villager"), ("stallholder's wife", "new villager f"), ("buyer", "villager"), ("buyer woman", "new villager f"),   // the fair
             ("woodcutter", "new villager"), ("charcoal burner", "villager"),   // the working wood
+            ("fisherman", "new villager"),   // on his jetty (WorldFishery.cs)
             ("church guard", "watchman"), ("scholar", "scholar"), ("treasure hunter", "treasure hunter"),   // the ruins
         };
     }
