@@ -620,6 +620,17 @@ namespace Wayfarer.View
                 if (Travel != null) rt.sizeDelta = new Vector2(200, 30);
             }
 
+            // the ways still shut, where the hero knows both sides and has been on one: a cross on red
+            // for a thing in the way (rubble, a locked gate), a bar on grey for a gate barred from
+            // the other side (a short way back, opened from there)
+            foreach (var d in w.Doors)
+            {
+                if (!state.Barred(d)) continue;
+                int ka = Known(d.A), kb = Known(d.B);
+                if (Mathf.Max(ka, kb) < 2 || Mathf.Min(ka, kb) < 1) continue;
+                BarredMark(mapImage, d, new Vector2((d.Tile.x + 1f) * scale, (w.Height - d.Tile.y - 1f) * scale));
+            }
+
             if (Travel != null)   // the people too, so one can find them
                 for (int i = 0; i < w.Npcs.Count; i++)
                 {
@@ -651,8 +662,32 @@ namespace Wayfarer.View
 
             var legend = UiKit.Text(menuBody, "Hint", 20, UiKit.Stone, TextAlignmentOptions.BottomRight);
             UiKit.Fill(legend.rectTransform, new Vector4(0, 0, 8, 0));
+            var shut = UiKit.Text(menuBody, "Barred hint", 20, UiKit.Stone, TextAlignmentOptions.BottomLeft);
+            UiKit.Fill(shut.rectTransform, new Vector4(8, 0, 0, 0));
+            shut.text = Lang.T("map.barred", UiKit.Hex(UiKit.Terracotta), UiKit.Hex(UiKit.Stone));
             legend.text = Lang.T("map.legend", UiKit.Hex(UiKit.Gold)) +
                           (Travel == null ? "" : Lang.Current == "en" ? "   ·   click: go there (editor)" : "   ·   клик: перенестись туда (редактор)");
+        }
+
+        /// A shut way on the map: a round badge, a white cross on it for a thing in the way, a white
+        /// bar for a gate barred from the other side.
+        static void BarredMark(RectTransform map, Door d, Vector2 at)
+        {
+            bool shortcut = !d.HasObstacle;
+            var badge = UiKit.Box(map, $"Barred {d.Id}", UiKit.Disc, Vector2.zero, new Vector2(26, 26), Vector2.zero, new Vector2(0.5f, 0.5f));
+            badge.type = Image.Type.Simple;
+            badge.color = shortcut ? UiKit.Stone : UiKit.Terracotta;
+            badge.raycastTarget = false;
+            badge.rectTransform.anchoredPosition = at;
+            foreach (float turn in shortcut ? new[] { 0f } : new[] { 45f, -45f })
+            {
+                var bar = UiKit.Rect(badge.transform, "Bar", new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f),
+                                     new Vector2(shortcut ? 14f : 15f, 3.6f), Vector2.zero);
+                bar.localRotation = Quaternion.Euler(0f, 0f, turn);
+                var img = bar.gameObject.AddComponent<Image>();
+                img.color = UiKit.Cream;
+                img.raycastTarget = false;
+            }
         }
 
         void PlaceHero()

@@ -30,12 +30,14 @@ namespace Wayfarer.View
         // own check, which ??= skips), so a sprite is drawn again if it or its texture is gone.
         static bool Alive(Sprite s) => s != null && s.texture != null;
 
-        static Sprite panel, slot, slotLit, button, tab, tabLit, dot;
+        static Sprite panel, slot, slotLit, button, tab, tabLit, dot, disc;
 
         /// A gold dot with a dark ring: "you are here".
         public static Sprite Dot => Alive(dot) ? dot : dot = MakeDot(32);
+        /// As Dot, but white inside a dark ring: tinted by the Image's colour.
+        public static Sprite Disc => Alive(disc) ? disc : disc = MakeDot(32, Color.white);
 
-        static Sprite MakeDot(int size)
+        static Sprite MakeDot(int size, Color? fill = null)
         {
             var tex = new Texture2D(size, size, TextureFormat.RGBA32, false) { filterMode = FilterMode.Bilinear };
             var px = new Color[size * size];
@@ -44,7 +46,8 @@ namespace Wayfarer.View
             for (int x = 0; x < size; x++)
             {
                 float d = Mathf.Sqrt((x - c) * (x - c) + (y - c) * (y - c)) / c;   // 0 centre, 1 edge
-                var col = d < 0.62f ? Color.Lerp(Color.Lerp(Gold, Color.white, 0.35f), Gold, d / 0.62f) : new Color(0.08f, 0.10f, 0.07f);
+                var inner = fill ?? Gold;
+                var col = d < 0.62f ? Color.Lerp(Color.Lerp(inner, Color.white, 0.35f), inner, d / 0.62f) : new Color(0.08f, 0.10f, 0.07f);
                 col.a = Mathf.Clamp01((1f - d) * size * 0.5f);
                 px[y * size + x] = col;
             }
