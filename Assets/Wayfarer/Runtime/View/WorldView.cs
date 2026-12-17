@@ -559,7 +559,7 @@ namespace Wayfarer.View
             ["well"] = new Color(0.36f, 0.42f, 0.22f), ["haystack"] = new Color(0.40f, 0.42f, 0.22f),
             ["barn"] = new Color(0.45f, 0.36f, 0.24f), ["byre"] = new Color(0.45f, 0.36f, 0.24f),
             ["shed"] = new Color(0.45f, 0.36f, 0.24f), ["smithy"] = new Color(0.40f, 0.34f, 0.26f),
-            ["prop"] = new Color(0.45f, 0.37f, 0.25f),
+            ["prop"] = new Color(0.45f, 0.37f, 0.25f), ["hayfield"] = new Color(0.50f, 0.50f, 0.28f),
         };
 
         TileStyle[] ResolveStyles(WorldData w)
@@ -734,6 +734,7 @@ namespace Wayfarer.View
             BuildModels(model, rim);
             BuildGroundCover(model, rim);
             BuildGardens();
+            BuildHayfield();
             // BuildFestival(model);   // the fair and the fir: back when the village is finished
             BuildFortress(rim);
             if (outskirts && coloring == Coloring.Materials) BuildOutskirts(grass);

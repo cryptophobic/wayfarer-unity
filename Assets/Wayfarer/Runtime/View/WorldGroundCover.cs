@@ -39,7 +39,8 @@ namespace Wayfarer.View
             var nature = people.nature;
             var w = World;
             int grass = w.MaterialId("grass"), flowers = w.MaterialId("flowers"), dirt = w.MaterialId("dirt");
-            int field = w.MaterialId("field");
+            int field = w.MaterialId("field"), hayfield = w.MaterialId("hayfield");
+            var hayRows = HayRows();
             var parts = new Dictionary<GameObject, Part[]>();
             var batches = new Dictionary<(int group, int chunk, Mesh mesh, int sub, Material mat, int shade), List<Matrix4x4>>();
             int cols = (w.Width + CoverChunk - 1) / CoverChunk;
@@ -145,6 +146,26 @@ namespace Wayfarer.View
                         }
                     continue;
                 }
+                if (m == hayfield && hayfield >= 0)
+                {
+                    // mown: short pale stubble all over, now and then a tuft the scythe missed
+                    int stubble = Mathf.FloorToInt(grassPerTile * 1.4f + R());
+                    for (int i = 0; i < stubble; i++)
+                        Put(R() < 0.3f ? dryGrass : shortGrass, x + R(), y + R(), (0.06f + 0.04f * R()) * size, rng, 9);
+                    if (R() < 0.15f) Put(tallGrass, x + R(), y + R(), (0.22f + 0.1f * R()) * size, rng, 1);
+                    if (hayRows.TryGetValue(t, out var hayAlongX))   // tufts of hay poking out of the windrow (WorldMeadow)
+                    {
+                        int row = hayAlongX ? y : x;
+                        for (int i = 0; i < 12; i++)
+                        {
+                            float along = (hayAlongX ? x : y) + R();
+                            float across = row + 0.5f + HayWander(along, row) + (R() - 0.5f) * 0.4f * HayThick(along, row);
+                            Put(R() < 0.6f ? dryGrass : tallGrass, hayAlongX ? along : across, hayAlongX ? across : along,
+                                (0.24f + 0.12f * R()) * HayThick(along, row) * size, rng, 10);
+                        }
+                    }
+                    continue;
+                }
                 if (m == grass || m == flowers)
                 {
                     // patches: thick here, thin there; the shade follows a slower noise of its own
@@ -219,6 +240,8 @@ namespace Wayfarer.View
                       : shade == 6 ? new Color(0.45f, 0.52f, 0.28f)          // ... and green
                       : shade == 7 ? new Color(0.36f, 0.47f, 0.20f)          // moss
                       : shade == 8 ? new Color(0.66f, 0.58f, 0.42f)          // dead straw by a sealed spring
+                      : shade == 9 ? new Color(0.80f, 0.78f, 0.46f)          // a mown meadow's stubble
+                      : shade == 10 ? new Color(0.78f, 0.74f, 0.44f)         // hay in the windrows
                       : tint * (1f + (shade - 1) * grassShades);
                 c.a = 1f;
                 draw.Add(mesh, sub, mat, list, views != null && group >= 0 ? views[group].Full : null, leafy ? c : (Color?)null);
