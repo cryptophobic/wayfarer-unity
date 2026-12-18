@@ -10,7 +10,11 @@ namespace Wayfarer.Tests
     public class GameStateTests
     {
         static readonly string[] Worlds = { "Assets/Wayfarer/Worlds/world_42", "Assets/Wayfarer/Worlds/world_42_360x264",
-                                                   "Assets/Wayfarer/Worlds/world_3_fat" };
+                                                   "Assets/Wayfarer/Worlds/world_3_fat",
+                                                   // the six lands, each with its dungeons (tools/export.py --land ... --dungeons)
+                                                   "Assets/Wayfarer/Worlds/land_1_lowlands", "Assets/Wayfarer/Worlds/land_2_kingless",
+                                                   "Assets/Wayfarer/Worlds/land_3_marshes", "Assets/Wayfarer/Worlds/land_4_borderland",
+                                                   "Assets/Wayfarer/Worlds/land_5_orepass", "Assets/Wayfarer/Worlds/land_6_highlands" };
 
         [TestCaseSource(nameof(Worlds))]
         public void PlaysTheCheckersWalkthrough(string folder)

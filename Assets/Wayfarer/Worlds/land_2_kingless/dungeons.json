@@ -1,0 +1,14 @@
+{
+ "format": "wayfarer-dungeons",
+ "version": 1,
+ "seed": 10,
+ "surface": {"x":0,"y":0,"w":360,"h":264},
+ "dungeons": [
+  {"kind":"cave","region":31,"sheet":{"x":2,"y":270,"w":40,"h":10},"ways":[{"x":213,"y":172,"toX":4,"toY":276,"footX":3,"footY":276,"upX":213,"upY":173,"region":5,"mouth":"cave mouth","foot":"cave mouth"}]},
+  {"kind":"crypt","region":32,"sheet":{"x":46,"y":264,"w":40,"h":16},"ways":[{"x":139,"y":121,"toX":48,"toY":272,"footX":47,"footY":272,"upX":139,"upY":122,"region":29,"mouth":"stairs down","foot":"ladder"}]}
+ ],
+ "foes": [
+  {"region":31,"units":[{"unit":"wolf","x":32,"y":273},{"unit":"wolf","x":32,"y":274},{"unit":"wolf","x":33,"y":276}],"trigger":[{"x":24,"y":274},{"x":25,"y":274},{"x":24,"y":275},{"x":25,"y":275}],"board":{"x":20,"y":270,"w":22,"h":10},"retreat":{"x":4,"y":276}},
+  {"region":32,"units":[{"unit":"cutthroat","x":76,"y":267},{"unit":"bowman","x":76,"y":270}],"trigger":[{"x":68,"y":268},{"x":69,"y":268},{"x":68,"y":269},{"x":69,"y":269}],"board":{"x":64,"y":264,"w":22,"h":10},"retreat":{"x":48,"y":272}}
+ ]
+}

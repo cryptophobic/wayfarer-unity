@@ -88,6 +88,7 @@ namespace Wayfarer.World
     {
         public int id;
         public string biome, nameEn, nameUk, nameRu;
+        public string kind;          // what the region is in its land (peat_bog, quarry...); older exports lack it
         public int cells, centerX, centerY;
     }
 

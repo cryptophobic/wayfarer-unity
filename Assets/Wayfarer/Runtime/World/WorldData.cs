@@ -15,6 +15,9 @@ namespace Wayfarer.World
     {
         public int Id;
         public string Biome, NameEn, NameUk, NameRu;
+        /// What the region is in its land (peat_bog, quarry, burnt_forest...): draw by this, the rules go by Biome.
+        /// The biome itself in a world of no land.
+        public string Kind;
         public int Cells;
         public Vector2Int Center;   // tile coords
     }

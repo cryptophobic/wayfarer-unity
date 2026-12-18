@@ -1,0 +1,65 @@
+{
+ "format": "wayfarer-rules",
+ "version": 1,
+ "seed": 2,
+ "items": [
+  {"name":"apple","nameEn":"apple","nameUk":"яблуко","nameRu":"яблоко","emits":["FOOD"],"spent":true,"foundEn":"You found an apple!","foundUk":"Ви знайшли яблуко!","foundRu":"Вы нашли яблоко!","usesEn":["feed"],"usesUk":["нагодувати"],"usesRu":["накормить"]},
+  {"name":"bead necklace","nameEn":"bead necklace","nameUk":"намисто","nameRu":"бусы","emits":[],"spent":false,"foundEn":"You found a bead necklace!","foundUk":"Ви знайшли намисто!","foundRu":"Вы нашли бусы!","usesEn":[],"usesUk":[],"usesRu":[]},
+  {"name":"bucket","nameEn":"bucket","nameUk":"відро","nameRu":"ведро","emits":[],"spent":false,"foundEn":"You found a bucket!","foundUk":"Ви знайшли відро!","foundRu":"Вы нашли ведро!","usesEn":[],"usesUk":[],"usesRu":[]},
+  {"name":"bucket of water","nameEn":"bucket of water","nameUk":"відро води","nameRu":"ведро воды","emits":["WATER"],"spent":false,"foundEn":"You found a bucket of water!","foundUk":"Ви знайшли відро води!","foundRu":"Вы нашли ведро воды!","usesEn":["put out a fire"],"usesUk":["залити водою"],"usesRu":["залить водой"]},
+  {"name":"gem","nameEn":"gem","nameUk":"самоцвіт","nameRu":"самоцвет","emits":[],"spent":false,"foundEn":"You found a gem!","foundUk":"Ви знайшли самоцвіт!","foundRu":"Вы нашли самоцвет!","usesEn":[],"usesUk":[],"usesRu":[]},
+  {"name":"old coin","nameEn":"old coin","nameUk":"стара монета","nameRu":"старая монета","emits":[],"spent":false,"foundEn":"You found an old coin!","foundUk":"Ви знайшли стару монету!","foundRu":"Вы нашли старую монету!","usesEn":[],"usesUk":[],"usesRu":[]},
+  {"name":"rag","nameEn":"rag","nameUk":"ганчірка","nameRu":"тряпка","emits":[],"spent":false,"foundEn":"You found a rag!","foundUk":"Ви знайшли ганчірку!","foundRu":"Вы нашли тряпку!","usesEn":[],"usesUk":[],"usesRu":[]},
+  {"name":"stick","nameEn":"stick","nameUk":"палиця","nameRu":"палка","emits":["HIT"],"spent":false,"foundEn":"You found a stick!","foundUk":"Ви знайшли палицю!","foundRu":"Вы нашли палку!","usesEn":["hit"],"usesUk":["вдарити"],"usesRu":["ударить"]},
+  {"name":"torch","nameEn":"torch","nameUk":"смолоскип","nameRu":"факел","emits":["FIRE","LIGHT"],"spent":false,"foundEn":"You found a torch!","foundUk":"Ви знайшли смолоскип!","foundRu":"Вы нашли факел!","usesEn":["burn","light the way"],"usesUk":["спалити","освітити"],"usesRu":["сжечь","осветить"]}
+ ],
+ "locks": [
+  {"door":3,"obstacle":"hungry troll","handles":["FOOD"],"reactions":[{"messages":["FOOD"],"en":"The hungry troll gobbles it up and lumbers off, happy.","uk":"Голодний троль жадібно все з'їдає й задоволено йде геть.","ru":"Голодный тролль жадно всё съедает и, довольно урча, уходит прочь."}],"blocksEn":"A hungry troll blocks the way. (Space: use your selected item)","blocksUk":"Голодний троль перегороджує шлях. (Space: застосувати вибраний предмет)","blocksEmptyEn":"A hungry troll blocks the way. You have nothing to use on it.","blocksEmptyUk":"Голодний троль перегороджує шлях. Поки що вам нічим тут зарадити.","blocksRu":"Голодный тролль преграждает путь. (Space: применить выбранный предмет)","blocksEmptyRu":"Голодный тролль преграждает путь. Пока вам нечем тут помочь."},
+  {"door":30,"obstacle":"giant cobweb","handles":["FIRE"],"reactions":[{"messages":["FIRE"],"en":"The giant cobweb catches fire and burns away.","uk":"Велетенська павутина спалахує й згорає дотла.","ru":"Вы поджигаете огромную паутину, и огонь съедает всё дотла."}],"blocksEn":"A giant cobweb blocks the way. (Space: use your selected item)","blocksUk":"Велетенська павутина перегороджує шлях. (Space: застосувати вибраний предмет)","blocksEmptyEn":"A giant cobweb blocks the way. You have nothing to use on it.","blocksEmptyUk":"Велетенська павутина перегороджує шлях. Поки що вам нічим тут зарадити.","blocksRu":"Огромная паутина преграждает путь. (Space: применить выбранный предмет)","blocksEmptyRu":"Огромная паутина преграждает путь. Пока вам нечем тут помочь."},
+  {"door":37,"obstacle":"roaring bonfire","handles":["WATER"],"reactions":[{"messages":["WATER"],"en":"The roaring bonfire hisses and goes out.","uk":"Ревуче вогнище шипить і гасне.","ru":"Вы заливаете ревущий костёр водой: шипение, пар, и огня больше нет."}],"blocksEn":"A roaring bonfire blocks the way. (Space: use your selected item)","blocksUk":"Ревуче вогнище перегороджує шлях. (Space: застосувати вибраний предмет)","blocksEmptyEn":"A roaring bonfire blocks the way. You have nothing to use on it.","blocksEmptyUk":"Ревуче вогнище перегороджує шлях. Поки що вам нічим тут зарадити.","blocksRu":"Ревущий костёр преграждает путь. (Space: применить выбранный предмет)","blocksEmptyRu":"Ревущий костёр преграждает путь. Пока вам нечем тут помочь."}
+ ],
+ "noEffect": [
+  {"item":"bead necklace","door":3,"en":"The bead necklace does nothing to the hungry troll.","uk":"Намисто не допомагає проти голодного троля.","ru":"Бусы не помогает против голодного тролля."},
+  {"item":"bucket","door":3,"en":"The bucket does nothing to the hungry troll.","uk":"Відро не допомагає проти голодного троля.","ru":"Ведро не помогает против голодного тролля."},
+  {"item":"bucket of water","door":3,"en":"The bucket of water does nothing to the hungry troll.","uk":"Відро води не допомагає проти голодного троля.","ru":"Ведро воды не помогает против голодного тролля."},
+  {"item":"gem","door":3,"en":"The gem does nothing to the hungry troll.","uk":"Самоцвіт не допомагає проти голодного троля.","ru":"Самоцвет не помогает против голодного тролля."},
+  {"item":"old coin","door":3,"en":"The old coin does nothing to the hungry troll.","uk":"Стара монета не допомагає проти голодного троля.","ru":"Старая монета не помогает против голодного тролля."},
+  {"item":"rag","door":3,"en":"The rag does nothing to the hungry troll.","uk":"Ганчірка не допомагає проти голодного троля.","ru":"Тряпка не помогает против голодного тролля."},
+  {"item":"stick","door":3,"en":"The stick does nothing to the hungry troll.","uk":"Палиця не допомагає проти голодного троля.","ru":"Палка не помогает против голодного тролля."},
+  {"item":"torch","door":3,"en":"The torch does nothing to the hungry troll.","uk":"Смолоскип не допомагає проти голодного троля.","ru":"Факел не помогает против голодного тролля."},
+  {"item":"apple","door":30,"en":"The apple does nothing to the giant cobweb.","uk":"Яблуко не допомагає проти велетенської павутини.","ru":"Яблоко не помогает против огромной паутины."},
+  {"item":"bead necklace","door":30,"en":"The bead necklace does nothing to the giant cobweb.","uk":"Намисто не допомагає проти велетенської павутини.","ru":"Бусы не помогает против огромной паутины."},
+  {"item":"bucket","door":30,"en":"The bucket does nothing to the giant cobweb.","uk":"Відро не допомагає проти велетенської павутини.","ru":"Ведро не помогает против огромной паутины."},
+  {"item":"bucket of water","door":30,"en":"The bucket of water does nothing to the giant cobweb.","uk":"Відро води не допомагає проти велетенської павутини.","ru":"Ведро воды не помогает против огромной паутины."},
+  {"item":"gem","door":30,"en":"The gem does nothing to the giant cobweb.","uk":"Самоцвіт не допомагає проти велетенської павутини.","ru":"Самоцвет не помогает против огромной паутины."},
+  {"item":"old coin","door":30,"en":"The old coin does nothing to the giant cobweb.","uk":"Стара монета не допомагає проти велетенської павутини.","ru":"Старая монета не помогает против огромной паутины."},
+  {"item":"rag","door":30,"en":"The rag does nothing to the giant cobweb.","uk":"Ганчірка не допомагає проти велетенської павутини.","ru":"Тряпка не помогает против огромной паутины."},
+  {"item":"stick","door":30,"en":"The stick does nothing to the giant cobweb.","uk":"Палиця не допомагає проти велетенської павутини.","ru":"Палка не помогает против огромной паутины."},
+  {"item":"apple","door":37,"en":"The apple does nothing to the roaring bonfire.","uk":"Яблуко не допомагає проти ревучого вогнища.","ru":"Яблоко не помогает против ревущего костра."},
+  {"item":"bead necklace","door":37,"en":"The bead necklace does nothing to the roaring bonfire.","uk":"Намисто не допомагає проти ревучого вогнища.","ru":"Бусы не помогает против ревущего костра."},
+  {"item":"bucket","door":37,"en":"The bucket does nothing to the roaring bonfire.","uk":"Відро не допомагає проти ревучого вогнища.","ru":"Ведро не помогает против ревущего костра."},
+  {"item":"gem","door":37,"en":"The gem does nothing to the roaring bonfire.","uk":"Самоцвіт не допомагає проти ревучого вогнища.","ru":"Самоцвет не помогает против ревущего костра."},
+  {"item":"old coin","door":37,"en":"The old coin does nothing to the roaring bonfire.","uk":"Стара монета не допомагає проти ревучого вогнища.","ru":"Старая монета не помогает против ревущего костра."},
+  {"item":"rag","door":37,"en":"The rag does nothing to the roaring bonfire.","uk":"Ганчірка не допомагає проти ревучого вогнища.","ru":"Тряпка не помогает против ревущего костра."},
+  {"item":"stick","door":37,"en":"The stick does nothing to the roaring bonfire.","uk":"Палиця не допомагає проти ревучого вогнища.","ru":"Палка не помогает против ревущего костра."},
+  {"item":"torch","door":37,"en":"The torch does nothing to the roaring bonfire.","uk":"Смолоскип не допомагає проти ревучого вогнища.","ru":"Факел не помогает против ревущего костра."}
+ ],
+ "recipes": [
+  {"item":"bucket of water","ingredients":["bucket"],"station":"water","stationBiomes":["lake","swamp"],"madeEn":"You make a bucket of water from a bucket.","madeUk":"Ви зробили відро води з відра.","needStationEn":"To make a bucket of water you need to be at any lake or marsh.","needStationUk":"Щоб зробити відро води, треба бути біля будь-якого озера чи болота.","madeRu":"Вы сделали ведро воды из ведра.","needStationRu":"Чтобы сделать ведро воды, нужно быть у любого озера или болота."},
+  {"item":"torch","ingredients":["stick","rag"],"station":"","stationBiomes":[],"madeEn":"You make a torch from a stick and a rag.","madeUk":"Ви зробили смолоскип з палиці й ганчірки.","needStationEn":"","needStationUk":"","madeRu":"Вы сделали факел из палки и тряпки.","needStationRu":""}
+ ],
+ "walkthrough": [
+  {"round":0,"kind":"get","item":"bucket","region":12,"door":-1,"items":[]},
+  {"round":0,"kind":"get","item":"stick","region":4,"door":-1,"items":[]},
+  {"round":0,"kind":"get","item":"rag","region":8,"door":-1,"items":[]},
+  {"round":0,"kind":"craft","item":"bucket of water","region":-1,"door":-1,"items":["bucket"]},
+  {"round":0,"kind":"craft","item":"torch","region":-1,"door":-1,"items":["stick","rag"]},
+  {"round":0,"kind":"open","item":"","region":-1,"door":30,"items":["torch"]},
+  {"round":1,"kind":"open","item":"","region":-1,"door":37,"items":["bucket of water"]},
+  {"round":2,"kind":"get","item":"apple","region":17,"door":-1,"items":[]},
+  {"round":2,"kind":"get","item":"gem","region":25,"door":-1,"items":[]},
+  {"round":2,"kind":"get","item":"bead necklace","region":26,"door":-1,"items":[]},
+  {"round":2,"kind":"get","item":"old coin","region":27,"door":-1,"items":[]},
+  {"round":2,"kind":"open","item":"","region":-1,"door":3,"items":["apple"]}
+ ]
+}

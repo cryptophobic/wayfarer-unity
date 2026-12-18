@@ -1,0 +1,15 @@
+{
+ "format": "wayfarer-dungeons",
+ "version": 1,
+ "seed": 2,
+ "surface": {"x":0,"y":0,"w":360,"h":264},
+ "dungeons": [
+  {"kind":"cave","region":25,"sheet":{"x":2,"y":276,"w":42,"h":10},"ways":[{"x":240,"y":57,"toX":4,"toY":280,"footX":3,"footY":280,"upX":240,"upY":58,"region":5,"mouth":"cave mouth","foot":"cave mouth"}]},
+  {"kind":"crypt","region":26,"sheet":{"x":48,"y":272,"w":40,"h":12},"ways":[{"x":274,"y":220,"toX":50,"toY":280,"footX":49,"footY":280,"upX":274,"upY":221,"region":23,"mouth":"stairs down","foot":"ladder"}]},
+  {"kind":"tunnel","region":27,"sheet":{"x":92,"y":266,"w":42,"h":10},"ways":[{"x":293,"y":64,"toX":94,"toY":270,"footX":93,"footY":270,"upX":293,"upY":65,"region":1,"mouth":"hatch","foot":"ladder"},{"x":352,"y":248,"toX":131,"toY":270,"footX":132,"footY":270,"upX":352,"upY":249,"region":19,"mouth":"hatch","foot":"ladder"}]}
+ ],
+ "foes": [
+  {"region":25,"units":[{"unit":"wolf","x":34,"y":279},{"unit":"wolf","x":35,"y":280},{"unit":"wolf","x":34,"y":281}],"trigger":[{"x":26,"y":280},{"x":27,"y":280},{"x":26,"y":281},{"x":27,"y":281}],"board":{"x":22,"y":276,"w":22,"h":10},"retreat":{"x":4,"y":280}},
+  {"region":26,"units":[{"unit":"cutthroat","x":78,"y":276},{"unit":"bowman","x":78,"y":278}],"trigger":[{"x":70,"y":276},{"x":71,"y":276},{"x":70,"y":277},{"x":71,"y":277}],"board":{"x":66,"y":272,"w":22,"h":10},"retreat":{"x":50,"y":280}}
+ ]
+}

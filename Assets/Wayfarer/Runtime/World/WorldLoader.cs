@@ -197,7 +197,7 @@ namespace Wayfarer.World
             foreach (var r in g.regions)
                 w.Regions.Add(new Region
                 {
-                    Id = r.id, Biome = r.biome, NameEn = r.nameEn, NameUk = r.nameUk, NameRu = r.nameRu ?? "", Cells = r.cells,
+                    Id = r.id, Biome = r.biome, Kind = string.IsNullOrEmpty(r.kind) ? r.biome : r.kind, NameEn = r.nameEn, NameUk = r.nameUk, NameRu = r.nameRu ?? "", Cells = r.cells,
                     Center = new Vector2Int(r.centerX, r.centerY),
                 });
             foreach (var d in e.doors ?? Array.Empty<DoorJson>())

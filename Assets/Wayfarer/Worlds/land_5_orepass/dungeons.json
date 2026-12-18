@@ -1,0 +1,14 @@
+{
+ "format": "wayfarer-dungeons",
+ "version": 1,
+ "seed": 19,
+ "surface": {"x":0,"y":0,"w":360,"h":264},
+ "dungeons": [
+  {"kind":"cave","region":31,"sheet":{"x":2,"y":272,"w":38,"h":10},"ways":[{"x":280,"y":198,"toX":4,"toY":276,"footX":3,"footY":276,"upX":280,"upY":199,"region":0,"mouth":"cave mouth","foot":"cave mouth"}]},
+  {"kind":"mine","region":32,"sheet":{"x":44,"y":264,"w":42,"h":18},"ways":[{"x":54,"y":158,"toX":46,"toY":278,"footX":45,"footY":278,"upX":54,"upY":159,"region":23,"mouth":"mine entrance","foot":"ladder"}]}
+ ],
+ "foes": [
+  {"region":31,"units":[{"unit":"wolf","x":30,"y":274},{"unit":"wolf","x":30,"y":275},{"unit":"wolf","x":31,"y":279}],"trigger":[{"x":22,"y":276},{"x":23,"y":276},{"x":22,"y":277},{"x":23,"y":277}],"board":{"x":18,"y":272,"w":22,"h":10},"retreat":{"x":4,"y":276}},
+  {"region":32,"units":[{"unit":"watchman","x":76,"y":266},{"unit":"watchman","x":76,"y":271}],"trigger":[{"x":68,"y":268},{"x":69,"y":268},{"x":68,"y":269},{"x":69,"y":269}],"board":{"x":64,"y":264,"w":22,"h":10},"retreat":{"x":46,"y":278}}
+ ]
+}

@@ -562,6 +562,43 @@ namespace Wayfarer.View
             ["prop"] = new Color(0.45f, 0.37f, 0.25f), ["hayfield"] = new Color(0.50f, 0.50f, 0.28f),
         };
 
+        // the six lands' ground and blockers and the dungeons' (worldgen/terrain.py MATERIALS), when the scene's
+        // style list does not name them: a colour and a height to start from
+        static readonly Dictionary<string, (Color color, float height)> LandStyles = new()
+        {
+            ["tall grass"] = (new Color(0.31f, 0.48f, 0.18f), 0.1f),
+            ["dry grass"] = (new Color(0.61f, 0.58f, 0.31f), 0f),
+            ["barren"] = (new Color(0.54f, 0.48f, 0.37f), 0f),
+            ["peat"] = (new Color(0.24f, 0.19f, 0.14f), -0.05f),
+            ["ash"] = (new Color(0.36f, 0.35f, 0.35f), 0f),
+            ["gravel"] = (new Color(0.56f, 0.53f, 0.49f), 0f),
+            ["scree"] = (new Color(0.48f, 0.47f, 0.44f), 0.05f),
+            ["heather"] = (new Color(0.48f, 0.36f, 0.54f), 0.1f),
+            ["fern"] = (new Color(0.24f, 0.48f, 0.21f), 0.15f),
+            ["moss"] = (new Color(0.34f, 0.50f, 0.29f), 0f),
+            ["fruit tree"] = (new Color(0.31f, 0.54f, 0.21f), 1.2f),
+            ["burnt tree"] = (new Color(0.17f, 0.15f, 0.13f), 1.2f),
+            ["stump"] = (new Color(0.42f, 0.31f, 0.20f), 0.3f),
+            ["cliff"] = (new Color(0.37f, 0.35f, 0.37f), 2.4f),
+            ["cut stone"] = (new Color(0.66f, 0.64f, 0.61f), 0.8f),
+            ["palisade"] = (new Color(0.54f, 0.38f, 0.22f), 1.6f),
+            ["tent"] = (new Color(0.83f, 0.80f, 0.69f), 1.2f),
+            ["wreck"] = (new Color(0.36f, 0.27f, 0.18f), 0.5f),
+            ["grave"] = (new Color(0.49f, 0.45f, 0.41f), 0.4f),
+            ["standing stone"] = (new Color(0.54f, 0.54f, 0.56f), 1.8f),
+            ["spring"] = (new Color(0.31f, 0.62f, 0.76f), 0.2f),
+            ["cave floor"] = (new Color(0.41f, 0.36f, 0.35f), 0f),
+            ["cave wall"] = (new Color(0.20f, 0.18f, 0.22f), 1.6f),
+            ["cave mouth"] = (new Color(0.08f, 0.07f, 0.09f), 1.6f),
+            ["hatch"] = (new Color(0.45f, 0.31f, 0.16f), 0.1f),
+            ["ladder"] = (new Color(0.69f, 0.47f, 0.22f), 1.6f),
+            ["dungeon floor"] = (new Color(0.49f, 0.47f, 0.50f), 0f),
+            ["dungeon wall"] = (new Color(0.33f, 0.31f, 0.38f), 1.8f),
+            ["cellar door"] = (new Color(0.45f, 0.31f, 0.16f), 1.0f),
+            ["stairs down"] = (new Color(0.23f, 0.22f, 0.25f), 0.1f),
+            ["mine entrance"] = (new Color(0.11f, 0.10f, 0.12f), 1.8f),
+        };
+
         TileStyle[] ResolveStyles(WorldData w)
         {
             var byName = new Dictionary<string, TileStyle>();
@@ -571,6 +608,8 @@ namespace Wayfarer.View
             {
                 if (!byName.TryGetValue(m.Name, out var s) && VillageStyles.TryGetValue(m.Name, out var c))
                     s = new TileStyle(m.Name, c, 0f);
+                if (s == null && LandStyles.TryGetValue(m.Name, out var land))
+                    s = new TileStyle(m.Name, land.color, land.height);
                 if (s == null)
                 {
                     Debug.LogWarning($"[Wayfarer] no TileStyle for material '{m.Name}', drawing magenta", this);
