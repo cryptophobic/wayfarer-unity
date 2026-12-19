@@ -1199,6 +1199,10 @@ namespace Wayfarer.View
                     }
                     break;
                 }
+                case "staff":   // a plain long stick, knobbed at the top
+                    b.Prism(Vector3.zero, Quaternion.Euler(2f, 0f, 1f), 6, 0.016f * s, 0.02f * s, 0.98f * s, Wood);
+                    b.Box(new Vector3(-0.017f, 0.98f, 0.034f) * s, Vector3.one * 0.045f * s, Quaternion.Euler(30f, 20f, 40f), Wood);
+                    break;
                 case "pitchfork":
                     b.Prism(Vector3.zero, id, 6, 0.02f * s, 0.02f * s, 0.95f * s, Wood);
                     b.Box(Vector3.up * 0.95f * s, new Vector3(0.18f * s, 0.03f * s, 0.03f * s), id, Iron);

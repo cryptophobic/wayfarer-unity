@@ -48,6 +48,8 @@ namespace Wayfarer.View
             return false;
         }
         public float speed = 0.5f;
+        public Vector3? drink, bowl;             // where it stands to drink, and the water it bows to
+        bool drinking;
         public Func<Vector3, bool> may;          // may it stand at this point (world)?
         public Func<Vector3, float> height;      // the ground's height at a point
 
@@ -79,6 +81,9 @@ namespace Wayfarer.View
             float dt = Time.deltaTime;
             if (!walking)
             {
+                if (drinking && bowl is { } water)   // its nose to the water
+                    transform.rotation = Quaternion.RotateTowards(transform.rotation,
+                        Quaternion.LookRotation(Vector3.ProjectOnPlane(water - transform.position, Vector3.up)) * modelTurn, 120f * dt);
                 wait -= dt;
                 if (wait <= 0f)
                 {
@@ -117,12 +122,18 @@ namespace Wayfarer.View
         void Stop()
         {
             walking = false;
+            drinking = drink is { } d && (d - transform.position).sqrMagnitude < 0.09f;
             wait = 4f + R() * 10f;   // beasts stand far more than they walk
         }
 
         /// A point a few steps off, within range of home, reachable in a straight line (a few tries).
         bool PickTarget()
         {
+            if (drink is { } d0 && !drinking && R() < 0.6f)
+            {
+                var to = new Vector3(d0.x, transform.position.y, d0.z);
+                if (Clear(transform.position, to)) { target = to; return true; }
+            }
             for (int i = 0; i < 8; i++)
             {
                 float a = R() * Mathf.PI * 2f, d = 0.6f + R() * range;

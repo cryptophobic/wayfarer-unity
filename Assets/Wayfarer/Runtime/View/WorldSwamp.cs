@@ -230,6 +230,7 @@ namespace Wayfarer.View
             /// A colour rounded to a step (the atlas holds a few thousand).
             public Vector2 UV(Color c)
             {
+                c = new Color(Mathf.Clamp01(c.r), Mathf.Clamp01(c.g), Mathf.Clamp01(c.b), 1f);   // a shade brighter than white would wrap round to another colour
                 Color32 q = new((byte)(Mathf.Round(c.r * 40f) / 40f * 255f), (byte)(Mathf.Round(c.g * 40f) / 40f * 255f),
                                 (byte)(Mathf.Round(c.b * 40f) / 40f * 255f), 255);
                 return atlas.UV(q);
@@ -751,10 +752,10 @@ namespace Wayfarer.View
         /// for the name over it.
         bool WildSpot(string name, Vector2Int tile, Transform holder, ref float top)
         {
-            if (name is not ("rotten_log" or "stump" or "tussock" or "sunken_cart" or "mushroom_ring" or "reed_bed" or "walkway" or "pier" or "witch_hut" or "boat")) return false;
+            if (name is not ("rotten_log" or "stump" or "tussock" or "sunken_cart" or "mushroom_ring" or "reed_bed" or "walkway" or "pier" or "witch_hut" or "boat" or "orchard" or "net_racks")) return false;
             var w = World;
             holder.rotation = Quaternion.identity;
-            if (name == "pier") { top = 0.2f; return true; }
+            if (name == "pier") { top = 1.3f; return true; }   // the pier itself is of the world file (WorldLakes.cs)
             var m = new SwampMeshes();
             var p = m.For(-1);
             var rng = new System.Random(tile.x * 131 + tile.y * 7 + w.Seed);
@@ -774,6 +775,36 @@ namespace Wayfarer.View
             var moss = new Color(0.30f, 0.42f, 0.16f);
             switch (name)
             {
+                case "orchard":   // a basket of apples at the pickers' feet (the trees: the world file's), some rolled out
+                {
+                    var wicker = new Color(0.60f, 0.44f, 0.24f);
+                    for (int k = 0; k < 5; k++)
+                        m.Log(p, Vector3.up * k * 0.07f, Vector3.up * (k * 0.07f + 0.071f), 0.25f + k * 0.017f, wicker * (k % 2 == 0 ? 1f : 0.85f), new Color(0.3f, 0.21f, 0.12f));
+                    for (int k = 0; k < 20; k++)
+                    {
+                        bool inside = k < 15;
+                        float a = k * 2.4f, r = inside ? 0.26f * Mathf.Sqrt(k / 15f) : 0.5f + R() * 0.3f;
+                        m.Egg(p, new Vector3(Mathf.Cos(a) * r, inside ? 0.39f + 0.07f * (1f - k / 15f) : 0.05f, Mathf.Sin(a) * r), Vector3.one * 0.058f,
+                              Color.Lerp(new Color(0.78f, 0.16f, 0.10f), new Color(0.80f, 0.62f, 0.20f), R() * R()));
+                    }
+                    top = 0.75f;
+                    break;
+                }
+                case "net_racks":   // between the racks (the world file's): a net in a heap, its corks, a fish basket
+                {
+                    var cord = new Color(0.35f, 0.31f, 0.24f);
+                    m.Mound(p, new Vector3(-0.25f, 0f, 0.1f), 0.42f, 0.2f, cord, rng);
+                    m.Mound(p, new Vector3(0.05f, 0f, 0.28f), 0.28f, 0.13f, cord * 1.15f, rng);
+                    for (int k = 0; k < 9; k++)
+                    {
+                        float a = R() * Mathf.PI * 2f, r = 0.15f + R() * 0.28f;
+                        m.Egg(p, new Vector3(-0.22f + Mathf.Cos(a) * r, 0.2f - r * 0.3f, 0.12f + Mathf.Sin(a) * r), Vector3.one * 0.045f, new Color(0.78f, 0.64f, 0.42f));
+                    }
+                    for (int k = 0; k < 4; k++)
+                        m.Log(p, new Vector3(0.5f, k * 0.06f, -0.2f), new Vector3(0.5f, k * 0.06f + 0.061f, -0.2f), 0.19f + k * 0.01f, new Color(0.56f, 0.41f, 0.23f) * (k % 2 == 0 ? 1f : 0.86f), new Color(0.28f, 0.2f, 0.12f));
+                    top = 1.75f;   // over the racks, not among them
+                    break;
+                }
                 case "rotten_log":
                 {
                     float len = 0.65f + R() * 0.15f, r = 0.15f;

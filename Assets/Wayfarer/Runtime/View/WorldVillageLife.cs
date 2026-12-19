@@ -79,14 +79,9 @@ namespace Wayfarer.View
                 {
                     // the kit says who plays the role; an older file named the model itself
                     var person = (kit != null ? kit.PersonFor(p.role) : null) ?? p.model ?? "villager";
-                    if (p.role == "miller") person = seed % 2 == 0 ? "new villager" : "new villager f";   // a man or a woman: the mill is theirs
-                    var made = Villager(parent, person, $"Villager {++folk} ({p.role})", at, look, seed);
+                    var made = Villager(parent, person, $"Villager {++folk} ({p.role})", at, look, seed, p.role);   // his trade's looks and work: WorldFolk.cs
                     if (made == null) folk--;
-                    else if (p.role == "miller") MillerDress(made, look);
-                    else if (p.role == "woodcutter") InHand(made, "Axe_Bronze", new Vector3(0f, -0.25f, 0f));   // his axe (WorldWoodland.cs)
                     else if (p.role == "fisherman") FishingRod(made, look);   // his rod and line (WorldFishery.cs)
-                    else if (p.role == "mower") HandTool(made, "scythe");   // haymaking (WorldMeadow.cs)
-                    else if (p.role == "haymaker") HandTool(made, "rake");
                 }
                 else if (p.kind is "outhouse" or "dung heap")   // built in code (WorldYard)
                 {
@@ -102,6 +97,7 @@ namespace Wayfarer.View
                 else if (RuinFolkProp(parent, p, at, look, seed)) things++;   // the guard's tent, the scholar's table, pits (WorldRuinsFolk.cs)
                 else if (WoodlandProp(parent, p, at, look, seed)) things++;   // stumps, woodpiles, the charcoal pit (WorldWoodland.cs)
                 else if (FisheryProp(parent, p, at, look, seed)) things++;   // the rowboat, the rack of nets (WorldFishery.cs)
+                else if (LakeProp(parent, p, at, look, seed)) things++;   // piers, willows; the meal in the field, the beekeeper's table (WorldLakes.cs)
                 else if (MeadowProp(parent, p, at, look, seed)) things++;   // the beehives (WorldMeadow.cs)
                 else if (p.kind == "fruit tree")
                 {
@@ -136,17 +132,43 @@ namespace Wayfarer.View
                         else unknown.Add(row.model);
                         continue;
                     }
+                    if (p.kind == "bucket" && p.use == "by the well" && w.Buildings.Find(b => b.kind == "well") is { } well)
+                    {
+                        // stood against the well's wall; it takes no tile, one walks by
+                        var mid = w.ToWorld(well.x + well.w / 2f, well.y + well.h / 2f, at.y);
+                        var out_ = Vector3.ProjectOnPlane(w.ToWorld(p.x + 0.5f, p.y + 0.5f) - mid, Vector3.up).normalized;
+                        at = mid + out_ * (well.w / 2f + 0.22f);
+                        at.y = GroundAt(at);
+                        var pail = Thing(kit, row.model, parent, at, look, 1, 1);
+                        if (pail != null) { PailWater(pail); things++; }
+                        continue;
+                    }
                     var thing = Thing(kit, row.model, parent, at, look, p.w, p.h);
                     if (thing == null) { unknown.Add(row.model); continue; }
                     things++;
                     if (p.w == 1 && p.h == 1 && Loose(p.kind)) Unsquare(thing, seed);
-                    if (!string.IsNullOrEmpty(row.onTop)) OnTop(kit, row.onTop, thing, parent, look, row.onTopRoll);
+                    if (p.kind == "bucket" && p.use == "dogs' water")
+                    {
+                        PailWater(thing);
+                        var stand = thing.position + look * 0.75f;
+                        var dt = TileOf(stand);
+                        if (animals && people != null && OnFoot(dt.x, dt.y) &&
+                            PlaceAnimal(parent, "shiba", dt.x, dt.y + 2, new System.Random(seed), roam: 4f, roamSpeed: 1f, rest: "Eating") is { } dog && dog.TryGetComponent<Roamer>(out var goes))
+                        {
+                            goes.drink = stand;
+                            goes.bowl = thing.position;
+                        }
+                    }
+                    if (p.kind == "table" && p.use == "inn") InnTable(kit, thing, parent, look, seed);
+                    else if (!string.IsNullOrEmpty(row.onTop)) OnTop(kit, row.onTop, thing, parent, look, row.onTopRoll);
                     if (p.kind == "water barrel") WaterIn(thing);
                     if (p.kind == "anvil")   // the kit's is a giant's: its face at a smith's knuckles (~0.8 m)
                     {
                         float floor = Bounds(thing).min.y;
                         thing.localScale *= 0.8f;
                         thing.position += Vector3.up * (floor - Bounds(thing).min.y);
+                        var ab = Bounds(thing);
+                        anvilFace = new Vector3(ab.center.x, ab.max.y, ab.center.z);
                     }   // the smith's quench: open, full of water
                     if (stallTrade.TryGetValue(p, out var t)) Wares(kit, thing, seed, Trades[t]);
                     if (!string.IsNullOrEmpty(p.load) && p.load != "none") Cargo(kit, p.load, thing, seed);
@@ -164,6 +186,7 @@ namespace Wayfarer.View
                     unknown.Add(p.kind);
             }
             if (kit != null) Pond(parent, kit);
+            InnSign(parent);
             StreetDogs(parent);
             Debug.Log($"[Wayfarer] village life: {folk} villagers, {things} things");
             if (unknown.Count > 0)
@@ -814,9 +837,9 @@ namespace Wayfarer.View
             holder.position += Vector3.up * (top - Bounds(holder).min.y - sink);
         }
 
-        Transform Villager(Transform parent, string kind, string name, Vector3 at, Vector3 look, int seed)
+        Transform Villager(Transform parent, string kind, string name, Vector3 at, Vector3 look, int seed, string role = null)
         {
-            var entry = people != null ? people.For(kind) ?? people.For("villager") : null;
+            var entry = FolkEntry(role, out var style, out int nth) ?? (people != null ? people.For(kind) ?? people.For("villager") : null);
             if (entry == null) return null;
             var person = Instantiate(entry.model, parent, false).transform;
             person.name = name;
@@ -830,45 +853,12 @@ namespace Wayfarer.View
             animator.Rebind();
             animator.Update(Hash01(seed % 9973, seed / 9973 % 9973) * 2f);   // not everyone breathes in step
             Accessorize(person, entry);
+            if (style != null)
+            {
+                DressFolk(person, style, nth, look);
+                PutToWork(person, style.work, look, seed);
+            }
             return person;
-        }
-
-        Material flour, flourDark;   // per world view: none kept from an earlier Play
-
-        /// The miller: a soft cap pale with flour (made in code, on the head so it moves with it).
-        /// An apron was tried: over these clothes it stood off them or went through them.
-        void MillerDress(Transform person, Vector3 facing)
-        {
-            Transform Bone(string name)
-            {
-                foreach (var t in person.GetComponentsInChildren<Transform>()) if (t.name == name) return t;
-                return null;
-            }
-            var head = Bone("Head");
-            if (head == null) return;
-            if (flour == null)
-            {
-                flour = MakeMaterial(new Color(0.86f, 0.83f, 0.76f));
-                flourDark = MakeMaterial(new Color(0.7f, 0.66f, 0.58f));
-            }
-            float tall = Mathf.Max(0.5f, head.position.y - GroundAt(person.position));
-            var fwd = new Vector3(facing.x, 0f, facing.z).normalized;   // the way they face (the model's own axis is turned)
-            GameObject Part(PrimitiveType type, Transform bone, Vector3 at, Vector3 size, Quaternion turn, Material mat)
-            {
-                var go = GameObject.CreatePrimitive(type);
-                Destroy(go.GetComponent<Collider>());
-                go.name = "Miller's " + type;
-                go.transform.SetPositionAndRotation(at, turn);
-                go.transform.localScale = size;
-                go.transform.SetParent(bone, true);
-                go.GetComponent<Renderer>().sharedMaterial = mat;
-                return go;
-            }
-            var look = Quaternion.LookRotation(fwd, Vector3.up);
-            // the cap: a soft flat crown over the top of the head, a little back, and its band
-            var top = head.position + Vector3.up * tall * 0.115f - fwd * tall * 0.012f;
-            Part(PrimitiveType.Sphere, head, top, new Vector3(tall * 0.135f, tall * 0.06f, tall * 0.145f), look * Quaternion.Euler(-10f, 0f, 0f), flour);
-            Part(PrimitiveType.Cylinder, head, top - Vector3.up * tall * 0.022f, new Vector3(tall * 0.118f, tall * 0.016f, tall * 0.125f), look * Quaternion.Euler(-10f, 0f, 0f), flourDark);
         }
 
         // ---------- an orchard's trees ----------
@@ -1007,13 +997,13 @@ namespace Wayfarer.View
             var rng = new System.Random(seed);
             if (load == "hay")
             {
-                var atlas = new ColorAtlas();
-                var go = new GameObject("Hay");
-                go.transform.SetParent(holder, false);
-                go.AddComponent<MeshFilter>().sharedMesh = Own(PropMesher.BuildHayLoad(width, length, seed, atlas));
-                var mat = Own(MakeMaterial(Color.white));
-                mat.SetTexture(BaseMapId, Own(atlas.ToTexture()));
-                go.AddComponent<MeshRenderer>().sharedMaterial = mat;
+                Sheaves(holder, width, length, rng, at =>
+                {
+                    foreach (var (ex, ez) in new[] { (0f, 0f), (0.05f, 0f), (-0.05f, 0f), (0f, 0.05f), (0f, -0.05f), (0.1f, 0.1f), (-0.1f, -0.1f) })
+                        if (FloorAt(new Vector3(at.x + ex, 0f, at.z + ez)) is { } hit) return hit.point.y;
+                    return null;
+                });
+                if (feel != null) foreach (var c in feel) Destroy(c);
                 return;
             }
             var row = kit.LoadFor(load);
@@ -1043,10 +1033,21 @@ namespace Wayfarer.View
                         StandOn(piece, under.point.y);
                     }
                     // all of it over the wagon's bed (a narrow end by the wheel would leave it in the wheel)
-                    var pb = Bounds(piece);
                     bool over = true;
+                    for (int go = 0; go < (load == "sacks" ? 4 : 1); go++)
+                    {
+                    if (go > 0)   // a sack gives: nearer the middle, squeezed a little smaller
+                    {
+                        piece.localPosition = Vector3.Scale(piece.localPosition, new Vector3(0.8f, 1f, 0.88f));
+                        piece.localScale *= 0.93f;
+                        StandOn(piece, FloorAt(Bounds(piece).center) is { } below ? below.point.y : bed);
+                    }
+                    var pb = Bounds(piece);
+                    over = true;
                     foreach (var (dx, dz) in new[] { (0f, 0f), (0.32f, 0.32f), (-0.32f, 0.32f), (0.32f, -0.32f), (-0.32f, -0.32f) })
                         if (!OnBed(new Vector3(pb.center.x + dx * pb.size.x, 0f, pb.center.z + dz * pb.size.z))) { over = false; break; }
+                    if (over) break;
+                    }
                     if (!over) DestroyImmediate(piece.gameObject);
                 }
             if (feel != null) foreach (var c in feel) Destroy(c);
@@ -1306,9 +1307,17 @@ namespace Wayfarer.View
             {
                 if (tiles.Count == 0 || string.IsNullOrEmpty(names)) return;
                 var list = names.Split(',');
+                var taken = new List<Vector2Int>();
                 for (int i = 0; i < count; i++)
                 {
                     var t = tiles[rng.Next(tiles.Count)];
+                    for (int k = 0; k < 14; k++)   // well apart: over the whole water, all round the shore
+                    {
+                        var other = tiles[rng.Next(tiles.Count)];
+                        int Off(Vector2Int a) => taken.Count == 0 ? 0 : taken.Min(o => (o - a).sqrMagnitude);
+                        if (Off(other) > Off(t)) t = other;
+                    }
+                    taken.Add(t);
                     var at = w.ToWorld(t.x + 0.2f + 0.6f * (float)rng.NextDouble(), t.y + 0.2f + 0.6f * (float)rng.NextDouble());
                     Bird(parent, kit, list[i % list.Length].Trim(), at, swims, t.x * 31 + t.y * 17 + i, rng);
                 }

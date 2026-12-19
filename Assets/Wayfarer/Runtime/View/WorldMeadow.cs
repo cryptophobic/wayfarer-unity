@@ -43,64 +43,8 @@ namespace Wayfarer.View
             EmitModel(m, p, holder, "Beehive");
             // the bees: a few dark specks about the hive, more by its way in
             Air(holder, "Bees", at + Vector3.up * 0.55f + look * 0.25f, new Vector3(0.7f, 0.5f, 0.7f), Own(SoftDot()), false,
-                max: 12, size: (0.03f, 0.045f), life: (1.2f, 2.6f), color: new Color(0.22f, 0.17f, 0.06f, 1f), speed: 0.35f, noise: 1.4f);
+                max: 18, size: (0.05f, 0.075f), life: (1.2f, 2.6f), color: new Color(0.22f, 0.17f, 0.06f, 1f), speed: 0.2f, noise: 0.35f);   // more noise carries them off metres away
             return true;
-        }
-
-        /// A mower's scythe or a haymaker's rake in the right hand, its shaft down to the ground before
-        /// them: the scythe's blade lying flat out to the left, the rake's head across, teeth down.
-        void HandTool(Transform person, string kind)
-        {
-            bool scythe = kind == "scythe";
-            float below = scythe ? 1.15f : 1.2f, above = scythe ? 0.5f : 0.45f;
-            var m = new SwampMeshes();
-            var p = m.For(-1);
-            var wood = scythe ? new Color(0.55f, 0.42f, 0.27f) : new Color(0.66f, 0.55f, 0.37f);
-            m.Log(p, Vector3.down * above, Vector3.up * below, 0.024f, wood, wood);
-            if (scythe) m.Log(p, Vector3.zero, new Vector3(0.13f, 0.02f, 0f), 0.018f, wood, wood);   // the nib the hand holds
-            var shaft = new GameObject(kind);
-            shaft.SetActive(false);
-            EmitModel(m, p, shaft.transform, kind);
-            var head = new GameObject("Tool head").transform;
-            head.SetParent(shaft.transform, false);
-            head.localPosition = Vector3.up * below;
-            var hm = new SwampMeshes();
-            var hp = hm.For(-1);
-            if (scythe)
-            {
-                // the blade along local z, flat (y up), its edge toward local x, curving in at the tip
-                var steel = new Color(0.62f, 0.64f, 0.66f);
-                const int n = 6;
-                for (int k = 0; k < n; k++)
-                {
-                    float a = (float)k / n, b = (float)(k + 1) / n;
-                    var pa = new Vector3(0.16f * a * a, 0f, 0.8f * a);
-                    var pb = new Vector3(0.16f * b * b, 0f, 0.8f * b);
-                    var mid = (pa + pb) / 2f;
-                    float width = 0.085f * (1f - a * 0.65f);
-                    hm.Box(hp, mid + Vector3.right * width * 0.5f, new Vector3(width * 0.5f, 0.006f, (pb - pa).magnitude * 0.55f),
-                           Quaternion.LookRotation(pb - pa), steel * (k % 2 == 0 ? 1f : 0.94f));
-                }
-            }
-            else
-            {
-                // the head across (local x), its teeth down
-                hm.Log(hp, new Vector3(-0.28f, 0.02f, 0f), new Vector3(0.28f, 0.02f, 0f), 0.02f, wood * 0.9f, wood);
-                for (int k = 0; k < 9; k++)
-                {
-                    float x = -0.25f + k * 0.0625f;
-                    hm.Log(hp, new Vector3(x, 0.02f, 0f), new Vector3(x, -0.07f, 0.01f), 0.007f, wood * 1.05f, wood);
-                }
-            }
-            EmitModel(hm, hp, head, "Tool head");
-            Battle.HeldItems.Hold(person, new Battle.Held(shaft, Battle.HeldHand.Right, Battle.HeldWay.Grip, 1f, Vector3.zero, Vector3.up, Vector3.right));
-            Destroy(shaft);
-            Transform held = null;
-            foreach (var t in person.GetComponentsInChildren<Transform>(true))
-                if (t.name == "Tool head") held = t;
-            if (held == null) return;
-            held.parent.gameObject.SetActive(true);
-            person.gameObject.AddComponent<ToolPose>().Set(person, held.parent, held, below, scythe);
         }
 
         /// The tiles a windrow runs over: every other row of tiles along each mown stretch's longer
@@ -211,36 +155,6 @@ namespace Wayfarer.View
             var holder = new GameObject("Windrows").transform;
             holder.SetParent(views != null && group >= 0 ? views[group].Full.transform : root, false);
             EmitModel(m, p, holder, "Windrows");
-        }
-    }
-
-    /// Keeps a long tool's shaft from the hand down to the ground before its holder however the hand
-    /// moves as they breathe, and its head (a scythe's blade, a rake's) the right way to them.
-    public sealed class ToolPose : MonoBehaviour
-    {
-        Transform person, shaft, head;
-        float length;
-        bool scythe;
-
-        public void Set(Transform who, Transform tool, Transform toolHead, float below, bool isScythe)
-        {
-            person = who; shaft = tool; head = toolHead; length = below; scythe = isScythe;
-        }
-
-        void LateUpdate()
-        {
-            if (shaft == null || person == null) return;
-            var hand = shaft.position;
-            float drop = Mathf.Max(0.1f, hand.y - person.position.y - 0.04f);
-            float reach = Mathf.Sqrt(Mathf.Max(0.01f, length * length - drop * drop));
-            var fwd = person.forward;
-            var right = person.right;
-            var ground = new Vector3(hand.x, person.position.y + 0.04f, hand.z) + fwd * reach * 0.92f + right * (scythe ? -0.12f : 0f) * 1f;
-            var dir = (ground - hand).normalized;
-            shaft.rotation = Quaternion.FromToRotation(Vector3.up, dir);
-            // the blade out to the left of the mower, flat, its edge forward; the rake's head across
-            head.rotation = scythe ? Quaternion.LookRotation(-right, Vector3.up) * Quaternion.Euler(0f, -15f, 0f)
-                                   : Quaternion.LookRotation(fwd, Vector3.up);
         }
     }
 }

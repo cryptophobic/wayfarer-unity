@@ -54,6 +54,8 @@ namespace Wayfarer.View
         HashSet<int> savedBeaten = new();
         int bumped = -1;      // the barred door just bumped into (said once)
 
+        bool seeAll, passAll;   // for work on the world (keys O and P, in the editor): no fog; nothing bars the way, no battles
+
         public GameState State => state;
 
         public Transform Hero => hero;
@@ -95,6 +97,7 @@ namespace Wayfarer.View
                 foreach (var id in state.Opened) v.ClearDoor(id);
                 foreach (var s in state.Searched) v.MarkSearched(s);
             }
+            if (passAll) v.ShowBars(false);
             UpdateFog();
 
             if (mapCamera == null && Camera.main != null) mapCamera = Camera.main.GetComponent<MapCamera>();
@@ -199,7 +202,7 @@ namespace Wayfarer.View
             }
             FadeBanner();
 
-            if (encounters != null && state != null && !fighting)
+            if (encounters != null && state != null && !fighting && !passAll)
             {
                 var g = encounters.Touching(hero.position, r => state.Visited.Contains(r));
                 if (g != null) Fight(g);
@@ -312,7 +315,7 @@ namespace Wayfarer.View
             {
                 float cx = x + (i % 2 == 0 ? -Radius : Radius), cz = z + (i < 2 ? -Radius : Radius);
                 var t = w.ToTile(new Vector3(cx, 0f, cz));
-                if (state != null ? state.Solid(t.x, t.y, people: false)
+                if (state != null ? state.Solid(t.x, t.y, people: false) && !(passAll && w.InBounds(t.x, t.y) && w.IsWalkable(t.x, t.y))
                     : !w.InBounds(t.x, t.y) || !w.IsWalkable(t.x, t.y) || solid.Contains(w.Index(t.x, t.y))) return false;
             }
             return true;
@@ -324,7 +327,7 @@ namespace Wayfarer.View
         /// Walking into a barred door tells you what it is, once.
         void Bump(float x, float z)
         {
-            if (state == null) return;
+            if (state == null || passAll) return;
             var w = view.World;
             for (int i = 0; i < 4; i++)
             {
@@ -350,6 +353,7 @@ namespace Wayfarer.View
                 if (d.A == here) near.Add(d.B);
                 if (d.B == here) near.Add(d.A);
             }
+            if (seeAll) { view.ApplyFog(_ => 2); return; }
             view.ApplyFog(r => !state.Visited.Contains(r) ? 0 : near.Contains(r) ? 2 : 1);
         }
 
@@ -411,6 +415,24 @@ namespace Wayfarer.View
             bool map = kb != null && kb.mKey.wasPressedThisFrame || pad != null && pad.selectButton.wasPressedThisFrame;
             if (kb != null && kb.lKey.wasPressedThisFrame && Mood() is { } moodLook)   // for work on the look: another light
                 hud.Say(moodLook.NextLook(), 2.5f);
+            if (view.MapTravel && kb != null)   // for work on the world, only in the editor
+            {
+                string Say(string ru, string uk, string en) => Lang.Current == "ru" ? ru : Lang.Current == "en" ? en : uk;
+                if (kb.oKey.wasPressedThisFrame)
+                {
+                    seeAll = !seeAll;
+                    UpdateFog();
+                    hud.Say(seeAll ? Say("вся карта открыта (O — вернуть туман)", "уся мапа відкрита (O — повернути туман)", "the whole map in sight (O: the fog back)")
+                                   : Say("туман вернулся", "туман повернувся", "the fog is back"), 2.5f);
+                }
+                if (kb.pKey.wasPressedThisFrame)
+                {
+                    passAll = !passAll;
+                    view.ShowBars(!passAll);
+                    hud.Say(passAll ? Say("препятствия убраны, бои выключены (P — вернуть)", "перешкоди прибрано, бої вимкнено (P — повернути)", "nothing bars the way, no battles (P: back)")
+                                    : Say("препятствия на месте", "перешкоди на місці", "the obstacles are back"), 2.5f);
+                }
+            }
             if (hud.MenuOpen)
             {
                 bool left = kb != null && (kb.qKey.wasPressedThisFrame || kb.leftArrowKey.wasPressedThisFrame) || pad != null && pad.leftShoulder.wasPressedThisFrame;

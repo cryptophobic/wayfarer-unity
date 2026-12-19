@@ -86,7 +86,7 @@ namespace Wayfarer.View
         void EmitModel(SwampMeshes m, Pieces p, Transform holder, string name)
         {
             if (p.v.Count == 0) return;
-            var mesh = Own(new Mesh { name = name });
+            var mesh = Own(new Mesh { name = name, indexFormat = p.v.Count > 65000 ? UnityEngine.Rendering.IndexFormat.UInt32 : UnityEngine.Rendering.IndexFormat.UInt16 });
             mesh.SetVertices(p.v);
             mesh.SetUVs(0, p.uv);
             mesh.SetTriangles(p.t, 0);
@@ -101,7 +101,7 @@ namespace Wayfarer.View
         }
 
         /// The fisherman's rod in his right hand, its line down to a float on the water before him.
-        void FishingRod(Transform person, Vector3 look)
+        void FishingRod(Transform person, Vector3 look, bool bucket = true)
         {
             var w = World;
             var m = new SwampMeshes();
@@ -150,29 +150,21 @@ namespace Wayfarer.View
             line.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
             floatHolder.gameObject.AddComponent<FishingLine>().Tie(held, floatHolder, look);
 
+            if (!bucket) return;
             // a bucket of water by his feet, for the catch
             var kit = VillageKit.Load();
             var src2 = kit != null ? kit.Get("Bucket_Wooden_1") : null;
             if (src2 == null) return;
             var side = Vector3.Cross(Vector3.up, look);
             var feet = person.position;
-            var bucket = Instantiate(src2, person.parent, false).transform;
-            Battle.HeldItems.Tint(bucket.gameObject);
-            bucket.position = feet + side * 0.55f - look * 0.15f;
-            bucket.rotation = Quaternion.Euler(0f, 37f, 0f) * bucket.rotation;
-            var size = Bounds(bucket).size.magnitude;   // a wooden bucket, not a tub
-            if (size > 1e-3f) bucket.localScale *= 0.5f / size;
-            StandOn(bucket, feet.y);
-            var b = Bounds(bucket);
-            var wet = new SwampMeshes();
-            var wp = wet.For(-1);
-            wet.Disc(wp, Vector3.zero, Mathf.Min(b.extents.x, b.extents.z) * 0.82f, 0f, 0f, new Color(0.24f, 0.42f, 0.52f), 12);
-            var water = new GameObject("Water in the bucket").transform;
-            water.SetParent(bucket, true);
-            water.position = new Vector3(b.center.x, b.max.y - 0.05f, b.center.z);
-            water.rotation = Quaternion.identity;
-            water.localScale = new Vector3(1f / bucket.lossyScale.x, 1f / bucket.lossyScale.y, 1f / bucket.lossyScale.z);
-            EmitModel(wet, wp, water, "Water");
+            var pail = Instantiate(src2, person.parent, false).transform;
+            Battle.HeldItems.Tint(pail.gameObject);
+            pail.position = feet + side * 0.55f - look * 0.15f;
+            pail.rotation = Quaternion.Euler(0f, 37f, 0f) * pail.rotation;
+            var size = Bounds(pail).size.magnitude;   // a wooden pail, not a tub
+            if (size > 1e-3f) pail.localScale *= 0.5f / size;
+            StandOn(pail, feet.y);
+            PailWater(pail);
         }
     }
 

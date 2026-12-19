@@ -227,17 +227,6 @@ namespace Wayfarer.View
             }
         }
 
-        /// A person with a thing of the village kit in the right fist (an axe), steel where it is metal.
-        void InHand(Transform person, string model, Vector3 grip)
-        {
-            var src = VillageKit.Load()?.Get(model);
-            if (src == null) return;
-            var before = new System.Collections.Generic.HashSet<Transform>(person.GetComponentsInChildren<Transform>(true));
-            Battle.HeldItems.Hold(person, new Battle.Held(src, Battle.HeldHand.Right, Battle.HeldWay.Grip, 1f, grip, Vector3.up, Vector3.right));
-            foreach (var t in person.GetComponentsInChildren<Transform>(true))
-                if (!before.Contains(t) && t.parent != null && before.Contains(t.parent)) Steel(t.gameObject);
-        }
-
         /// A find-spot "bird_nest": the nest up in the nearest tree, on the trunk's side toward the
         /// spot, the spot's name over it. False for any other spot.
         bool NestSpot(string name, Vector2Int tile, Transform holder, ref float top)

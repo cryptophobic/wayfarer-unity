@@ -51,6 +51,9 @@ namespace Wayfarer.View
             foreach (var d in w.Doors) keepAway.Add(new Vector2(d.Tile.x + 1, d.Tile.y + 1));
             foreach (var n in w.Npcs) keepAway.Add(new Vector2(n.Tile.x + 1, n.Tile.y + 1));
             keepAway.Add(new Vector2(w.Spawn.x + 0.5f, w.Spawn.y + 0.5f));
+            var guarded = new List<Vector2Int>(v.Herds);   // herds with their herdsmen, people at work: well away from them
+            foreach (var p in w.Props) if (p.kind == "villager" && p.role is "mower" or "stacker" or "beekeeper" or "fisherman") guarded.Add(new(p.x, p.y));
+            foreach (var n in w.Npcs) if (n.Kind is "shepherd" or "goatherd") guarded.Add(n.Tile);
             var places = new Dictionary<int, List<Vector2Int>>();
             for (int y = 2; y < w.Height - 2; y += 2)
             for (int x = 2; x < w.Width - 2; x += 2)
@@ -62,6 +65,7 @@ namespace Wayfarer.View
                 for (int dx = -2; dx <= 2 && open; dx++)
                     open = w.IsWalkable(x + dx, y + dy) && w.RegionAt(x + dx, y + dy) == r;
                 if (!open || keepAway.Any(k => (k - new Vector2(x, y)).sqrMagnitude < (Radius + 3) * (Radius + 3))) continue;
+                if (guarded.Any(k => (k - new Vector2Int(x, y)).sqrMagnitude < 18 * 18)) continue;
                 if (!places.TryGetValue(r, out var list)) places[r] = list = new List<Vector2Int>();
                 list.Add(new Vector2Int(x, y));
             }

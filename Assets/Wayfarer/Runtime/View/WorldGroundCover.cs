@@ -61,10 +61,25 @@ namespace Wayfarer.View
             var mushrooms = Models(PropKind.Mushrooms);
             int mud = w.MaterialId("mud");
 
+            // no stones where people work or eat: a scythe would go through them
+            var swept = new HashSet<int>();
+            foreach (var p in w.Props)
+                if (p.kind is "field meal" or "bee table" || p.kind == "villager" && p.role is "mower" or "stacker" or "haymaker" or "smith" or "gardener" or "gardener's wife" or "ploughman")
+                    for (int dy = -3; dy < p.h + 3; dy++)
+                        for (int dx = -3; dx < p.w + 3; dx++)
+                            if (w.InBounds(p.x + dx, p.y + dy)) swept.Add(w.Index(p.x + dx, p.y + dy));
+
+            foreach (var n in w.Npcs)
+                if (n.Kind == "farmer")
+                    for (int dy = -2; dy < 4; dy++)
+                        for (int dx = -2; dx < 4; dx++)
+                            if (w.InBounds(n.Tile.x + dx, n.Tile.y + dy)) swept.Add(w.Index(n.Tile.x + dx, n.Tile.y + dy));
+
             // one piece at (px, py) in tile coordinates, `height` tall
             void Put(GameObject[] models, float px, float py, float height, System.Random rng, int shade)
             {
                 if (models.Length == 0) return;
+                if (models == stones && swept.Contains(w.Index(Mathf.Clamp((int)px, 0, w.Width - 1), Mathf.Clamp((int)py, 0, w.Height - 1)))) return;
                 var prefab = models[rng.Next(models.Length)];
                 if (!parts.TryGetValue(prefab, out var ps)) parts[prefab] = ps = Parts(prefab);
                 if (ps.Length == 0) return;

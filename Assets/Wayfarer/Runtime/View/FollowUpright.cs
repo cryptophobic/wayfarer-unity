@@ -5,6 +5,7 @@ namespace Wayfarer.View
     /// A thing held in a hand that stays upright (a crook, a pitchfork, a basket): it follows the
     /// hand bone wherever the hand goes but keeps its turn to the body, not the hand's (the
     /// Humanoid people's hand bones are turned so that a stick parented to them lies flat).
+    [DefaultExecutionOrder(200)]   // once the arms are where the work has them (WorkPose)
     public sealed class FollowUpright : MonoBehaviour
     {
         Transform bone, body;

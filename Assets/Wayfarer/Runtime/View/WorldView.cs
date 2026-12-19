@@ -546,6 +546,13 @@ namespace Wayfarer.View
             graphs.Clear();
             foreach (var o in owned) if (o != null) Destroy(o);
             owned.Clear();
+            looked.Clear();
+            Herds.Clear();
+            anvilFace = null;
+            willows.Clear();
+            sheaves.Clear();
+            footless.Clear();   // their meshes go at the frame's end, after a rebuild would have taken them again
+            cloths.Clear();
             if (root != null) Destroy(root.gameObject);
             root = null;
         }
@@ -1484,7 +1491,7 @@ namespace Wayfarer.View
             {
                 var n = w.Npcs[ni];
                 var at = w.ToWorld(n.Tile.x + 1, n.Tile.y + 1, Ground(n.Tile));
-                var entry = people != null ? people.For(n.Kind) ?? people.For("villager") : null;
+                var entry = FolkEntry(n.Kind, out var style, out int nth) ?? (people != null ? people.For(n.Kind) ?? people.For("villager") : null);
                 if (entry == null)   // no model for this kind: the old capsule
                 {
                     Primitive(PrimitiveType.Capsule, $"NPC {n.Name} ({n.Kind})", markers, at + Vector3.up, new Vector3(0.8f, 1f, 0.8f), npcMat);
@@ -1502,12 +1509,26 @@ namespace Wayfarer.View
                 animator.Rebind();                                         // a Humanoid takes its pose only once bound
                 animator.Update(Hash01(n.Tile.y, n.Tile.x) * 2f);        // not everyone breathes in step
                 Accessorize(person, entry, n.Kind);                       // in the pose, so things sit right
+                if (style != null)
+                {
+                    if (style.work == "rake")   // toward the nearest field, the stray straw before her
+                    {
+                        var to = NearestField(n.Tile, 14) is { } f ? Vector3.ProjectOnPlane(w.ToWorld(f.x + 0.5f, f.y + 0.5f) - at, Vector3.up).normalized : -person.forward;
+                        person.rotation = Quaternion.FromToRotation(-person.forward, to) * person.rotation;
+                        StrayStraw(markers, at + to * 1.15f, n.Tile.x * 31 + n.Tile.y);
+                    }
+                    DressFolk(person, style, nth, -person.forward);   // (these models look along -z)
+                    if (style.work != "") PutToWork(person, style.work, -person.forward, n.Tile.x * 31 + n.Tile.y);
+                }
                 npcBodies[ni] = person;
                 if (n.Kind == "herb witch") HerbWays(person, animator, n, at, Quaternion.Euler(0f, entry.yaw, 0f));   // out for herbs
             }
             if (accessoryAtlas != null) accessoryMat.SetTexture(BaseMapId, Own(accessoryAtlas.ToTexture()));
             if (animals) BuildAnimals(markers);
             BuildVillageLife(markers);
+            BuildLakeLife(markers);   // boats, birds and plants on the lakes (WorldLakes.cs)
+            BuildPoppies();
+            if (accessoryAtlas != null) accessoryMat.SetTexture(BaseMapId, Own(accessoryAtlas.ToTexture()));   // again: the villagers' and boatmen's things brought colours of their own
             RuinWebs(markers);   // cobwebs in the old walls' corners (WorldRuinsFolk.cs)
             if (animals) RuinSpiders(markers);   // spiders by the webs (WorldRuinsFolk.cs)
             RuinFloor(markers);   // the ruins' old paving (WorldRuinsFolk.cs)
@@ -1660,6 +1681,29 @@ namespace Wayfarer.View
             g.SetActive(false);
         }
 
+        /// For work on the world (Explorer, the O key's neighbour P): what bars the passages hidden or back.
+        public void ShowBars(bool on)
+        {
+            foreach (var (id, g) in doorMarkers)
+                if (g != null && !clearedDoors.Contains(id)) g.SetActive(on);
+        }
+
+        /// The field tile nearest to `t` within `far` tiles.
+        Vector2Int? NearestField(Vector2Int t, int far)
+        {
+            Vector2Int? best = null;
+            float least = float.MaxValue;
+            for (int dy = -far; dy <= far; dy++)
+            for (int dx = -far; dx <= far; dx++)
+            {
+                float d = dx * dx + dy * dy;
+                if (d >= least || !World.InBounds(t.x + dx, t.y + dy) || World.MaterialAt(t.x + dx, t.y + dy).Name != "field") continue;
+                least = d;
+                best = new Vector2Int(t.x + dx, t.y + dy);
+            }
+            return best;
+        }
+
         /// A spot was searched: its name fades.
         public void MarkSearched(int spot)
         {
@@ -1807,6 +1851,7 @@ namespace Wayfarer.View
                         at = new Vector3(hb.center.x, hb.max.y - hb.size.y * 0.3f, hb.center.z);
                         break;
                     case "crook":
+                    case "staff":
                     case "pitchfork":
                     case "net":
                     {
@@ -1853,7 +1898,7 @@ namespace Wayfarer.View
                 if (thing == "lantern") go.transform.localScale = Vector3.one * height * 0.28f / 0.33f;   // the item model is 0.33 tall
                 go.AddComponent<MeshFilter>().sharedMesh = Own(mesh);
                 go.AddComponent<MeshRenderer>().sharedMaterial = accessoryMat;
-                bool inHand = thing is "crook" or "pitchfork" or "net" or "basket" or "herb basket" or "lantern";
+                bool inHand = thing is "crook" or "staff" or "pitchfork" or "net" or "basket" or "herb basket" or "lantern";
                 if (inHand && Part(thing is "basket" or "herb basket" or "lantern" ? "ArmLeft" : "ArmRight") == null && bone != person)
                 {
                     // a Humanoid person's hand bone would lay a stick flat: follow the hand, stay upright
@@ -1958,6 +2003,7 @@ namespace Wayfarer.View
                 go.transform.SetPositionAndRotation(w.ToWorld(tx, ty, Footing(tx, ty)),
                                                     Quaternion.Euler(0f, 360f * Hash01(s.Tile.y, s.Tile.x), 0f));
                 float top = 0.45f * spotScale;   // the label goes over this
+                bool sign = false;               // the name is on a sign: no label in the air
                 // in a garden or a field already: no garden of its own round it
                 string under = w.MaterialAt(s.Tile.x, s.Tile.y).Name;
                 var own = s.Name == "barn" ? null : PropMesher.BuildSpot(s.Name, s.Tile.x * 31 + s.Tile.y, atlas,
@@ -1986,6 +2032,7 @@ namespace Wayfarer.View
                     // a garden lies square to the map, a little askew
                     go.transform.rotation = Quaternion.Euler(0f, 90f * Mathf.Floor(Hash01(s.Tile.x, s.Tile.y) * 4f) + (Hash01(s.Tile.y, s.Tile.x) - 0.5f) * 10f, 0f);
                 }
+                else if (s.Name == "inn" && w.Buildings.Exists(b => b.use == "inn")) sign = true;   // the inn's own sign says it (InnSign)
                 else if (NestSpot(s.Name, s.Tile, go.transform, ref top)) { }   // a bird's nest up in the nearest tree (WorldWoodland.cs)
                 else if (WildSpot(s.Name, s.Tile, go.transform, ref top)) { }   // a log, a stump, a sunken cart (WorldSwamp.cs)
                 else if (RuinSpot(s.Name, s.Tile, go.transform, ref top)) { }   // an altar, a crypt, a dry well (WorldRuins.cs)
@@ -2025,6 +2072,7 @@ namespace Wayfarer.View
                 tmp.color = new Color(1f, 0.96f, 0.85f);
                 tmp.outlineWidth = 0.25f;
                 tmp.outlineColor = new Color32(40, 28, 16, 255);
+                tmp.enabled = !sign;
                 labels.Add(label.transform);
                 spotLabels.Add(tmp);
             }
@@ -2127,14 +2175,16 @@ namespace Wayfarer.View
         // who lives where: how many per region of a biome, and the mix of kinds (weights)
         static readonly (string biome, int count, (string kind, float weight)[] mix)[] Fauna =
         {
-            ("meadow", 4, new[] { ("cow", 0.35f), ("horse", 0.2f), ("white horse", 0.1f), ("donkey", 0.1f),
-                                  ("bull", 0.05f), ("alpaca", 0.1f), ("deer", 0.1f) }),
+            ("meadow", 3, new[] { ("deer", 0.7f), ("stag", 0.3f) }),   // cattle only with their herdsman; horses on the meadow by the village (below)
             ("village", 3, new[] { ("donkey", 0.3f), ("horse", 0.3f), ("husky", 0.2f), ("shiba", 0.2f) }),
             ("forest", 3, new[] { ("deer", 0.45f), ("stag", 0.25f), ("fox", 0.3f) }),
-            ("hills", 2, new[] { ("alpaca", 0.4f), ("stag", 0.3f), ("fox", 0.3f) }),
+            ("hills", 2, new[] { ("stag", 0.6f), ("fox", 0.4f) }),
             ("lake", 1, new[] { ("deer", 0.6f), ("fox", 0.4f) }),
             ("swamp", 1, new[] { ("fox", 1f) }),
         };
+
+        /// Where the herds graze: no wolves or robbers are put near (DemoEncounters).
+        public readonly List<Vector2Int> Herds = new();
 
         readonly List<UnityEngine.Playables.PlayableGraph> graphs = new();   // one per animal's looping clip
 
@@ -2165,6 +2215,9 @@ namespace Wayfarer.View
                 int f = Array.FindIndex(Fauna, e => e.biome == region.Biome);
                 if (f < 0) continue;
                 var (_, count, mix) = Fauna[f];
+                // wild deer keep away from people and their beasts: by the village its horses graze
+                if (region.Biome == "meadow" && w.Doors.Exists(d => d.A >= 0 && d.B >= 0 && (d.A == region.Id && w.Regions[d.B].Biome == "village" || d.B == region.Id && w.Regions[d.A].Biome == "village")))
+                    mix = new[] { ("horse", 0.6f), ("white horse", 0.4f) };
                 var rng = new System.Random(w.Seed * 7349 + region.Id * 104729);
                 int n = Mathf.RoundToInt(count * animalCount);
                 Vector2Int herd = new(-1, -1);
@@ -2187,7 +2240,8 @@ namespace Wayfarer.View
                         if (!Free(x, y, region.Id)) continue;
                         if (herd.x < 0) herd = new(x, y);
                         used.Add(w.Index(x, y));
-                        PlaceAnimal(parent, Pick(mix, rng), x, y, rng);
+                        var beast = Pick(mix, rng);
+                        PlaceAnimal(parent, beast, x, y, rng, roam: 3f, roamSpeed: beast is "horse" or "white horse" ? 0.6f : 0.5f);
                         break;
                     }
                 }
@@ -2195,22 +2249,33 @@ namespace Wayfarer.View
 
             if (laidOut)
             {
-                Pasture(parent, Free, "meadow", "sheep", sheepCount, 5);
+                Pasture(parent, Free, "meadow", "sheep", sheepCount, 5, roam: 1.6f, apart: 2.2f);
                 Pasture(parent, Free, "forest", "pig", pigCount, 5, herdsman: "swineherd", roam: 4.5f, apart: 2.5f);   // swine fattened on acorns in the oak wood, wandering wide
                 // the village's cows with the bull, out all day with their own herdsman on another meadow
-                Pasture(parent, Free, "meadow", "cow", cowCount, 7, skip: 1, herdsman: "cowherd", leader: "bull", roam: 1.2f, apart: 4.8f);
+                Pasture(parent, Free, "meadow", "cow", cowCount + 1, 7, skip: 1, herdsman: "cowherd", leader: "bull", roam: 1.2f, apart: 4.8f);
             }
 
             foreach (var npc in w.Npcs)   // a shepherd's dog
             {
                 if (npc.Kind != "shepherd") continue;
                 var rng = new System.Random(npc.Tile.x * 31 + npc.Tile.y);
+                int flock = 0;   // and his sheep about him (a shepherd alone with a dog was a riddle)
+                var grazing = new List<Vector2Int> { npc.Tile };
+                for (int attempt = 0; attempt < 300 && flock < 7; attempt++)
+                {
+                    int x = npc.Tile.x + rng.Next(-7, 9), y = npc.Tile.y + rng.Next(-7, 9);
+                    if (!Free(x, y, w.RegionAt(npc.Tile.x, npc.Tile.y)) || grazing.Exists(g => (g - new Vector2Int(x, y)).sqrMagnitude < 5)) continue;
+                    grazing.Add(new(x, y));
+                    used.Add(w.Index(x, y));
+                    PlaceAnimal(parent, "sheep", x, y, rng, roam: 1.6f, roamSpeed: 0.4f);
+                    flock++;
+                }
                 for (int attempt = 0; attempt < 20; attempt++)
                 {
                     int x = npc.Tile.x + rng.Next(-2, 4), y = npc.Tile.y + rng.Next(-2, 4);
                     if (!Free(x, y, -1)) continue;
                     used.Add(w.Index(x, y));
-                    PlaceAnimal(parent, rng.Next(2) == 0 ? "husky" : "shiba", x, y, rng);
+                    PlaceAnimal(parent, rng.Next(2) == 0 ? "husky" : "shiba", x, y, rng, roam: 2f, roamSpeed: 1f);
                     break;
                 }
             }
@@ -2250,7 +2315,23 @@ namespace Wayfarer.View
                 for (int dy = 0; dy < 2; dy++)
                 for (int dx = 0; dx < 2; dx++) { var t = d.Tile + new Vector2Int(dx, dy); dist[t] = 0; q.Enqueue(t); }
                 Vector2Int centre = new(-1, -1);
-                while (q.Count > 0 && centre.x < 0)
+                List<Vector2Int> places = null;
+                // where the whole herd has room: the first such place from the gate in, else the
+                // roomiest (it once stood against the rocks, and only two of the cows went in)
+                List<Vector2Int> Room(Vector2Int c)
+                {
+                    var r = new System.Random(w.Seed * 31 + c.x * 7 + c.y);
+                    var at = new List<Vector2Int> { c };
+                    for (int attempt = 0; attempt < 500 && at.Count <= count; attempt++)
+                    {
+                        var t = new Vector2Int(c.x + r.Next(-spread, spread + 1), c.y + r.Next(-spread, spread + 1));
+                        if (free(t.x, t.y, meadow) && w.MaterialAt(t.x, t.y).Name != "dirt" && at.TrueForAll(o => (o - t).sqrMagnitude >= apart * apart)) at.Add(t);
+                    }
+                    at.RemoveAt(0);
+                    return at;
+                }
+                int tried = 0;
+                while (q.Count > 0 && (places == null || places.Count < count) && tried < 400)
                 {
                     var t = q.Dequeue();
                     foreach (var o in new[] { Vector2Int.left, Vector2Int.right, Vector2Int.up, Vector2Int.down })
@@ -2259,15 +2340,23 @@ namespace Wayfarer.View
                         if (dist.ContainsKey(n) || !w.InBounds(n.x, n.y) || !w.IsWalkable(n.x, n.y)) continue;
                         if (w.RegionAt(n.x, n.y) != meadow && w.MaterialAt(n.x, n.y).Name != "door") continue;
                         dist[n] = dist[t] + 1;
-                        if (dist[n] >= depth && free(n.x, n.y, meadow)) { centre = n; break; }
                         q.Enqueue(n);
+                        if (dist[n] < depth || !free(n.x, n.y, meadow) || tried > 0 && dist[n] % 3 != 0) continue;
+                        tried++;
+                        var room = Room(n);
+                        if (places != null && room.Count <= places.Count) continue;
+                        centre = n;
+                        places = room;
+                        if (places.Count >= count) break;
                     }
                 }
                 if (centre.x < 0) continue;
+                if (places.Count < count) Debug.LogWarning($"[Wayfarer] herd: room for {places.Count} of {count} ({beast})");
+                Herds.Add(centre);
                 var rng = new System.Random(w.Seed * 31 + centre.x * 7 + centre.y);
                 var at = w.ToWorld(centre.x + 0.5f, centre.y + 0.5f, Footing(centre.x + 0.5f, centre.y + 0.5f));
                 var keeper = VillageKit.Load()?.PersonFor(herdsman) ?? "shepherd";
-                var shepherd = Villager(parent, keeper, $"Herdsman ({beast})", at, Compass("nesw"[rng.Next(4)].ToString()), centre.x * 13 + centre.y);
+                var shepherd = Villager(parent, keeper, $"Herdsman ({beast})", at, Compass("nesw"[rng.Next(4)].ToString()), centre.x * 13 + centre.y, herdsman);
                 Roamer.Body(shepherd);   // the beasts walk round him
                 // each beast far enough from the others (and the herdsman) that, wandering its
                 // little way, it never walks into another
@@ -2278,14 +2367,10 @@ namespace Wayfarer.View
                         if ((o - new Vector2Int(x, y)).sqrMagnitude < gap * gap) return false;
                     return true;
                 }
-                int placed = 0;
-                for (int attempt = 0; attempt < 400 && placed < count; attempt++)
+                for (int i = 0; i < places.Count; i++)
                 {
-                    int x = centre.x + rng.Next(-spread, spread + 1), y = centre.y + rng.Next(-spread, spread + 1);
-                    if (!free(x, y, meadow) || !Clear(x, y, apart)) continue;
-                    PlaceAnimal(parent, placed == 0 && leader != null ? leader : beast, x, y, rng, roam: roam, roamSpeed: 0.4f);
-                    stand.Add(new Vector2Int(x, y));
-                    placed++;
+                    PlaceAnimal(parent, i == 0 && leader != null ? leader : beast, places[i].x, places[i].y, rng, roam: roam, roamSpeed: 0.4f);
+                    stand.Add(places[i]);
                 }
                 for (int attempt = 0; attempt < 40; attempt++)   // the dog keeps by the herdsman, running about
                 {
@@ -2310,12 +2395,13 @@ namespace Wayfarer.View
 
         /// `at` (tile coordinates) and `yaw` default to the tile's middle and any way at all.
         /// roam > 0: it walks about now and then, within that many metres (Roamer), at roamSpeed.
-        void PlaceAnimal(Transform parent, string kind, int x, int y, System.Random rng, Vector2? at = null, float? yaw = null,
-                         float roam = 0f, float roamSpeed = 0.5f)
+        /// `rest`: the clip it stands in (none: grazing or idling, drawn). Returns the beast, if made.
+        Transform PlaceAnimal(Transform parent, string kind, int x, int y, System.Random rng, Vector2? at = null, float? yaw = null,
+                              float roam = 0f, float roamSpeed = 0.5f, string rest = null)
         {
             var w = World;
             var entry = people.For(kind);
-            if (entry == null || entry.controller == null) return;   // not built yet (Wayfarer > Build Unit Models)
+            if (entry == null || entry.controller == null) return null;   // not built yet (Wayfarer > Build Unit Models)
             var a = Instantiate(entry.model, parent, false).transform;
             a.name = $"Animal {kind}";
             Battle.UnitModels.Dress(a, entry, x * 7919 + y);
@@ -2326,7 +2412,7 @@ namespace Wayfarer.View
 
             // grazing most of the time, else standing about
             float r = (float)rng.NextDouble();
-            string want = r < 0.55f ? "Eating" : r < 0.85f ? "Idle" : "Idle_2";
+            string want = rest ?? (r < 0.55f ? "Eating" : r < 0.85f ? "Idle" : "Idle_2");
             AnimationClip clip = null;
             foreach (var c in entry.controller.animationClips)
             {
@@ -2334,7 +2420,7 @@ namespace Wayfarer.View
                 if (name == want || want == "Eating" && name == "Idle_Eating") { clip = c; break; }
                 if (name == "Idle" && clip == null) clip = c;
             }
-            if (clip == null) return;
+            if (clip == null) return a;
             if (!a.TryGetComponent<Animator>(out var animator)) animator = a.gameObject.AddComponent<Animator>();
             animator.runtimeAnimatorController = null;
             animator.applyRootMotion = false;
@@ -2380,6 +2466,7 @@ namespace Wayfarer.View
                 roamer.height = GroundAt;
                 roamer.Begin(mixer, turn, x * 7919 + y);
             }
+            return a;
         }
 
         readonly Dictionary<string, float> paces = new();
